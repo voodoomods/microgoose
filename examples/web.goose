@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 VoodooMods
 // MicroGoose: a Goose program on the network. `import net;` joins the WiFi
 // network `microgoose wifi` saved, sets the clock, fetches a page over
 // HTTPS, then answers HTTP itself: open http://microgoose.local/ (or the

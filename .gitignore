@@ -21,3 +21,4 @@ ports/*/src/*.h
 firmware/src/mg_config.c
 managed_components/
 dependencies.lock
+__pycache__/
