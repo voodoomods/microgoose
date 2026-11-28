@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `--renode` runs the `h7` firmware in the Renode emulator instead of on a
+  board, and `tests/conformance.py --target h7 --renode` runs the stock
+  samples there. CI does both on every pull request, along with a check
+  that a data stack overflow hits its MPU guard.
+- `tests/conformance.py` exits non-zero unless every sample passes.
+
 - Files on the board: Goose's file functions work against a RAM filesystem
   that starts with the files given to `--data`. `--stdin FILE` feeds
   `read_line` and `read_stdin`.

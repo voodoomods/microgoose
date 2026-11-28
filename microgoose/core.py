@@ -47,7 +47,9 @@ TARGETS = {
     "esp32": {"project": WS / "firmware", "env": "esp32", "console": "serial",
               "about": "classic ESP32 (WROOM-32, WROVER-E), ESP-IDF + FreeRTOS"},
     "h7": {"project": WS / "ports/stm32h7", "env": "h743", "console": "rtt",
-           "about": "STM32H743, bare metal, RTT console over ST-Link, MPU guards"},
+           "about": "STM32H743, bare metal, RTT console over ST-Link, MPU guards",
+           # `--renode`: the same firmware in Renode's model of the chip.
+           "renode": {"platform": "platforms/cpus/stm32h743.repl", "rtt": 0x20000000}},
 }
 FW = TARGETS["s3"]["project"]
 
@@ -490,6 +492,68 @@ def openocd_rtt(target, seconds, until_end, echo, program: bool):
             p.kill()
 
 
+def find_renode() -> Path:
+    """MG_RENODE, or `renode` on PATH."""
+    exe = os.environ.get("MG_RENODE") or shutil.which("renode")
+    if not exe or not Path(exe).exists():
+        sys.exit("Renode not found: install it from https://renode.io (or "
+                 "https://github.com/renode/renode/releases) and put `renode` on PATH, "
+                 "or set MG_RENODE to the renode executable")
+    return Path(exe)
+
+
+def renode_rtt(target, seconds, until_end, echo):
+    """Run the last build in Renode and stream its RTT console.
+
+    The firmware is the image that would be flashed. ports/<port>/renode/mg_rtt.py
+    plays OpenOCD's part: it copies what the program publishes in its RTT up
+    buffer to a file, which this tails. Renode is functional, not
+    cycle-accurate: output matches the board, timings don't."""
+    spec = TARGETS[target].get("renode")
+    if not spec:
+        sys.exit(f"--target {target} has no Renode model; targets that do: "
+                 + ", ".join(t for t, v in TARGETS.items() if v.get("renode")))
+    exe = find_renode()
+    image = elf(target)
+    if not image.exists():
+        sys.exit(f"no firmware at {image}: build for --target {target} first")
+    work = WS / "build/renode"
+    work.mkdir(parents=True, exist_ok=True)
+    log, resc = work / f"{target}.console.txt", work / f"{target}.resc"
+    log.unlink(missing_ok=True)
+
+    def at(p: Path) -> str:     # a path for the Renode monitor: a quoted string, spaces and all
+        return '"' + p.resolve().as_posix() + '"'
+    resc.write_text("\n".join([
+        f'mach create "{target}"',
+        f"machine LoadPlatformDescription @{spec['platform']}",
+        f"sysbus LoadELF {at(image)}",
+        f"include {at(TARGETS[target]['project'] / 'renode/mg_rtt.py')}",
+        f"mg_rtt {at(log)} {spec['rtt']:#x}",
+        "start", ""]), encoding="utf-8")
+    with open(work / f"{target}.renode.txt", "wb") as renode_log:
+        p = subprocess.Popen([str(exe), "--disable-gui", "--plain", "-P", "-1", str(resc)],
+                             stdout=renode_log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    try:
+        t0 = time.time()
+        while not log.exists():
+            if p.poll() is not None or time.time() - t0 > 60:
+                sys.exit(f"Renode didn't start the program; see {work / (target + '.renode.txt')}")
+            time.sleep(0.1)
+        if echo:
+            print(f"[mg] RTT console from Renode for up to {seconds:.0f}s", flush=True)
+        with open(log, "rb") as f:
+            def read():
+                b = f.read(4096)
+                if not b:
+                    time.sleep(0.05)
+                return b
+            return _drain(read, seconds, until_end, echo)
+    finally:
+        p.kill()
+        p.wait()
+
+
 def flash(target):
     if TARGETS[target]["console"] == "serial":
         # Always name the port: PlatformIO's guess can land on another board.
@@ -498,8 +562,10 @@ def flash(target):
 
 
 def monitor(seconds: float, target: str = "s3", until_end: bool = False,
-            echo: bool = True, program: bool = False) -> str:
+            echo: bool = True, program: bool = False, renode: bool = False) -> str:
     sys.stdout.reconfigure(errors="replace")   # Windows consoles choke on U+FFFD
+    if renode:
+        return renode_rtt(target, seconds, until_end, echo)
     if TARGETS[target]["console"] == "serial":
         return monitor_serial(seconds, until_end, echo)
     return openocd_rtt(target, seconds, until_end, echo, program)

@@ -87,6 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
                            help="a C header beside the program, for its extern fns (repeatable)")
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
+            p.add_argument("--renode", action="store_true",
+                           help="run the firmware in the Renode emulator instead of on a board")
     p = sub.add_parser("new", help="start a project folder with a main.goose")
     p.add_argument("name")
     p.add_argument("--example", help="copy one of the bundled examples (hello, blink, sieve, threads, ...)")
@@ -112,8 +114,11 @@ def main(argv=None) -> None:
         else:
             core.flash(a.target)
     if a.cmd == "run":
+        if a.renode:
+            core.monitor(a.seconds, a.target, until_end=True, renode=True)
+            return
         if not rtt:
             core.flash(a.target)
         core.monitor(a.seconds, a.target, until_end=True, program=rtt)
     if a.cmd == "monitor":
-        core.monitor(a.seconds, a.target)
+        core.monitor(a.seconds, a.target, until_end=a.renode, renode=a.renode)

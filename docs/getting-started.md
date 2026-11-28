@@ -62,6 +62,7 @@ pushed 100 squares, last 9801
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
 | `--include HEADER` | a C header beside the program, for its `extern fn`s |
 | `--seconds N` | how long `run` and `monitor` wait for output |
+| `--renode` | `run` in the [Renode emulator](boards.md#no-board-renode) instead of on a board (`h7`) |
 
 ## Files and stdin
 
