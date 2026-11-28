@@ -40,6 +40,7 @@ nav:
   - Getting started: getting-started.md
   - Boards: boards.md
   - Hardware API: hardware-api.md
+  - Networking: networking.md
   - How it works: how-it-works.md
   - Findings: findings.md
   - Contributing: contributing.md

@@ -2,9 +2,13 @@
 # goose_runtime.c is written by `goose --emit-runtime` (mg.py does it).
 idf_component_register(
     SRCS "goose_runtime.c" "mg_compat.c" "mg_fs.c" "mg_fs_vfs.c" "mg_hal.c" "mg_main.c"
+         "mg_net.c"
     INCLUDE_DIRS "include" "compat"
     REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer
              esp_hw_support esp_system freertos heap pthread vfs
+             # networking (mg_net.c, `import net;`); linked only when a program uses it
+             esp_wifi esp_netif esp_event nvs_flash esp_http_client esp_http_server
+             lwip mbedtls
 )
 
 # Same prefix for the runtime here and for the generated program (main/).

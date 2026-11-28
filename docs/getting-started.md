@@ -52,6 +52,7 @@ pushed 100 squares, last 9801
 | `microgoose run FILE` | build, flash, and show the output until the program ends |
 | `microgoose flash` | flash the last build |
 | `microgoose monitor` | reset the board and show its console |
+| `microgoose wifi SSID` | save the WiFi network for `import net;` (see [Networking](networking.md)) |
 
 | Option | Meaning |
 |---|---|
@@ -61,6 +62,8 @@ pushed 100 squares, last 9801
 | `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
 | `--include HEADER` | a C header beside the program, for its `extern fn`s |
+| `--net` | join the saved WiFi network before `main()` (ESP32 targets) |
+| `--name HOST` | the board's network name, `HOST.local` |
 | `--seconds N` | how long `run` and `monitor` wait for output |
 
 ## Files and stdin
