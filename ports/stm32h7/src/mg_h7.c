@@ -510,6 +510,12 @@ static void run_goose(void) {
 int main(void) {
     rtt_init();
     HAL_Init();
+    /* Keep the debugger able to reach the core while it sleeps. A finished
+       program parks in WFI (see _exit); without these bits the H7 gates the
+       D1 debug clocks there, and the ST-Link can't examine or reflash the
+       chip until it's reset by hand. Costs nothing but sleep-mode power. */
+    DBGMCU->CR |= DBGMCU_CR_DBG_SLEEPD1 | DBGMCU_CR_DBG_STOPD1 | DBGMCU_CR_DBG_STANDBYD1 |
+                  DBGMCU_CR_DBG_CKD1EN | DBGMCU_CR_DBG_CKD3EN;
     int fast = clock_400mhz();
     SCB_EnableICache();
     SCB_EnableDCache();
