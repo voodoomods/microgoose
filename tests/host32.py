@@ -29,7 +29,10 @@ from conformance import DEFAULT, NEEDS, SAMPLES, reference  # noqa: E402
 from microgoose import core as mg  # noqa: E402
 
 OUT = ROOT / "build/host32"
-CFLAGS = ["-m32", "-O2", "-w", "-fno-tree-sra", "-fno-ipa-sra", "-DGS_STACK_GAP=4096"]
+# -msse2 -mfpmath=sse: IEEE doubles as on the PC and the boards; x87's 80-bit
+# intermediates round 21_raytrace's shading differently.
+CFLAGS = ["-m32", "-msse2", "-mfpmath=sse", "-O2", "-w", "-fno-tree-sra", "-fno-ipa-sra",
+          "-DGS_STACK_GAP=4096"]
 
 
 def main() -> int:
