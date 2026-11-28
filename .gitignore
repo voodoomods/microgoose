@@ -18,3 +18,7 @@ firmware/src/*.h
 ports/*/src/mg_fs.c
 ports/*/src/mg_fs_image.c
 ports/*/src/*.h
+firmware/src/mg_config.c
+managed_components/
+dependencies.lock
+__pycache__/

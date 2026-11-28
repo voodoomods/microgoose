@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Networking on the ESP32s: `import net;` brings WiFi, mDNS names
+  (`microgoose.local`), NTP time, an HTTP and HTTPS client, an HTTP server
+  the program answers itself, and TCP and UDP sockets. `microgoose wifi SSID`
+  saves the network; `--net` joins it before `main()`. See the new
+  Networking page.
+- The ESP32 firmware uses its own partition table with a 3 MB app.
 - Files on the board: Goose's file functions work against a RAM filesystem
   that starts with the files given to `--data`. `--stdin FILE` feeds
   `read_line` and `read_stdin`.

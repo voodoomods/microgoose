@@ -2,6 +2,7 @@
 # Copyright 2026 VoodooMods
 """The `microgoose` command (also `python -m microgoose`, and `python mg.py` in a checkout)."""
 import argparse
+import getpass
 import os
 import shutil
 import sys
@@ -17,6 +18,7 @@ examples:
   microgoose run main.goose --target h7      STM32H743 over ST-Link
   microgoose build main.goose --reserve 64K  bigger data stacks
   microgoose run main.goose --data data      files the program can read_file
+  microgoose wifi MyNetwork                  save the WiFi network for `import net;`
 
 targets:
 """ + "\n".join(f"  {k:6} {v['about']}" for k, v in core.TARGETS.items()) + """
@@ -24,6 +26,8 @@ targets:
 environment:
   MG_TARGET         default --target
   MG_PORT           serial port for the ESP32 targets (e.g. COM5, /dev/ttyUSB0)
+  MG_WIFI_SSID      WiFi network for `import net;` (instead of `microgoose wifi`)
+  MG_WIFI_PASSWORD  its password
   GOOSE             use this Goose compiler instead of the pinned download
   MICROGOOSE_HOME   where the compiler and build workspace live (~/.microgoose)
 
@@ -85,13 +89,50 @@ def build_parser() -> argparse.ArgumentParser:
                            help="what read_line and read_stdin read on the board")
             p.add_argument("--include", action="append", default=[], metavar="HEADER",
                            help="a C header beside the program, for its extern fns (repeatable)")
+            p.add_argument("--net", action="store_true",
+                           help="join the saved WiFi network before main() (ESP32 targets)")
+            p.add_argument("--name", metavar="HOST",
+                           help="the board's network name, HOST.local (default: the saved "
+                                f"one, or {core.DEFAULT_HOSTNAME})")
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
     p = sub.add_parser("new", help="start a project folder with a main.goose")
     p.add_argument("name")
     p.add_argument("--example", help="copy one of the bundled examples (hello, blink, sieve, threads, ...)")
     sub.add_parser("setup", help="download and verify the Goose compiler now")
+    p = sub.add_parser("wifi", help="save the WiFi network the boards join (asks for its password)")
+    p.add_argument("ssid", nargs="?", help="the network's name; leave out to show the saved one")
+    p.add_argument("--name", metavar="HOST",
+                   help=f"the boards' network name (default {core.DEFAULT_HOSTNAME})")
+    p.add_argument("--open", action="store_true", help="the network has no password")
+    p.add_argument("--forget", action="store_true", help="delete the saved network")
     return ap
+
+
+def cmd_wifi(a) -> None:
+    if a.forget:
+        if core.WIFI_FILE.exists():
+            core.WIFI_FILE.unlink()
+            print(f"forgot the network saved in {core.WIFI_FILE}")
+        else:
+            print("no network saved")
+        return
+    if not a.ssid:
+        w = core.wifi_settings()
+        if not w.get("ssid"):
+            sys.exit("no network saved: microgoose wifi YOUR-SSID")
+        print(f"network: {w['ssid']}  ({'open' if not w.get('password') else 'password saved'})\n"
+              f"board:   {w.get('hostname') or core.DEFAULT_HOSTNAME}.local\n"
+              f"saved in {core.WIFI_FILE}")
+        return
+    hostname = core.valid_hostname(a.name) if a.name else None
+    password = ""
+    if not a.open:
+        password = os.environ.get("MG_WIFI_PASSWORD") or getpass.getpass(f"password for {a.ssid}: ")
+        if not 8 <= len(password.encode()) <= 63:
+            sys.exit("a WPA2 password is 8 to 63 characters (use --open for an open network)")
+    path = core.save_wifi(a.ssid, password, hostname)
+    print(f"saved {a.ssid} in {path}\nprograms that `import net;` (or build with --net) join it")
 
 
 def main(argv=None) -> None:
@@ -101,10 +142,12 @@ def main(argv=None) -> None:
     if a.cmd == "setup":
         print(ensure_goose())
         return
+    if a.cmd == "wifi":
+        return cmd_wifi(a)
     rtt = core.TARGETS[a.target]["console"] == "rtt"
     if a.cmd in ("build", "run"):
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
-                  data=a.data, stdin=a.stdin, includes=a.include)
+                  data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name)
         core.pio(a.target)
     if a.cmd == "flash":
         if rtt:
