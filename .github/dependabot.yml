@@ -1,11 +1,19 @@
-# Weekly PRs for outdated actions and Python tools; CI must pass before merge.
+# Weekly update PRs, grouped (one for actions, one for Python tools); CI must
+# pass before merge. Actions are pinned to commit SHAs, which Dependabot keeps
+# current along with the version comment.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    groups:
+      python-tools:
+        patterns: ["*"]
