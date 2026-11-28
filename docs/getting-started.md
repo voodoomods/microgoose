@@ -1,20 +1,20 @@
 # Getting started
 
-## What you need
+## Install
 
-- Python 3.10 or newer.
-- The Goose compiler, v2026.4. Unpack the
-  [release](https://github.com/aardappel/goose/releases/tag/v2026.4) for your
-  OS into `tools/goose/`, or point the `GOOSE` environment variable at the
-  `goose` binary.
-- One of the [supported boards](boards.md). For the STM32H7 you also need an
-  ST-Link.
+You need Python 3.10 or newer, and one of the [supported boards](boards.md).
+For the STM32H7 you also need an ST-Link.
 
 ```bash
-git clone https://github.com/voodoomods/microgoose
-cd microgoose
-python -m pip install -r requirements-dev.txt
+pip install microgoose
+microgoose setup        # optional: fetch the Goose compiler now rather than on first build
 ```
+
+MicroGoose downloads the Goose compiler v2026.4 from its
+[official release](https://github.com/aardappel/goose/releases/tag/v2026.4)
+and refuses it unless the SHA-256 matches. To use your own build of Goose
+instead, set `GOOSE` to its path. The compiler and the build workspace live in
+`~/.microgoose`; set `MICROGOOSE_HOME` to move them.
 
 The first build of each target downloads its toolchain through PlatformIO:
 ESP-IDF for the ESP32s and arm-none-eabi-gcc for the STM32. That takes a few
@@ -23,10 +23,14 @@ minutes. Later builds are incremental.
 ## Your first program
 
 ```bash
-python mg.py run examples/hello.goose                 # ESP32-S3 (default target)
-python mg.py run examples/hello.goose --target esp32  # WROOM-32 / WROVER-E
-python mg.py run examples/hello.goose --target h7     # STM32H743 over ST-Link
+microgoose new hello                 # writes hello/main.goose
+microgoose run hello/main.goose                  # ESP32-S3 (default target)
+microgoose run hello/main.goose --target esp32   # WROOM-32 / WROVER-E
+microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 ```
+
+`microgoose new NAME --example blink` starts from one of the bundled examples
+instead: `hello`, `blink`, `sieve`, `threads` or `overflow`.
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
 output until the program exits:
@@ -44,10 +48,10 @@ pushed 100 squares, last 9801
 
 | Command | What it does |
 |---|---|
-| `mg.py build FILE` | Goose → C → firmware, without flashing |
-| `mg.py run FILE` | build, flash, and show the output until the program ends |
-| `mg.py flash` | flash the last build |
-| `mg.py monitor` | reset the board and show its console |
+| `microgoose build FILE` | Goose → C → firmware, without flashing |
+| `microgoose run FILE` | build, flash, and show the output until the program ends |
+| `microgoose flash` | flash the last build |
+| `microgoose monitor` | reset the board and show its console |
 
 | Option | Meaning |
 |---|---|
@@ -58,12 +62,12 @@ pushed 100 squares, last 9801
 
 ## Choosing the serial port
 
-For the ESP32 targets, `mg.py` uses the one Espressif, CH343, CP210x or FTDI
+For the ESP32 targets, MicroGoose uses the one Espressif, CH343, CP210x or FTDI
 port it finds. It deliberately skips CH340 adapters, because Arduino clones
 use them too. If it finds none or several, set the port yourself:
 
 ```bash
-MG_PORT=COM7 python mg.py run examples/hello.goose --target esp32
+MG_PORT=COM7 microgoose run hello/main.goose --target esp32
 ```
 
 The STM32H7 has no serial port to choose: its console is
@@ -71,13 +75,13 @@ The STM32H7 has no serial port to choose: its console is
 
 ## Sizing data stacks
 
-`mg.py` prints how much memory a program's data stacks take before it builds:
+`microgoose` prints how much memory a program's data stacks take before it builds:
 
 ```text
 [mg] sieve.goose: 2 data stacks, 2 main regions, 0 per worker; 200 KB each -> 400 KB for main
 ```
 
 If a program stops with `goose runtime error: data stack overflow ... raise
-mg.py --reserve`, give it more with `--reserve 64K` (or more, up to what the
+--reserve`, give it more with `--reserve 64K` (or more, up to what the
 board has). If it stops with `cannot reserve data stack address space`, the
 total doesn't fit: use a smaller `--reserve`, or a board with PSRAM.

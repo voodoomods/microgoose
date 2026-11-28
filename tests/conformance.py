@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import mg  # noqa: E402
+from microgoose import core as mg  # noqa: E402
 
 SAMPLES = mg.GOOSE.parent / "samples"
 DEFAULT = ["01_tour", "03_strings", "04_errors", "05_shapes", "06_functions", "08_bignum",
@@ -56,6 +56,7 @@ def main():
     OUT = OUT / a.target
     OUT.mkdir(parents=True, exist_ok=True)
     names = a.names or DEFAULT
+    mg.ensure_goose()
     rows = []
     for name in names:
         src = SAMPLES / f"{name}.goose"

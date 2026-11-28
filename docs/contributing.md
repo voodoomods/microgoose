@@ -3,8 +3,10 @@
 ## Development setup
 
 ```bash
-python -m pip install -r requirements-dev.txt
-python -m pytest            # unit tests for mg.py's fixes
+git clone https://github.com/voodoomods/microgoose && cd microgoose
+python -m pip install -e . -r requirements-dev.txt
+python mg.py run examples/hello.goose   # = `microgoose`, building inside the checkout
+python -m pytest            # unit tests for the source fixes
 ruff check .                # lint
 mkdocs serve                # this site, live at http://127.0.0.1:8000
 ```
@@ -20,6 +22,7 @@ all of them.
 | unit tests | regressions in `xtensa_abi_fix` and `ptr64_layout`, and compiler/runtime version mismatches |
 | host 32-bit conformance | stock samples built with `gcc -m32` through the full pipeline and diffed against `goose run`; catches layout bugs without hardware |
 | firmware (s3, esp32, h7) | every example builds for every target |
+| package | the sdist and wheel build, and the installed wheel fetches Goose and builds firmware |
 | docs | this site builds with no broken links (`mkdocs build --strict`) |
 
 The Goose compiler CI uses is pinned by version and SHA-256 in
@@ -40,11 +43,26 @@ MG_PORT=COM7 python tests/conformance.py --target esp32
 Each sample's PC output and board output are saved to
 `build/conformance/<target>/`. Say in the pull request which boards you ran.
 
+## Releasing
+
+1. Bump `__version__` in `microgoose/__init__.py` and add a `CHANGELOG.md`
+   entry, in a pull request.
+2. After it merges, tag `main` and push the tag:
+   `git tag v0.2.0 && git push origin v0.2.0`.
+3. `release.yml` builds the sdist and wheel, checks that the tag matches the
+   version, and smoke-tests the exact files. It then waits for approval on
+   the `pypi` environment.
+4. Approve it under Actions. It publishes to TestPyPI, then PyPI (Trusted
+   Publishing, with no tokens), and creates the GitHub release.
+
+Version tags are protected: they can't be moved or deleted.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `mg.py` | the driver: staging, Goose → C, fixes, build, flash, console |
+| `microgoose/` | the package: `core.py` (pipeline, fixes, consoles), `goose.py` (compiler download), `cli.py` |
+| `mg.py` | runs the CLI from a checkout |
 | `lib/esp.goose` | the Goose side of the hardware API |
 | `components/microgoose/` | ESP-IDF component: POSIX shim, HAL, main task |
 | `firmware/` | ESP-IDF project for `s3` and `esp32` |

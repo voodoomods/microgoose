@@ -33,7 +33,7 @@
 
 - **Project:** `ports/stm32h7/`, env `h743`. Bare metal on the STM32Cube HAL
   and newlib. The core runs at 400 MHz from the internal oscillator.
-- **Console:** `printf` goes to a SEGGER RTT buffer in RAM. `mg.py` flashes
+- **Console:** `printf` goes to a SEGGER RTT buffer in RAM. MicroGoose flashes
   and reads it in a single OpenOCD session over the ST-Link, so no UART
   wiring is needed.
 - **Memory:** 512 KB AXI SRAM for data stacks. The native stack is in DTCM,
@@ -62,4 +62,4 @@ port provides:
    `dl*` and (if there's no RTOS) pthreads. `ports/stm32h7/src/mg_h7.c` is a
    complete example in about 500 lines;
 3. the `mg_*` HAL functions from [Hardware API](hardware-api.md);
-4. an entry in `TARGETS` in `mg.py`.
+4. an entry in `TARGETS` in `microgoose/core.py`.

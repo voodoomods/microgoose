@@ -56,7 +56,7 @@ void __wrap_esp_panic_handler(panic_info_t *info) {
             if (mg_guard_for_watchpoint(info->core, wp, &base, &usable)) {
                 esp_rom_printf("\ngoose runtime error: data stack overflow "
                                "(the %u-byte data stack at %p is full; raise "
-                               "mg.py --reserve)\n", (unsigned)usable, base);
+                               "--reserve)\n", (unsigned)usable, base);
             }
         }
     }

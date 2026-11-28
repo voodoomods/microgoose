@@ -305,7 +305,7 @@ static int check_canaries(void) {
     guard_t *g = broken_canary();
     if (!g) return 0;
     rtt_printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
-               "ran past its end; raise mg.py --reserve)\n", (unsigned)g->usable, g->base);
+               "ran past its end; raise --reserve)\n", (unsigned)g->usable, g->base);
     return 1;
 }
 
@@ -319,7 +319,7 @@ static void fault_report(const char *kind) {
             guard_t *g = &s_guards[i];
             if (g->guard && mmfar >= (uint32_t)g->guard && mmfar < (uint32_t)g->guard + GUARD_BYTES) {
                 rtt_printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
-                           "is full; raise mg.py --reserve)\n", (unsigned)g->usable, g->base);
+                           "is full; raise --reserve)\n", (unsigned)g->usable, g->base);
                 goto done;
             }
         }

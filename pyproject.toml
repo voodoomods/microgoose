@@ -1,4 +1,64 @@
-# Tool settings only for now; packaging (PyPI) comes when the repo goes public.
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "microgoose"
+dynamic = ["version"]
+description = "Run Goose language programs on microcontrollers: ESP32, ESP32-S3 and STM32H7."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "voodoomods" }]
+keywords = ["goose", "embedded", "microcontroller", "esp32", "esp32-s3", "stm32", "firmware", "compiler"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: C",
+    "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Embedded Systems",
+]
+dependencies = [
+    "platformio>=6.1.16,<7",
+    "pyserial>=3.5",
+]
+
+[project.urls]
+Homepage = "https://github.com/voodoomods/microgoose"
+Documentation = "https://github.com/voodoomods/microgoose/tree/main/docs"
+Source = "https://github.com/voodoomods/microgoose"
+Issues = "https://github.com/voodoomods/microgoose/issues"
+Changelog = "https://github.com/voodoomods/microgoose/blob/main/CHANGELOG.md"
+
+[project.scripts]
+microgoose = "microgoose.cli:main"
+
+[tool.hatch.version]
+path = "microgoose/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/tools", "/build", "/site", "/.claude", "/ports/nano"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["microgoose"]
+
+# The firmware projects ship inside the package as templates (see core.py).
+[tool.hatch.build.targets.wheel.force-include]
+"components/microgoose" = "microgoose/templates/components/microgoose"
+"firmware" = "microgoose/templates/firmware"
+"ports/stm32h7" = "microgoose/templates/ports/stm32h7"
+"lib" = "microgoose/templates/lib"
+"examples" = "microgoose/templates/examples"
 
 [tool.ruff]
 line-length = 110
