@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 from .cli import main
 
 main()

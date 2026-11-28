@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose: force-included (-include) before the Goose runtime and every
    generated program, papering over the gaps between glibc-flavoured POSIX
    (which the runtime's non-Windows path is written against) and ESP-IDF's
@@ -45,3 +45,6 @@ int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *o
 #ifndef SIGBUS
 #define SIGBUS 10
 #endif
+
+/* Goose's file functions work on MicroGoose's RAM filesystem (mg_fs.c). */
+#include "mg_fs.h"

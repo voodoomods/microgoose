@@ -3,8 +3,9 @@
 **Short answer: feasible on 32-bit MCUs, and more practical than expected.**
 Stock Goose v2026.4 programs, compiled by the unmodified Goose compiler, run
 unchanged on an ESP32-S3 (Xtensa, ESP-IDF/FreeRTOS) and an STM32H743
-(Cortex-M7, bare metal). On both, 12 of 12 stock samples print exactly what
-the PC prints. Getting there took a few hundred lines of C shim and HAL per
+(Cortex-M7, bare metal). Every stock sample that fits a board prints
+exactly what the PC prints: 20 of 20 on the H7, and more on the ESP32s
+(see [Conformance](#conformance)). Getting there took a few hundred lines of C shim and HAL per
 port, a small build script, two source-level fixes for 32-bit targets, and a
 workaround for a real Xtensa GCC calling-convention bug that this project
 found. An 8-bit Arduino Nano is out of reach (see below).
@@ -116,17 +117,18 @@ generated runtime, after the same two source fixes.
 |---|---|---|---|---|
 | CPU | 2× LX7 @ 240 MHz | 2× LX6 @ 240 MHz | 2× LX6 @ 240 MHz | 1× Cortex-M7 @ 400 MHz |
 | Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 298 KB | 4.4 MB (incl. 4 MB PSRAM) | 501 KB |
-| Stock samples identical to PC | **12 / 12** | **12 / 12**¹ | **12 / 12** | **12 / 12** |
+| Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **12 / 12**³ | **20 / 20** |
 | App image (program + runtime + OS) | 180–240 KB | 163–217 KB | 163–217 KB | **30–55 KB** |
 | Data stack overflow caught at 16384 B | yes (watchpoint) | yes (watchpoint) | (same image as WROOM) | yes (MPU fault) |
 | Sieve, primes < 200000 | 38 ms (octal PSRAM) | doesn't fit² | 720 ms (quad PSRAM) | **12 ms** (SRAM) |
-| Goose threads, 4 workers | yes, both cores | yes, both cores (224 ms) | yes | no: `cannot create thread` |
+| Goose threads | yes, both cores (Mandelbrot 1.95× faster on 2) | yes, both cores | yes | not yet: `cannot create thread` |
 | Console | UART0 (CH343) | UART0 (CP2102) | UART0 (CH340) | SEGGER RTT over ST-Link |
 
 ¹ 03_strings needs 16 data stacks. 16 × 16 KB doesn't fit beside ESP-IDF in
 the WROOM's 298 KB, so it passes with `--reserve 8K`. Everything else passes
 at the default 16 KB.
 ² The sieve needs one 200 KB stack, and the runtime reserves two of that size.
+³ The WROVER-E was tested on the original 12 samples. It runs the same image as the WROOM.
 
 The sieve shows what memory placement costs. Its scattered byte writes over
 200 KB miss the cache constantly. The classic ESP32's PSRAM is on a 40 MHz
@@ -138,12 +140,38 @@ pay this.
 
 `tests/conformance.py [--target s3|esp32|h7]` runs a stock sample with `goose run`
 on the PC, runs the same source on the board, and compares stdout byte for
-byte. The samples are 01_tour, 03_strings, 04_errors, 05_shapes,
-06_functions, 08_bignum, 11_maze, 12_huffman, 14_bst, 16_records, 19_vm and
-20_life. Together they cover strings and UTF-8, error handling, bignums,
-recursion, trees, a VM and float formatting. All 12 pass on all four boards.
+byte. The samples print their timings on stderr, which the boards show in
+red and the comparison leaves out. Samples that read files get them through
+the board's file tree (`--data`); 17_calc gets its input through `--stdin`.
+`goose run` can't run two kinds of sample: ones that use threads, and
+24_call_c, which links C. Their reference is the output of a native 64-bit
+build, kept in `tests/expected/`.
 
-Conformance turned up three problems, all fixed:
+Goose ships 32 samples. Six can't run on any of these boards:
+
+| Sample | Why not |
+|---|---|
+| 07_sieve | one 10 MB array; the largest board has 8 MB of PSRAM |
+| 09_sorting | sorts a million numbers through 4 MB arrays, over 8 MB in all |
+| 27_gfx_cube, 28_physics_boxes, 29_ui_todo, 30_mini_minecraft, 31_mini_doom | draw in a desktop window (OpenGL, through Goose's `gfx` package) |
+
+That leaves 26, which between them cover strings and UTF-8, error handling,
+bignums, recursion, trees, a VM, float formatting, files, stdin, JSON,
+serialization, C interop and threads. Some need more than a board has:
+
+- **Equal-sized data stacks.** Goose gives every data stack the same
+  reservation. On a PC that costs nothing until it's touched, because
+  virtual memory commits pages on use. These boards have no MMU over their
+  RAM, so a program with one 1.2 MB array among ten data stacks (02_memory)
+  needs ten stacks of that size. On the H7's 500 KB this rules out
+  02_memory, 21_raytrace and 22_image_filters. The WROOM-32 (300 KB, no
+  PSRAM) can't run those three either, nor 25_serialize, whose 26 data
+  stacks don't fit at any size its largest stack survives. With 8 MB of
+  PSRAM, the S3 runs all but 02_memory.
+- **Threads.** The bare-metal H7 port has no threads yet, so it skips
+  23_mandelbrot_threads and 32_pool_worker_snapshots.
+
+Conformance turned up these problems, all fixed:
 
 1. **Xtensa ABI bug** (above): wrong 64-bit arguments, S3 only.
 2. **64-bit layout assumption**: 16_records crashed on the S3. The Goose C
@@ -157,6 +185,26 @@ Conformance turned up three problems, all fixed:
 3. **Too few guards** (H7): 03_strings uses 16 data stacks, but the MPU has
    only 14 free regions. Stacks beyond the 14th now get the same canary check
    as the S3's stacks beyond its watchpoints.
+4. **64 KB stack buffers**: `read_file` and the stdin readers copy through a
+   64 KB buffer on the native stack, and the Goose task on ESP-IDF has 24 KB.
+   `small_stack_io` shrinks those buffers to 1 KB (each is used in a loop),
+   and path buffers to 256 bytes.
+5. **`int` vs `int32_t`**: on Xtensa and Arm, `int32_t` is `long`, so
+   Goose's prototype for a C library function with an `int` in it clashes
+   with the C header's. That covers `ldexp` and an `extern fn` bound to
+   `"abs"` (24_call_c). The fix drops those prototypes, since both types
+   are 32-bit there.
+6. **stdio locks** (H7): newlib-nano has no `flockfile`, which `read_line`
+   takes. With one thread, the stubs do nothing.
+7. **`fflush(NULL)`** (ESP-IDF 6): the runtime flushes all streams with
+   `fflush(NULL)` when a program ends with an error. ESP-IDF 6's picolibc
+   (tinystdio) dereferences that NULL. As a result, every Goose runtime error
+   (such as `cannot reserve data stack address space`) became a
+   `LoadProhibited` panic. A linker wrap of `fflush` handles NULL.
+8. **Stale link flags**: PlatformIO doesn't re-run CMake when only a
+   component's `CMakeLists.txt` changes, so the fix above was first linked
+   without its `--wrap`. MicroGoose now rebuilds from clean whenever the
+   ESP-IDF build configuration is newer than the build.
 
 ### Overflow protection
 

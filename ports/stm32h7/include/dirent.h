@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
-/* MicroGoose bare-metal: no filesystem. opendir fails with ENOSYS. */
+// Copyright 2026 VoodooMods
+/* MicroGoose bare-metal: directories of the RAM tree (mg_fs.c). */
 #pragma once
 #include <sys/types.h>
 struct dirent { ino_t d_ino; unsigned char d_type; char d_name[256]; };

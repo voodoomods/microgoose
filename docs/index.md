@@ -31,15 +31,20 @@ microgoose run blinky/main.goose                 # build, flash, show the output
 
 ## Tested boards
 
-All twelve of Goose's stock samples tested print exactly what they print on
-a PC, byte for byte, on every board below.
+Goose ships 32 sample programs. 26 of them can run on a microcontroller
+(the rest open desktop windows or need over 8 MB of RAM). Every one that fits
+a board prints exactly what it prints on a PC, byte for byte. That includes
+files, stdin, JSON, a ray tracer, threads, and C called from Goose.
 
-| Board | Core | Samples | App size | Overflow guard | Threads |
+| Board | Core | Samples that run and match | App size | Overflow guard | Threads |
 |---|---|---|---|---|---|
-| ESP32-S3 | 2× Xtensa LX7, 240 MHz | 12 / 12 | 180–240 KB | hardware watchpoints | both cores |
-| ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | 12 / 12 | 163–217 KB | hardware watchpoints | both cores |
-| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 | 163–217 KB | hardware watchpoints | both cores |
-| STM32H743 | Cortex-M7, 400 MHz | 12 / 12 | 30–55 KB | MPU regions | — |
+| ESP32-S3 | 2× Xtensa LX7, 240 MHz, 8 MB PSRAM | 24 / 24 | 185–250 KB | hardware watchpoints | both cores |
+| ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 163–217 KB | hardware watchpoints | both cores |
+| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 163–217 KB | hardware watchpoints | both cores |
+| STM32H743 | Cortex-M7, 400 MHz | 20 / 20 | 33–73 KB | MPU regions | not yet |
+
+The ones a board skips need more RAM than it has, or threads, which the H7
+port doesn't have yet. [Findings](findings.md#conformance) lists them.
 
 More detail on each is in [Boards](boards.md). The 8-bit Arduino Nano was
 evaluated and is out of reach for stock Goose; [Findings](findings.md)

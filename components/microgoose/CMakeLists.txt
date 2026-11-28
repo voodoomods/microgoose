@@ -1,10 +1,10 @@
 # MicroGoose ESP-IDF component: the Goose runtime + POSIX shim + HAL.
 # goose_runtime.c is written by `goose --emit-runtime` (mg.py does it).
 idf_component_register(
-    SRCS "goose_runtime.c" "mg_compat.c" "mg_hal.c" "mg_main.c"
+    SRCS "goose_runtime.c" "mg_compat.c" "mg_fs.c" "mg_fs_vfs.c" "mg_hal.c" "mg_main.c"
     INCLUDE_DIRS "include" "compat"
     REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer
-             esp_hw_support esp_system freertos heap pthread
+             esp_hw_support esp_system freertos heap pthread vfs
 )
 
 # Same prefix for the runtime here and for the generated program (main/).
@@ -20,7 +20,8 @@ target_compile_options(${COMPONENT_LIB} PUBLIC
 set_source_files_properties(goose_runtime.c PROPERTIES COMPILE_OPTIONS
     "-O2;-Wno-error;-w")
 
-# Park instead of rebooting when a program ends; name data stack overflows.
+# Park instead of rebooting when a program ends; name data stack overflows;
+# make fflush(NULL) work (see mg_main.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=_exit" "-Wl,--wrap=_Exit" "-Wl,--wrap=exit"
-    "-Wl,--wrap=esp_panic_handler")
+    "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=fflush")

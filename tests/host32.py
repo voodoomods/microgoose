@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 """32-bit conformance without a board: MicroGoose's C, built with gcc -m32.
 
     python tests/host32.py                  # default sample set
@@ -17,13 +17,14 @@ Xtensa- or MCU-specific problems; the board runs (tests/conformance.py) do.
 Needs Linux with gcc and 32-bit support (Debian/Ubuntu: gcc-multilib).
 """
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from conformance import DEFAULT, SAMPLES  # noqa: E402
+from conformance import DEFAULT, NEEDS, SAMPLES, reference  # noqa: E402
 
 from microgoose import core as mg  # noqa: E402
 
@@ -49,19 +50,25 @@ def main() -> int:
     failed = []
     for name in a.names or DEFAULT:
         src = SAMPLES / f"{name}.goose"
-        ref = subprocess.run([str(mg.GOOSE), str(src)], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace").stdout
+        ref = reference(name)
+        need = NEEDS.get(name, {})
         app_c = OUT / f"{name}.c"
         exe = OUT / name
-        mg.generate_program(src, app_c, mg.parse_size(a.reserve))
-        b = subprocess.run(["gcc", *CFLAGS, str(app_c), str(runtime_o), "-o", str(exe),
+        reserve = max(mg.parse_size(a.reserve), mg.parse_size(need.get("reserve", "0")))
+        mg.generate_program(src, app_c, reserve, includes=tuple(need.get("include", ())))
+        b = subprocess.run(["gcc", *CFLAGS, f"-I{SAMPLES}", str(app_c), str(runtime_o), "-o", str(exe),
                             "-lm", "-lpthread"], capture_output=True, text=True)
         if b.returncode:
             print(f"{name:16} BUILD FAIL\n{b.stderr[-2000:]}", flush=True)
             failed.append(name)
             continue
+        # In build/host32, with the sample's data files and its stdin.
+        for d in need.get("data", ()):
+            (OUT / d).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SAMPLES / d, OUT / d)
+        stdin = (SAMPLES / need["stdin"]).read_text(encoding="utf-8") if "stdin" in need else ""
         r = subprocess.run([str(exe)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=120)
+                           errors="replace", timeout=120, cwd=OUT, input=stdin)
         ok = r.returncode == 0 and r.stdout == ref
         if not ok:
             (OUT / f"{name}.got.txt").write_text(r.stdout, encoding="utf-8")

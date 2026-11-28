@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose port: STM32H743 (DevEBox H743VITX), bare metal, no RTOS.
 
    - 400 MHz from HSI via PLL1, I/D caches on.
@@ -81,7 +81,7 @@ static uint32_t cycles(void) { return DWT->CYCCNT; }
 
 /* Copies into the up buffer. When it is full (host not reading yet), waits
    up to ~2 s for room, then drops -- so a detached board never hangs. */
-static void rtt_write(const char *p, size_t n) {
+static void rtt_raw(const char *p, size_t n) {
     rtt_buf_t *b = &s_rtt->aUp[0];
     uint32_t waited_from = 0;
     while (n) {
@@ -104,6 +104,18 @@ static void rtt_write(const char *p, size_t n) {
         p += chunk;
         n -= chunk;
     }
+}
+
+/* stderr shows in red. newlib-nano writes an unbuffered stream a character
+   at a time, so the colour changes only where stdout and stderr take turns. */
+static int s_red;
+static void rtt_write(const char *p, size_t n) {          /* stdout, and ours */
+    if (s_red) { rtt_raw("[0m", 4); s_red = 0; }
+    rtt_raw(p, n);
+}
+static void rtt_write_err(const char *p, size_t n) {
+    if (!s_red) { rtt_raw("[31m", 5); s_red = 1; }
+    rtt_raw(p, n);
 }
 
 static void rtt_puts(const char *s) { rtt_write(s, strlen(s)); }
@@ -132,19 +144,46 @@ void *_sbrk(ptrdiff_t incr) {
     s_brk += incr;
     return prev;
 }
+/* fds 0-2 are the console; 3 and up are files in the RAM tree (mg_fs.c).
+   stderr shows in red, so diagnostics and timings stand apart from output. */
+#define FS_FD(fd) ((fd) - 3)
 int _write(int fd, const char *p, int n) {
-    if (fd == 1 || fd == 2) { rtt_write(p, (size_t)n); return n; }
+    if (fd == 1) { rtt_write(p, (size_t)n); return n; }
+    if (fd == 2) { rtt_write_err(p, (size_t)n); return n; }
+    if (fd >= 3) return (int)mgfs_write(FS_FD(fd), p, (size_t)n);
     errno = EBADF;
     return -1;
 }
-int _read(int fd, char *p, int n) { (void)fd; (void)p; (void)n; return 0; }
-int _close(int fd) { (void)fd; errno = EBADF; return -1; }
-int _fstat(int fd, struct stat *st) { (void)fd; memset(st, 0, sizeof *st); st->st_mode = S_IFCHR; return 0; }
+int _read(int fd, char *p, int n) {
+    if (fd >= 3) return (int)mgfs_read(FS_FD(fd), p, (size_t)n);
+    return 0;                                   /* the console has no input */
+}
+int _close(int fd) {
+    if (fd >= 3) return mgfs_close(FS_FD(fd));
+    return 0;
+}
+int _fstat(int fd, struct stat *st) {
+    if (fd >= 3) return mgfs_fstat(FS_FD(fd), st);
+    memset(st, 0, sizeof *st);
+    st->st_mode = S_IFCHR;
+    return 0;
+}
 int _isatty(int fd) { return fd <= 2; }
-int _lseek(int fd, int off, int whence) { (void)fd; (void)off; (void)whence; return 0; }
+int _lseek(int fd, int off, int whence) {
+    if (fd >= 3) return (int)mgfs_lseek(FS_FD(fd), off, whence);
+    return 0;
+}
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _getpid(void) { return 1; }
-int _open(const char *path, int flags, int mode) { (void)path; (void)flags; (void)mode; errno = ENOSYS; return -1; }
+int _open(const char *path, int flags, int mode) {
+    (void)mode;
+    int fd = mgfs_open(path, flags);
+    return fd < 0 ? -1 : fd + 3;
+}
+int fsync(int fd) { (void)fd; return 0; }
+/* One thread: stdio's per-stream locks have nothing to exclude. */
+void flockfile(FILE *f) { (void)f; }
+void funlockfile(FILE *f) { (void)f; }
 
 static volatile int s_ended;
 static int check_canaries(void);
@@ -368,9 +407,6 @@ void *dlsym(void *h, const char *n) { (void)h; (void)n; return NULL; }
 int dlclose(void *h) { (void)h; return 0; }
 char *dlerror(void) { return (char *)"MicroGoose has no dynamic libraries"; }
 
-DIR *opendir(const char *n) { (void)n; errno = ENOSYS; return NULL; }
-struct dirent *readdir(DIR *d) { (void)d; return NULL; }
-int closedir(DIR *d) { (void)d; return 0; }
 
 int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
     (void)t; (void)a; (void)fn; (void)arg;
@@ -524,6 +560,9 @@ int main(void) {
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     mpu_init();
     setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    mgfs_init();            /* the --data files */
+    mgfs_attach_stdin();    /* --stdin */
     rtt_printf("\n[microgoose] starting Goose program on STM32H743 at %lu MHz%s (heap %u KB free)\n",
                SystemCoreClock / 1000000u, fast ? "" : " (PLL failed, HSI)",
                (unsigned)(((&_estack - MSP_RESERVE) - s_brk) / 1024));

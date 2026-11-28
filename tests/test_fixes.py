@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 """Unit tests for mg.py's source fixes. Run: python -m pytest tests"""
 import re
 import subprocess

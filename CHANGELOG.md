@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Files on the board: Goose's file functions work against a RAM filesystem
+  that starts with the files given to `--data`. `--stdin FILE` feeds
+  `read_line` and `read_stdin`.
+- `--include HEADER` passes a C header to the Goose compiler, for `extern fn`s
+  that bind C functions written alongside the program.
+- stderr shows in red on every board's console.
+- The STM32H7 can be reflashed after a program ends, without a manual reset.
+- The conformance run covers every stock sample a board can run (26 of 32;
+  five draw in desktop windows and two need over 8 MB). Every sample that
+  fits a board's memory matches the PC: 24 of 24 on the ESP32-S3, 21 of 21
+  on the WROOM-32, 20 of 20 on the STM32H743.
+- Goose runtime errors on ESP-IDF 6 print their message instead of crashing
+  (picolibc's `fflush(NULL)`).
+- An ESP-IDF build rebuilds from clean when its build configuration changed,
+  instead of linking with stale flags.
+- Copyright holder spelled VoodooMods; the trademark policy is withdrawn.
+
 ## 0.1.1 (2026-11-28)
 
 - The first release on PyPI. 0.1.0 was tagged but never published,

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 """The `microgoose` command (also `python -m microgoose`, and `python mg.py` in a checkout)."""
 import argparse
 import os
@@ -16,6 +16,7 @@ examples:
   microgoose run blinky/main.goose           build, flash, show the output (ESP32-S3)
   microgoose run main.goose --target h7      STM32H743 over ST-Link
   microgoose build main.goose --reserve 64K  bigger data stacks
+  microgoose run main.goose --data data      files the program can read_file
 
 targets:
 """ + "\n".join(f"  {k:6} {v['about']}" for k, v in core.TARGETS.items()) + """
@@ -77,6 +78,13 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("src", type=Path, help="the .goose file with main()")
             p.add_argument("--reserve", default="16K", help="bytes per data stack (default 16K)")
             p.add_argument("--debug", action="store_true", help="Goose range and overflow checks on")
+            p.add_argument("--data", action="append", default=[], metavar="PATH",
+                           help="a file or folder for the board's file tree (repeatable); "
+                                "read_file sees it at its path relative to the program")
+            p.add_argument("--stdin", type=Path, metavar="FILE",
+                           help="what read_line and read_stdin read on the board")
+            p.add_argument("--include", action="append", default=[], metavar="HEADER",
+                           help="a C header beside the program, for its extern fns (repeatable)")
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
     p = sub.add_parser("new", help="start a project folder with a main.goose")
@@ -95,7 +103,8 @@ def main(argv=None) -> None:
         return
     rtt = core.TARGETS[a.target]["console"] == "rtt"
     if a.cmd in ("build", "run"):
-        core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target)
+        core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
+                  data=a.data, stdin=a.stdin, includes=a.include)
         core.pio(a.target)
     if a.cmd == "flash":
         if rtt:

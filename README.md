@@ -5,8 +5,10 @@ microcontrollers. You write ordinary Goose, the unmodified Goose compiler
 turns it into C, and MicroGoose builds that C into firmware for your board.
 
 Tested on the ESP32-S3, the ESP32 WROOM-32 and WROVER-E (ESP-IDF), and the
-STM32H743 (bare metal). All twelve of Goose's stock samples tested print
-exactly what they print on a PC, on every one of those boards.
+STM32H743 (bare metal). 26 of Goose's 32 stock samples can run on a
+microcontroller. Every one that fits a board's memory prints exactly what it
+prints on a PC: 24 of 24 on the S3, 21 of 21 on the WROOM-32, and 20 of 20
+on the H7.
 
 ## Install
 
@@ -30,7 +32,9 @@ microgoose run blinky/main.goose --target h7     # STM32H743 over ST-Link
 `run` compiles, builds the firmware, flashes it, then shows the board's
 output until the program exits. `build` stops after the firmware.
 `--reserve 32K` changes the size of each data stack (the default is 16K).
-`MG_PORT=COM5` picks the serial port when there is more than one.
+`--data data/` gives the program files to `read_file`, and `--stdin
+input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
+port when there is more than one.
 
 ## Writing hardware code
 
@@ -92,16 +96,11 @@ unit tests, a 32-bit host conformance run, firmware builds for every target,
 an install test of the built package, and a strict docs build. See
 [Contributing](https://github.com/voodoomods/microgoose/blob/main/docs/contributing.md).
 
-## License and trademark
+## License
 
-MicroGoose's code is licensed under Apache-2.0 and is © 2026 voodoomods. If
+MicroGoose's code is licensed under Apache-2.0 and is © 2026 VoodooMods. If
 you redistribute it, keep the [NOTICE](https://github.com/voodoomods/microgoose/blob/main/NOTICE)
 file.
-
-"MicroGoose" and its logo are trademarks of voodoomods, and the Apache License
-does not cover them. You can say your project *uses* or *is based on*
-MicroGoose, but a fork or product needs its own name. See the
-[trademark policy](https://github.com/voodoomods/microgoose/blob/main/TRADEMARKS.md).
 
 Goose is a separate project by its own authors, and MicroGoose is not
 affiliated with it. MicroGoose downloads Goose; it does not redistribute it.

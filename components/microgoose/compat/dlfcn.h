@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose: no dynamic loading on a microcontroller. `extern "lib" {}`
    blocks fail at start-up with the runtime's usual error. */
 #pragma once
