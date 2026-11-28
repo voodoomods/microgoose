@@ -1,0 +1,70 @@
+site_name: MicroGoose
+site_url: https://microgoose.dev/
+site_description: Run stock Goose programs on microcontrollers - ESP32, ESP32-S3 and STM32H7.
+repo_url: https://github.com/voodoomods/microgoose
+repo_name: voodoomods/microgoose
+edit_uri: edit/main/docs/
+copyright: MicroGoose is an independent project, not affiliated with the Goose language authors.
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+  icon:
+    logo: material/chip
+    repo: fontawesome/brands/github
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Boards: boards.md
+  - Hardware API: hardware-api.md
+  - How it works: how-it-works.md
+  - Findings: findings.md
+  - Contributing: contributing.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_css:
+  - assets/extra.css
+
+exclude_docs: |
+  README.md
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn

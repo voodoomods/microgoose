@@ -1,0 +1,81 @@
+# How it works
+
+```text
+app.goose ──goose -o──▶ app.c ──┐
+lib/esp.goose (extern fns)      ├─ mg.py fixes ─▶ PlatformIO ─▶ firmware
+goose --emit-runtime ─▶ runtime ┘                    │
+                                   port: POSIX shim (mmap, clocks, stubs)
+                                         HAL (GPIO, LED, ADC, time)
+                                         main → Goose main()
+```
+
+MicroGoose never modifies the Goose compiler. `mg.py`:
+
+1. stages the program next to `lib/*.goose`, so that `import esp;` resolves;
+2. runs `goose -o app.c` and, when the compiler version changes,
+   `goose --emit-runtime`;
+3. shrinks each data stack's reservation to `--reserve`;
+4. applies two source fixes that make the C correct on 32-bit MCUs (below);
+5. hands the C to the target's PlatformIO project. The port supplies the rest.
+
+## Data stacks
+
+Goose has no heap. A slice that grows, a string being built, or a tree under
+construction all live on *data stacks*: contiguous regions where a push is an
+unchecked pointer bump. On a PC each one reserves 2 GB of address space, with
+an unmapped guard page behind it, and running into that page is how overflow
+is detected.
+
+MCUs have kilobytes of RAM and, mostly, no MMU. So MicroGoose:
+
+- **shrinks each reservation** to `--reserve` (16 KB by default). This is safe
+  because the compiler's elided checks assume *at most* the reservation;
+- **guards the end of each stack** with what the chip has:
+
+| | First stacks | The rest |
+|---|---|---|
+| ESP32 / ESP32-S3 | a hardware data watchpoint per stack (2 per core), which trap on the first store past the end | a 64-byte canary, checked every 100 ms and at exit |
+| STM32H7 | an MPU no-access region per stack (14 available), which fault on the first store past the end | a 32-byte canary, checked every 100 ms and at exit |
+
+Either way, an overflow ends the program with the same message the PC build
+gives:
+
+```text
+goose runtime error: data stack overflow (the 16384-byte data stack at 0x3ffbc840 is full; raise mg.py --reserve)
+```
+
+The canary is best-effort: it reports an overflow after the fact rather than
+stopping the store. [Findings](findings.md#what-would-make-this-first-class)
+lists the compiler options that would make detection exact everywhere.
+
+## The two source fixes
+
+### 64-bit layout on 32-bit chips
+
+Goose's C backend computes struct sizes and offsets assuming 8-byte pointers.
+On a 32-bit MCU a struct holding a slice is 28 bytes to Goose but 24 to the C
+compiler, and indexing an array of them walks off the end. `ptr64_layout`
+gives every pointer field in Goose's packed types 8 bytes:
+
+```c
+union { uint8_t *data; uint64_t data__mgpad; };
+```
+
+Field access is unchanged. CI checks this on every change by running the
+stock samples as 32-bit x86 Linux programs (`tests/host32.py`).
+
+### An Xtensa GCC calling-convention bug
+
+Goose declares its scalars `aligned(1)`, so that packed data can be read
+anywhere. Xtensa GCC 15.2 chooses the register pair for a 64-bit argument
+from that alignment, and passes the argument one register off from where the
+callee reads it. `xtensa_abi_fix` keeps `aligned(1)` only on pointers to
+64-bit scalars, and gives the value types natural alignment.
+[Findings](findings.md#3-a-compiler-bug-xtensa-gcc-passes-some-64-bit-arguments-in-the-wrong-registers)
+has the full diagnosis.
+
+## Threads
+
+`thread_spawn` and the typed queues use pthreads. ESP-IDF implements pthreads
+on FreeRTOS, so workers run on both ESP32 cores. The bare-metal H7 port has no
+scheduler, so `thread_spawn` fails cleanly with `cannot create thread`.

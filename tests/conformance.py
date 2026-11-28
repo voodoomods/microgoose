@@ -83,7 +83,7 @@ def main():
         got, how = board_output(raw)
         (OUT / f"{name}.board.txt").write_text(got, encoding="utf-8")
         ok = got == ref and how == "exit 0"
-        ndiff = sum(1 for x, y in zip(got.splitlines(), ref.splitlines()) if x != y) + \
+        ndiff = sum(1 for x, y in zip(got.splitlines(), ref.splitlines(), strict=False) if x != y) + \
             abs(len(got.splitlines()) - len(ref.splitlines()))
         verdict = "PASS" if ok else ("DIFF" if how == "exit 0" else "FAIL")
         rows.append((name, verdict, how, ndiff))
