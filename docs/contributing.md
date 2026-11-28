@@ -52,8 +52,9 @@ Each sample's PC output and board output are saved to
 3. `release.yml` builds the sdist and wheel, checks that the tag matches the
    version, and smoke-tests the exact files. It then waits for approval on
    the `pypi` environment.
-4. Approve it under Actions. It publishes to TestPyPI, then PyPI (Trusted
-   Publishing, with no tokens), and creates the GitHub release.
+4. Approve it under Actions (Review deployments → tick `pypi` → Approve and
+   deploy). It publishes to PyPI with Trusted Publishing, so no tokens are
+   involved, and creates the GitHub release.
 
 Version tags are protected: they can't be moved or deleted.
 

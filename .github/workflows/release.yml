@@ -1,4 +1,4 @@
-# Publishes a release to TestPyPI and PyPI when a version tag (v0.1.0, ...) is
+# Publishes a release to PyPI when a version tag (v0.1.0, ...) is
 # pushed. Uses PyPI Trusted Publishing (OIDC): no API tokens are stored.
 # The `pypi` environment requires the owner's approval before publishing.
 name: Release
@@ -59,11 +59,6 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: TestPyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          skip-existing: true
       - name: PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
 
