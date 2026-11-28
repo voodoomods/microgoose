@@ -1,0 +1,17 @@
+# Console on UART0 (the board's CH343 USB-UART port; esptool auto-resets via DTR/RTS).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+# Goose runs pinned to core 1; let long compute loops there not trip the WDT.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# Hardware watchpoints are ours (data stack guards), not FreeRTOS's.
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=n
+CONFIG_LIBC_STDOUT_LINE_ENDING_LF=y
+CONFIG_MICROGOOSE_TASK_STACK=24576
+# Chip-specific settings: sdkconfig.defaults.<target> (ESP-IDF appends it).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MALLOC=y
+# Goose thread_spawn workers are pthreads; the runtime keeps 4 KB buffers on them.
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=16384

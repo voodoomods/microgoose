@@ -1,0 +1,12 @@
+build/
+firmware/.pio/
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults*
+firmware/src/app.c
+tools/
+ports/*/.pio/
+ports/*/src/app.c
+ports/*/src/goose_runtime.c
+ports/*/include/shared/
+components/microgoose/goose_runtime.c
+probe/

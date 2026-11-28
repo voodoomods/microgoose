@@ -1,0 +1,12 @@
+menu "MicroGoose"
+    config MICROGOOSE_TASK_STACK
+        int "Native stack of the Goose main task (bytes)"
+        default 24576
+    config MICROGOOSE_WATCHPOINT_GUARDS
+        bool "Guard the first data stacks with hardware watchpoints"
+        default y
+    config MICROGOOSE_STACKS_IN_PSRAM
+        bool "Put Goose data stacks in PSRAM"
+        depends on SPIRAM
+        default n
+endmenu

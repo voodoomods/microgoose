@@ -1,0 +1,4 @@
+# Classic ESP32 (dual LX6): WROOM-32 has no PSRAM, WROVER-E has 8 MB quad
+# PSRAM (4 MB mapped); one image serves both (SPIRAM_IGNORE_NOTFOUND).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_SPIRAM_TYPE_AUTO=y

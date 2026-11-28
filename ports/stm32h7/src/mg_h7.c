@@ -1,0 +1,538 @@
+/* MicroGoose port: STM32H743 (DevEBox H743VITX), bare metal, no RTOS.
+
+   - 400 MHz from HSI via PLL1, I/D caches on.
+   - Console: SEGGER-RTT-compatible up buffer in DTCM, read by OpenOCD over
+     the ST-Link (no UART wiring). DTCM is never cached, so the debugger
+     always sees what the CPU wrote.
+   - Goose data stacks: heap (AXI SRAM), each followed by a 32-byte guard
+     made no-access with the Cortex-M7 MPU -- a real hardware guard, so a
+     runaway push faults exactly like hitting the guard page on a desktop.
+   - The Goose program runs on PSP, on a stack in DTCM with its own MPU
+     guard, so native stack overflow faults too.
+   - Single-threaded: pthread_create fails, so thread_spawn reports it. */
+#undef main   /* the build passes -Dmain=goose_main for the generated C */
+
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <malloc.h>
+#include <math.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <dlfcn.h>
+#include <dirent.h>
+#include <pthread.h>
+#include <signal.h>
+
+#include "stm32h7xx_hal.h"
+
+int goose_main(int argc, char **argv);
+
+/* ======================================================================
+   RTT console (layout per SEGGER's published control block format)
+   ====================================================================== */
+typedef struct {
+    const char *sName;
+    char *pBuffer;
+    unsigned SizeOfBuffer;
+    volatile unsigned WrOff;
+    volatile unsigned RdOff;
+    unsigned Flags;
+} rtt_buf_t;
+
+typedef struct {
+    char acID[16];
+    int MaxNumUpBuffers;
+    int MaxNumDownBuffers;
+    rtt_buf_t aUp[1];
+    rtt_buf_t aDown[1];
+} rtt_cb_t;
+
+#define DTCM_BASE_ADDR   0x20000000u
+#define DTCM_END_ADDR    0x20020000u
+#define RTT_CB_ADDR      DTCM_BASE_ADDR                 /* OpenOCD: rtt setup 0x20000000 64 */
+#define RTT_UP_ADDR      (DTCM_BASE_ADDR + 0x100u)
+#define RTT_UP_SIZE      0x2000u                         /* 8 KB */
+#define RTT_DOWN_ADDR    (RTT_UP_ADDR + RTT_UP_SIZE)
+#define RTT_DOWN_SIZE    16u
+#define PSP_GUARD_ADDR   0x20002400u                     /* 32 bytes, MPU no-access */
+#define PSP_STACK_LO     (PSP_GUARD_ADDR + 32u)
+#define PSP_STACK_HI     DTCM_END_ADDR
+
+static rtt_cb_t *const s_rtt = (rtt_cb_t *)RTT_CB_ADDR;
+
+static void rtt_init(void) {
+    memset(s_rtt, 0, sizeof *s_rtt);
+    s_rtt->MaxNumUpBuffers = 1;
+    s_rtt->MaxNumDownBuffers = 1;
+    s_rtt->aUp[0] = (rtt_buf_t){ "Terminal", (char *)RTT_UP_ADDR, RTT_UP_SIZE, 0, 0, 0 };
+    s_rtt->aDown[0] = (rtt_buf_t){ "Terminal", (char *)RTT_DOWN_ADDR, RTT_DOWN_SIZE, 0, 0, 0 };
+    __DMB();
+    memcpy(s_rtt->acID, "SEGGER RTT", 11);   /* the ID last: the host looks for it */
+    __DMB();
+}
+
+static uint32_t cycles(void) { return DWT->CYCCNT; }
+
+/* Copies into the up buffer. When it is full (host not reading yet), waits
+   up to ~2 s for room, then drops -- so a detached board never hangs. */
+static void rtt_write(const char *p, size_t n) {
+    rtt_buf_t *b = &s_rtt->aUp[0];
+    uint32_t waited_from = 0;
+    while (n) {
+        unsigned wr = b->WrOff, rd = b->RdOff;
+        unsigned space = rd > wr ? rd - wr - 1 : b->SizeOfBuffer - wr + rd - 1;
+        if (!space) {
+            if (!waited_from) waited_from = cycles() | 1;
+            if (cycles() - waited_from > 2u * SystemCoreClock) return;
+            continue;
+        }
+        waited_from = 0;
+        unsigned chunk = b->SizeOfBuffer - wr;
+        if (chunk > space) chunk = space;
+        if (chunk > n) chunk = (unsigned)n;
+        memcpy(b->pBuffer + wr, p, chunk);
+        __DMB();
+        wr += chunk;
+        if (wr == b->SizeOfBuffer) wr = 0;
+        b->WrOff = wr;
+        p += chunk;
+        n -= chunk;
+    }
+}
+
+static void rtt_puts(const char *s) { rtt_write(s, strlen(s)); }
+
+#include <stdarg.h>
+static void rtt_printf(const char *fmt, ...) {
+    char buf[200];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n > 0) rtt_write(buf, (size_t)(n < (int)sizeof buf ? n : (int)sizeof buf - 1));
+}
+
+/* ======================================================================
+   newlib syscalls
+   ====================================================================== */
+extern char end;        /* linker: end of .bss */
+extern char _estack;    /* linker: top of RAM (main stack, used by handlers) */
+#define MSP_RESERVE (8 * 1024)
+static char *s_brk = &end;
+
+void *_sbrk(ptrdiff_t incr) {
+    char *prev = s_brk;
+    if (s_brk + incr > &_estack - MSP_RESERVE) { errno = ENOMEM; return (void *)-1; }
+    s_brk += incr;
+    return prev;
+}
+int _write(int fd, const char *p, int n) {
+    if (fd == 1 || fd == 2) { rtt_write(p, (size_t)n); return n; }
+    errno = EBADF;
+    return -1;
+}
+int _read(int fd, char *p, int n) { (void)fd; (void)p; (void)n; return 0; }
+int _close(int fd) { (void)fd; errno = EBADF; return -1; }
+int _fstat(int fd, struct stat *st) { (void)fd; memset(st, 0, sizeof *st); st->st_mode = S_IFCHR; return 0; }
+int _isatty(int fd) { return fd <= 2; }
+int _lseek(int fd, int off, int whence) { (void)fd; (void)off; (void)whence; return 0; }
+int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
+int _getpid(void) { return 1; }
+int _open(const char *path, int flags, int mode) { (void)path; (void)flags; (void)mode; errno = ENOSYS; return -1; }
+
+static volatile int s_ended;
+static int check_canaries(void);
+static int s_unguarded_max;
+static void report_end(const char *how, int code) {
+    fflush(stdout);
+    fflush(stderr);
+    struct mallinfo mi = mallinfo();
+    if (code == 0 && check_canaries()) { how = "ended by a fault"; code = -1; }
+    rtt_printf("\n[microgoose] program %s with code %d (heap in use %u", how, code,
+               (unsigned)mi.uordblks);
+    if (s_unguarded_max)
+        rtt_printf("; %d data stacks beyond the MPU's 14 guard regions were canary-checked",
+                   s_unguarded_max);
+    rtt_puts(")\n");
+    s_ended = 1;
+}
+
+void _exit(int code) {
+    report_end("exited", code);
+    for (;;) __WFI();
+}
+
+/* ======================================================================
+   Time
+   ====================================================================== */
+/* 64-bit cycle count from the 32-bit DWT counter, which wraps every ~10.7 s
+   at 400 MHz; SysTick samples it every 1 ms, so no wrap is ever missed. */
+static uint32_t s_cyc_last, s_cyc_hi;
+static uint64_t cycles64(void) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t c = DWT->CYCCNT;
+    if (c < s_cyc_last) s_cyc_hi++;
+    s_cyc_last = c;
+    uint64_t v = ((uint64_t)s_cyc_hi << 32) | c;
+    __set_PRIMASK(primask);
+    return v;
+}
+
+int clock_gettime(clockid_t id, struct timespec *ts) {
+    (void)id;
+    uint64_t ns = cycles64() * 1000u / (SystemCoreClock / 1000000u);
+    ts->tv_sec = (time_t)(ns / 1000000000u);
+    ts->tv_nsec = (long)(ns % 1000000000u);
+    return 0;
+}
+
+int nanosleep(const struct timespec *req, struct timespec *rem) {
+    uint64_t us = (uint64_t)req->tv_sec * 1000000u + (uint64_t)req->tv_nsec / 1000u;
+    if (us >= 1000) HAL_Delay((uint32_t)(us / 1000u));
+    else {
+        uint32_t t0 = cycles(), n = (uint32_t)us * (SystemCoreClock / 1000000u);
+        while (cycles() - t0 < n) {}
+    }
+    if (rem) rem->tv_sec = 0, rem->tv_nsec = 0;
+    return 0;
+}
+
+/* ======================================================================
+   Data stacks with MPU guards
+   ====================================================================== */
+#define GUARD_BYTES 32u
+#define MPU_FIRST_GUARD 2u       /* region 0: none; 1: PSP stack guard */
+#define MPU_REGIONS 16u
+#define MAX_GUARDS 64
+#define CANARY 0xA5u
+
+/* The first 14 data stacks get an MPU no-access region over their guard (the
+   first stray store faults); any more get a canary, checked every 100 ms and
+   at exit, as on the ESP32-S3. */
+typedef struct { uint8_t *base; uint8_t *guard; size_t usable; int region; } guard_t;
+static guard_t s_guards[MAX_GUARDS];
+static int s_nguards;
+
+static void mpu_set(uint32_t region, uint32_t addr, int enable) {
+    MPU->RNR = region;
+    if (!enable) { MPU->RASR = 0; MPU->RBAR = 0; return; }
+    MPU->RBAR = addr & MPU_RBAR_ADDR_Msk;
+    /* 32 bytes (SIZE = 4), no access (AP = 0), execute-never, enabled. */
+    MPU->RASR = (1u << MPU_RASR_XN_Pos) | (0u << MPU_RASR_AP_Pos) |
+                (4u << MPU_RASR_SIZE_Pos) | MPU_RASR_ENABLE_Msk;
+    __DSB();
+    __ISB();
+}
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+    (void)addr; (void)prot; (void)fd; (void)off;
+    if (!(flags & MAP_ANONYMOUS) || (flags & MAP_FIXED)) { errno = ENOTSUP; return MAP_FAILED; }
+    uint8_t *p = memalign(GUARD_BYTES, len);   /* len = usable + GS_STACK_GAP (32) */
+    if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    if (s_nguards < MAX_GUARDS)
+        s_guards[s_nguards++] = (guard_t){ p, NULL, len, -1 };
+    return p;
+}
+
+int mprotect(void *addr, size_t len, int prot) {
+    (void)len;
+    if (prot != PROT_NONE) return 0;
+    for (int i = 0; i < s_nguards; i++) {
+        guard_t *g = &s_guards[i];
+        if ((uint8_t *)addr >= g->base && (uint8_t *)addr < g->base + g->usable) {
+            g->guard = (uint8_t *)(((uintptr_t)addr + GUARD_BYTES - 1) & ~(uintptr_t)(GUARD_BYTES - 1));
+            g->usable = (size_t)((uint8_t *)addr - g->base);
+            /* find a free MPU region */
+            for (uint32_t r = MPU_FIRST_GUARD; r < MPU_REGIONS; r++) {
+                int used = 0;
+                for (int j = 0; j < s_nguards; j++) used |= s_guards[j].region == (int)r;
+                if (!used) { g->region = (int)r; mpu_set(r, (uint32_t)g->guard, 1); break; }
+            }
+            if (g->region < 0) {
+                memset(g->guard, CANARY, GUARD_BYTES);
+                int n = 0;
+                for (int j = 0; j < s_nguards; j++) n += s_guards[j].guard && s_guards[j].region < 0;
+                if (n > s_unguarded_max) s_unguarded_max = n;
+            }
+            return 0;
+        }
+    }
+    return 0;
+}
+
+int munmap(void *addr, size_t len) {
+    (void)len;
+    for (int i = 0; i < s_nguards; i++) {
+        if (s_guards[i].base == addr) {
+            if (s_guards[i].region >= 0) mpu_set((uint32_t)s_guards[i].region, 0, 0);
+            s_guards[i] = s_guards[--s_nguards];
+            break;
+        }
+    }
+    free(addr);
+    return 0;
+}
+
+int madvise(void *a, size_t l, int adv) { (void)a; (void)l; (void)adv; return 0; }
+
+static void mpu_init(void) {
+    MPU->CTRL = 0;
+    for (uint32_t r = 0; r < MPU_REGIONS; r++) mpu_set(r, 0, 0);
+    mpu_set(1, PSP_GUARD_ADDR, 1);                         /* below the Goose native stack */
+    MPU->CTRL = MPU_CTRL_PRIVDEFENA_Msk | MPU_CTRL_ENABLE_Msk;   /* default map elsewhere */
+    SCB->SHCSR |= SCB_SHCSR_MEMFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_USGFAULTENA_Msk;
+    __DSB();
+    __ISB();
+}
+
+/* First canary-guarded data stack whose guard was written, or NULL. */
+static guard_t *broken_canary(void) {
+    for (int i = 0; i < s_nguards; i++) {
+        guard_t *g = &s_guards[i];
+        if (!g->guard || g->region >= 0) continue;
+        for (unsigned b = 0; b < GUARD_BYTES; b++)
+            if (g->guard[b] != CANARY) return g;
+    }
+    return NULL;
+}
+
+static int check_canaries(void) {
+    guard_t *g = broken_canary();
+    if (!g) return 0;
+    rtt_printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
+               "ran past its end; raise mg.py --reserve)\n", (unsigned)g->usable, g->base);
+    return 1;
+}
+
+static void fault_report(const char *kind) {
+    uint32_t cfsr = SCB->CFSR, mmfar = SCB->MMFAR;
+    int mmarvalid = (cfsr & SCB_CFSR_MMARVALID_Msk) != 0;
+    if (mmarvalid && mmfar >= PSP_GUARD_ADDR && mmfar < PSP_GUARD_ADDR + GUARD_BYTES) {
+        rtt_puts("\ngoose runtime error: native call stack overflow\n");
+    } else if (mmarvalid) {
+        for (int i = 0; i < s_nguards; i++) {
+            guard_t *g = &s_guards[i];
+            if (g->guard && mmfar >= (uint32_t)g->guard && mmfar < (uint32_t)g->guard + GUARD_BYTES) {
+                rtt_printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
+                           "is full; raise mg.py --reserve)\n", (unsigned)g->usable, g->base);
+                goto done;
+            }
+        }
+        rtt_printf("\n%s: access to 0x%08lx (CFSR 0x%08lx)\n", kind, mmfar, cfsr);
+    } else {
+        rtt_printf("\n%s (CFSR 0x%08lx, HFSR 0x%08lx, BFAR 0x%08lx)\n", kind, cfsr, SCB->HFSR, SCB->BFAR);
+    }
+done:
+    report_end("ended by a fault", -1);
+    for (;;) {}
+}
+
+void MemManage_Handler(void) { fault_report("MemManage fault"); }
+void HardFault_Handler(void) { fault_report("HardFault"); }
+void BusFault_Handler(void) { fault_report("BusFault"); }
+void UsageFault_Handler(void) { fault_report("UsageFault"); }
+void SysTick_Handler(void) {
+    HAL_IncTick();
+    (void)cycles64();
+    static uint32_t n;
+    /* The program is interrupted here, so its stacks hold still for the check. */
+    if (++n % 100 == 0 && !s_ended && broken_canary()) {
+        __disable_irq();
+        check_canaries();
+        report_end("ended by a fault", -1);
+        for (;;) {}
+    }
+}
+
+/* ======================================================================
+   POSIX stand-ins the runtime links against
+   ====================================================================== */
+static struct mg_sigaction s_segv;
+int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *old) {
+    if (old) *old = s_segv;
+    if (act && sig == SIGSEGV) s_segv = *act;
+    return 0;
+}
+int sigaltstack(const stack_t *ss, stack_t *old) { (void)ss; (void)old; errno = ENOSYS; return -1; }
+int pause(void) { for (;;) __WFI(); }
+
+void *dlopen(const char *f, int m) { (void)f; (void)m; return NULL; }
+void *dlsym(void *h, const char *n) { (void)h; (void)n; return NULL; }
+int dlclose(void *h) { (void)h; return 0; }
+char *dlerror(void) { return (char *)"MicroGoose has no dynamic libraries"; }
+
+DIR *opendir(const char *n) { (void)n; errno = ENOSYS; return NULL; }
+struct dirent *readdir(DIR *d) { (void)d; return NULL; }
+int closedir(DIR *d) { (void)d; return 0; }
+
+int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+    (void)t; (void)a; (void)fn; (void)arg;
+    return EAGAIN;   /* no RTOS on this port */
+}
+pthread_t pthread_self(void) { return 1; }
+int pthread_attr_init(pthread_attr_t *a) { (void)a; return 0; }
+int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
+int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { (void)a; (void)s; return 0; }
+int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { (void)a; (void)s; return 0; }
+int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) { (void)m; (void)a; return 0; }
+int pthread_mutex_destroy(pthread_mutex_t *m) { (void)m; return 0; }
+int pthread_mutex_lock(pthread_mutex_t *m) { (void)m; return 0; }
+int pthread_mutex_unlock(pthread_mutex_t *m) { (void)m; return 0; }
+int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *a) { (void)c; (void)a; return 0; }
+int pthread_cond_destroy(pthread_cond_t *c) { (void)c; return 0; }
+int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { (void)c; (void)m; return 0; }
+int pthread_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t) { (void)c; (void)m; (void)t; return ETIMEDOUT; }
+int pthread_cond_signal(pthread_cond_t *c) { (void)c; return 0; }
+int pthread_cond_broadcast(pthread_cond_t *c) { (void)c; return 0; }
+int pthread_condattr_init(pthread_condattr_t *a) { (void)a; return 0; }
+int pthread_condattr_destroy(pthread_condattr_t *a) { (void)a; return 0; }
+int pthread_condattr_setclock(pthread_condattr_t *a, int c) { (void)a; (void)c; return 0; }
+
+/* ARMv7-M has no 64-bit exclusive access: do it with interrupts masked. */
+uint64_t __atomic_fetch_add_8(volatile void *p, uint64_t v, int order) {
+    (void)order;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint64_t old = *(volatile uint64_t *)p;
+    *(volatile uint64_t *)p = old + v;
+    __set_PRIMASK(primask);
+    return old;
+}
+
+/* ======================================================================
+   HAL exposed to Goose (same C names as the ESP32 port; see lib/mcu.goose)
+   ====================================================================== */
+void mg_delay_ms(int32_t ms) { if (ms > 0) HAL_Delay((uint32_t)ms); }
+int64_t mg_millis(void) { return (int64_t)HAL_GetTick(); }
+int64_t mg_micros(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+void mg_yield(void) {}
+
+static GPIO_TypeDef *port_of(int32_t pin) {
+    static GPIO_TypeDef *const ports[] = { GPIOA, GPIOB, GPIOC, GPIOD, GPIOE };
+    int k = pin / 16;
+    if (k < 0 || k >= 5) return NULL;
+    RCC->AHB4ENR |= 1u << k;   /* GPIOxEN bits are 0..10 in port order */
+    (void)RCC->AHB4ENR;
+    return ports[k];
+}
+void mg_pin_output(int32_t pin) {
+    GPIO_TypeDef *g = port_of(pin);
+    if (!g) return;
+    GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_OUTPUT_PP,
+                           .Pull = GPIO_NOPULL, .Speed = GPIO_SPEED_FREQ_LOW };
+    HAL_GPIO_Init(g, &c);
+}
+void mg_pin_input(int32_t pin, int32_t pull) {
+    GPIO_TypeDef *g = port_of(pin);
+    if (!g) return;
+    GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_INPUT,
+                           .Pull = pull == 1 ? GPIO_PULLUP : pull == 2 ? GPIO_PULLDOWN : GPIO_NOPULL };
+    HAL_GPIO_Init(g, &c);
+}
+void mg_pin_write(int32_t pin, int32_t level) {
+    GPIO_TypeDef *g = port_of(pin);
+    if (g) HAL_GPIO_WritePin(g, (uint16_t)(1u << (pin % 16)), level ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+int32_t mg_pin_read(int32_t pin) {
+    GPIO_TypeDef *g = port_of(pin);
+    return g ? (int32_t)HAL_GPIO_ReadPin(g, (uint16_t)(1u << (pin % 16))) : -1;
+}
+void mg_rgb_init(int32_t pin) { (void)pin; }        /* no WS2812 on this board */
+void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
+int32_t mg_adc_read_mv(int32_t pin) { (void)pin; return -1; }
+float mg_chip_temp_c(void) { return NAN; }
+uint32_t mg_random(void) {
+    static uint32_t x;
+    if (!x) x = cycles() | 1;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return x;
+}
+int32_t mg_free_heap(void) {
+    struct mallinfo mi = mallinfo();
+    return (int32_t)((&_estack - MSP_RESERVE) - s_brk) + (int32_t)mi.fordblks;
+}
+int32_t mg_cpu_mhz(void) { return (int32_t)(SystemCoreClock / 1000000u); }
+int32_t mg_core_id(void) { return 0; }
+
+/* ======================================================================
+   Boot
+   ====================================================================== */
+static int clock_400mhz(void) {
+    HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY);
+    __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+    while (!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}
+    RCC_OscInitTypeDef o = {0};
+    o.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+    o.HSIState = RCC_HSI_DIV1;
+    o.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+    o.PLL.PLLState = RCC_PLL_ON;
+    o.PLL.PLLSource = RCC_PLLSOURCE_HSI;         /* 64 MHz, no crystal assumptions */
+    o.PLL.PLLM = 4;                              /* 16 MHz */
+    o.PLL.PLLN = 50;                             /* 800 MHz VCO */
+    o.PLL.PLLP = 2;                              /* 400 MHz */
+    o.PLL.PLLQ = 8;
+    o.PLL.PLLR = 2;
+    o.PLL.PLLRGE = RCC_PLL1VCIRANGE_3;
+    o.PLL.PLLVCOSEL = RCC_PLL1VCOWIDE;
+    o.PLL.PLLFRACN = 0;
+    if (HAL_RCC_OscConfig(&o) != HAL_OK) return 0;
+    RCC_ClkInitTypeDef c = {0};
+    c.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 |
+                  RCC_CLOCKTYPE_PCLK2 | RCC_CLOCKTYPE_D3PCLK1 | RCC_CLOCKTYPE_D1PCLK1;
+    c.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    c.SYSCLKDivider = RCC_SYSCLK_DIV1;
+    c.AHBCLKDivider = RCC_HCLK_DIV2;             /* 200 MHz AXI/AHB */
+    c.APB3CLKDivider = RCC_APB3_DIV2;
+    c.APB1CLKDivider = RCC_APB1_DIV2;
+    c.APB2CLKDivider = RCC_APB2_DIV2;
+    c.APB4CLKDivider = RCC_APB4_DIV2;
+    return HAL_RCC_ClockConfig(&c, FLASH_LATENCY_2) == HAL_OK;
+}
+
+static void run_goose(void) {
+    static char *argv[] = { "goose", NULL };
+    int code = goose_main(1, argv);
+    report_end("exited", code);
+    for (;;) __WFI();
+}
+
+int main(void) {
+    rtt_init();
+    HAL_Init();
+    int fast = clock_400mhz();
+    SCB_EnableICache();
+    SCB_EnableDCache();
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    mpu_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    rtt_printf("\n[microgoose] starting Goose program on STM32H743 at %lu MHz%s (heap %u KB free)\n",
+               SystemCoreClock / 1000000u, fast ? "" : " (PLL failed, HSI)",
+               (unsigned)(((&_estack - MSP_RESERVE) - s_brk) / 1024));
+    /* Run the program in thread mode on PSP, on the DTCM stack. */
+    __set_PSP(PSP_STACK_HI);
+    __set_CONTROL(__get_CONTROL() | CONTROL_SPSEL_Msk);
+    __ISB();
+    run_goose();
+    return 0;
+}
+
+/* ---- sysconf: the MPU's 32-byte granule stands in for a page; one core ---- */
+#include <unistd.h>
+long sysconf(int name) {
+    switch (name) {
+    case _SC_PAGESIZE: return 32;
+    case _SC_NPROCESSORS_ONLN: case _SC_NPROCESSORS_CONF: return 1;
+    default: errno = EINVAL; return -1;
+    }
+}

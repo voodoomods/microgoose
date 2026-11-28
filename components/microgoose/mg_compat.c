@@ -1,0 +1,228 @@
+/* MicroGoose: the POSIX the Goose runtime expects, on ESP-IDF/FreeRTOS.
+
+   Data stacks. On a desktop the runtime reserves GS_STACK_RESERVE bytes of
+   address space per data stack with mmap and makes the GS_STACK_GAP bytes
+   behind it PROT_NONE, so runaway growth faults. The generated code relies
+   on that: a push is an unchecked bump-pointer write.
+
+   The ESP32-S3 has no page protection over internal SRAM, so here:
+     - mmap allocates only the usable part (plus a small guard zone) from the
+       heap, internal RAM or PSRAM per CONFIG_MICROGOOSE_STACKS_IN_PSRAM;
+     - mprotect(PROT_NONE) on the gap arms the guard zone: it is filled with a
+       canary and, while free hardware watchpoints last, covered by one, so
+       the first write past the end of a data stack traps immediately;
+     - mg_check_guards() re-verifies every canary (called periodically and
+       when a program ends), catching overflows the watchpoints didn't cover.
+*/
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <dlfcn.h>
+#include <signal.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "esp_cpu.h"
+#include "esp_rom_sys.h"
+#include "sdkconfig.h"
+
+#include "microgoose.h"
+
+#define MG_GUARD_BYTES 64           /* watchpoint granule: 64-byte aligned */
+#define MG_CANARY 0xA5u
+#define MG_MAX_GUARDS 32
+#define MG_NUM_WATCHPOINTS 2        /* SOC_CPU_WATCHPOINTS_NUM on the S3 */
+
+typedef struct {
+    uint8_t *base;     /* what heap_caps_malloc returned */
+    uint8_t *guard;    /* MG_GUARD_BYTES of canary right after the usable part */
+    size_t usable;
+    int wp;            /* watchpoint number, or -1 */
+    int core;
+} mg_guard_t;
+
+static mg_guard_t s_guards[MG_MAX_GUARDS];
+static int s_nguards;
+static uint8_t s_wp_used[2][MG_NUM_WATCHPOINTS];
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
+static size_t s_bytes_reserved;
+
+/* Internal SRAM is fast; PSRAM is large. Data stacks go to internal RAM while
+   that leaves MG_INTERNAL_KEEP bytes for ESP-IDF itself, then spill to PSRAM. */
+#define MG_INTERNAL_KEEP (64 * 1024)
+
+static uint8_t *mg_alloc(size_t want) {
+#if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
+        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + MG_INTERNAL_KEEP) {
+        uint8_t *p = heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (p) return p;
+    }
+#endif
+#if CONFIG_SPIRAM
+    return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return NULL;
+#endif
+}
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+    (void)addr; (void)prot; (void)fd; (void)off;
+    if (!(flags & MAP_ANONYMOUS)) { errno = ENODEV; return MAP_FAILED; }
+    if (flags & MAP_FIXED) { errno = ENOTSUP; return MAP_FAILED; }
+    /* `len` is usable + GS_STACK_GAP. MicroGoose builds set GS_STACK_GAP to
+       MG_GUARD_BYTES (mg.py), so the whole request is the usable part plus
+       the guard zone; the runtime then calls mprotect(p + usable, gap). */
+    size_t want = len;
+    uint8_t *p = mg_alloc(want);
+    if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    taskENTER_CRITICAL(&s_lock);
+    if (s_nguards < MG_MAX_GUARDS) {
+        mg_guard_t *g = &s_guards[s_nguards++];
+        g->base = p; g->guard = NULL; g->usable = len; g->wp = -1; g->core = -1;
+    }
+    s_bytes_reserved += want;
+    taskEXIT_CRITICAL(&s_lock);
+    return p;
+}
+
+static mg_guard_t *mg_find(void *base) {
+    for (int i = 0; i < s_nguards; i++)
+        if (s_guards[i].base == base) return &s_guards[i];
+    return NULL;
+}
+
+static mg_guard_t *mg_find_containing(const void *a) {
+    for (int i = 0; i < s_nguards; i++) {
+        mg_guard_t *g = &s_guards[i];
+        if ((const uint8_t *)a >= g->base && (const uint8_t *)a < g->base + g->usable + MG_GUARD_BYTES)
+            return g;
+    }
+    return NULL;
+}
+
+int mprotect(void *addr, size_t len, int prot) {
+    (void)len;
+    if (prot != PROT_NONE) return 0;
+    mg_guard_t *g = mg_find_containing(addr);
+    if (!g) return 0;
+    /* Round the guard up to the watchpoint granule, inside the allocation. */
+    uintptr_t a = ((uintptr_t)addr + MG_GUARD_BYTES - 1) & ~(uintptr_t)(MG_GUARD_BYTES - 1);
+    g->guard = (uint8_t *)a;
+    g->usable = (size_t)((uint8_t *)addr - g->base);
+    memset(g->guard, MG_CANARY, MG_GUARD_BYTES);
+#if CONFIG_MICROGOOSE_WATCHPOINT_GUARDS
+    /* Watchpoints are per core: arm one only from a task pinned to its core
+       (the Goose main task is), or it would guard the wrong CPU and could
+       outlive munmap on the other one. Unpinned workers get the canary. */
+    if (xTaskGetCoreID(NULL) == tskNO_AFFINITY) return 0;
+    int core = esp_cpu_get_core_id();
+    taskENTER_CRITICAL(&s_lock);
+    for (int w = 0; w < MG_NUM_WATCHPOINTS; w++) {
+        if (!s_wp_used[core][w]) {
+            s_wp_used[core][w] = 1;
+            g->wp = w;
+            g->core = core;
+            break;
+        }
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    if (g->wp >= 0)
+        esp_cpu_set_watchpoint(g->wp, g->guard, MG_GUARD_BYTES, ESP_CPU_WATCHPOINT_STORE);
+#endif
+    return 0;
+}
+
+int munmap(void *addr, size_t len) {
+    (void)len;
+    taskENTER_CRITICAL(&s_lock);
+    mg_guard_t *g = mg_find(addr);
+    mg_guard_t copy = {0};
+    if (g) {
+        copy = *g;
+        *g = s_guards[--s_nguards];
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    if (copy.wp >= 0 && copy.core == esp_cpu_get_core_id()) {
+        esp_cpu_clear_watchpoint(copy.wp);
+        s_wp_used[copy.core][copy.wp] = 0;
+    }
+    heap_caps_free(addr);
+    return 0;
+}
+
+int madvise(void *addr, size_t len, int advice) {
+    (void)addr; (void)len; (void)advice;
+    return 0;   /* nothing to give back: the memory is ours either way */
+}
+
+size_t mg_stack_bytes_reserved(void) { return s_bytes_reserved; }
+
+/* Verifies every armed canary; reports and returns the first broken one. */
+int mg_check_guards(void) {
+    void *bad = NULL;
+    size_t bad_usable = 0;
+    /* Under the lock, so munmap can't free a zone mid-check (and a reused
+       block be mistaken for a broken canary). */
+    taskENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_nguards && !bad; i++) {
+        mg_guard_t *g = &s_guards[i];
+        if (!g->guard) continue;
+        for (int b = 0; b < MG_GUARD_BYTES; b++) {
+            if (g->guard[b] != MG_CANARY) {
+                bad = g->base;
+                bad_usable = g->usable;
+                break;
+            }
+        }
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    if (bad) {
+        esp_rom_printf("\ngoose runtime error: data stack overflow "
+                       "(the %u-byte data stack at %p ran past its end; raise mg.py --reserve)\n",
+                       (unsigned)bad_usable, bad);
+        return 1;
+    }
+    return 0;
+}
+
+/* Which data stack a watchpoint guards, for the panic hook (mg_main.c). */
+int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable) {
+    for (int i = 0; i < s_nguards; i++) {
+        if (s_guards[i].wp == wp && s_guards[i].core == core) {
+            *base = s_guards[i].base;
+            *usable = s_guards[i].usable;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ---- signals: kept, never delivered (see mg_prefix.h) -------------------- */
+static struct mg_sigaction s_segv;
+
+int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *old) {
+    if (sig != SIGSEGV && sig != SIGBUS) { errno = EINVAL; return -1; }
+    if (old) *old = s_segv;
+    if (act && sig == SIGSEGV) s_segv = *act;
+    return 0;
+}
+
+int sigaltstack(const stack_t *ss, stack_t *old) {
+    (void)ss; (void)old;
+    errno = ENOSYS;
+    return -1;
+}
+
+int pause(void) {
+    for (;;) vTaskDelay(portMAX_DELAY);
+}
+
+/* ---- dynamic libraries: none ---------------------------------------------- */
+void *dlopen(const char *file, int mode) { (void)file; (void)mode; return NULL; }
+void *dlsym(void *h, const char *name) { (void)h; (void)name; return NULL; }
+int dlclose(void *h) { (void)h; return 0; }
+char *dlerror(void) { return (char *)"MicroGoose has no dynamic libraries: bind C with extern fn instead"; }

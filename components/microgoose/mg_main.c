@@ -1,0 +1,92 @@
+/* MicroGoose: boots a Goose program on ESP-IDF.
+
+   The generated C defines `int main(int, char **)`; MicroGoose compiles it
+   with -Dmain=goose_main and runs it here in a FreeRTOS task of its own,
+   with a native stack large enough for the runtime (it keeps 4 KB path
+   buffers on the stack for os calls). */
+#include <stdio.h>
+#include <stdlib.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_timer.h"
+#include "esp_rom_sys.h"
+#include "esp_heap_caps.h"
+#include "esp_private/panic_internal.h"
+#include "xtensa/config/core-isa.h"
+#include "sdkconfig.h"
+
+#include "microgoose.h"
+
+int goose_main(int argc, char **argv);
+
+static TaskHandle_t s_task;
+static volatile int s_exit_code = -1;
+
+static void mg_report_exit(int code) {
+    fflush(stdout);
+    fflush(stderr);
+    mg_check_guards();
+    printf("\n[microgoose] program exited with code %d (free heap %u)\n", code,
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    fflush(stdout);
+}
+
+/* The runtime ends a program with _Exit/_exit (gs_end): an abort() and a
+   reboot loop under ESP-IDF. Instead report and park the calling task. */
+void __real__exit(int code);
+void __wrap__exit(int code) {
+    s_exit_code = code;
+    mg_report_exit(code);
+    for (;;) vTaskSuspend(NULL);
+}
+void __wrap__Exit(int code) { __wrap__exit(code); }
+void __wrap_exit(int code) { __wrap__exit(code); }
+
+/* A hardware watchpoint on a data stack's guard zone: say so in Goose's own
+   words before ESP-IDF's register dump. */
+void __real_esp_panic_handler(panic_info_t *info);
+void __wrap_esp_panic_handler(panic_info_t *info) {
+    if (info->exception == PANIC_EXCEPTION_DEBUG) {
+        int cause;
+        __asm__ volatile("rsr.debugcause %0" : "=r"(cause));
+        if (cause & XCHAL_DEBUGCAUSE_DBREAK_MASK) {
+            int wp = (cause & (1 << 8)) ? 1 : 0;
+            void *base;
+            size_t usable;
+            if (mg_guard_for_watchpoint(info->core, wp, &base, &usable)) {
+                esp_rom_printf("\ngoose runtime error: data stack overflow "
+                               "(the %u-byte data stack at %p is full; raise "
+                               "mg.py --reserve)\n", (unsigned)usable, base);
+            }
+        }
+    }
+    __real_esp_panic_handler(info);
+}
+
+static void mg_guard_timer(void *arg) {
+    (void)arg;
+    if (mg_check_guards()) abort();
+}
+
+static void goose_task(void *arg) {
+    (void)arg;
+    static char *argv[] = { "goose", NULL };
+    int code = goose_main(1, argv);
+    mg_report_exit(code);
+    vTaskDelete(NULL);
+}
+
+void app_main(void) {
+    printf("\n[microgoose] starting Goose program (free heap %u, internal %u, psram %u)\n",
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+
+    const esp_timer_create_args_t ta = { .callback = mg_guard_timer, .name = "mg_guard" };
+    esp_timer_handle_t t;
+    if (esp_timer_create(&ta, &t) == ESP_OK)
+        esp_timer_start_periodic(t, 100 * 1000);   /* re-check canaries every 100 ms */
+
+    xTaskCreatePinnedToCore(goose_task, "goose", CONFIG_MICROGOOSE_TASK_STACK, NULL,
+                            5, &s_task, 1);
+}

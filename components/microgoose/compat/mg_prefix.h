@@ -1,0 +1,45 @@
+/* MicroGoose: force-included (-include) before the Goose runtime and every
+   generated program, papering over the gaps between glibc-flavoured POSIX
+   (which the runtime's non-Windows path is written against) and ESP-IDF's
+   newlib. Nothing here changes Goose semantics. */
+#pragma once
+#include <setjmp.h>
+#include <math.h>
+#include <signal.h>
+
+#define MICROGOOSE 1
+
+/* BSD spellings of the signal-mask-free jumps. */
+#ifndef _longjmp
+#define _longjmp longjmp
+#define _setjmp setjmp
+#endif
+
+/* newlib's math.h makes these macros; the runtime declares them as functions. */
+#undef log2
+#undef log2f
+
+/* The runtime installs a SIGSEGV handler to turn guard-gap hits into a
+   "data stack overflow" message. There are no signals on FreeRTOS: a hit is
+   an exception that goes to the ESP-IDF panic handler instead. These
+   stand-ins keep the handler compiling, and mg_compat.c keeps it so the
+   panic hook can call it with the faulting address. */
+typedef struct mg_siginfo { int si_signo; void *si_addr; } mg_siginfo_t;
+#define siginfo_t mg_siginfo_t
+struct mg_sigaction {
+    void (*sa_handler)(int);
+    void (*sa_sigaction)(int, mg_siginfo_t *, void *);
+    sigset_t sa_mask;
+    int sa_flags;
+};
+#define sigaction mg_sigaction
+int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *old);
+#ifndef SA_SIGINFO
+#define SA_SIGINFO 0x4
+#endif
+#ifndef SA_ONSTACK
+#define SA_ONSTACK 0x8000000
+#endif
+#ifndef SIGBUS
+#define SIGBUS 10
+#endif
