@@ -15,6 +15,7 @@ int mg_check_guards(void);
 size_t mg_stack_bytes_reserved(void);
 int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable);
 void mg_fs_mount(void);                         /* mg_fs_vfs.c */
+void mg_cfg_boot(void);                         /* mg_config.c, written by microgoose */
 
 /* ---- HAL exposed to Goose (mg_hal.c). Only plain scalars cross. ---- */
 void mg_delay_ms(int32_t ms);

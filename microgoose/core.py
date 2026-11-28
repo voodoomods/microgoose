@@ -56,8 +56,10 @@ FW = TARGETS["s3"]["project"]
 # What the workspace is made of (relative to TEMPLATES and WS).
 TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "lib", "examples")
 # Build products inside those directories, never copied over a workspace.
-_GENERATED = re.compile(r"(^|/)(\.pio|include/shared)(/|$)|(^|/)sdkconfig\.(?!defaults)"
-                        r"|(^|/)src/(app\.c|goose_runtime\.c|mg_fs_image\.c)$|^ports/[^/]+/src/mg_fs\.c$"
+_GENERATED = re.compile(r"(^|/)(\.pio|include/shared|managed_components)(/|$)"
+                        r"|(^|/)sdkconfig\.(?!defaults)|(^|/)dependencies\.lock$"
+                        r"|(^|/)src/(app\.c|goose_runtime\.c|mg_fs_image\.c|mg_config\.c)$"
+                        r"|^ports/[^/]+/src/mg_fs\.c$"
                         r"|^components/microgoose/goose_runtime\.c$")
 
 
@@ -298,8 +300,103 @@ def write_fs_image(out: Path, files: dict[str, bytes], stdin: bytes | None) -> N
         out.write_text(text, encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------
+# Networking: `import net;`, WiFi credentials, the generated mg_config.c
+# ---------------------------------------------------------------------------
+WIFI_FILE = HOME / "wifi.json"
+DEFAULT_HOSTNAME = "microgoose"
+NET_GLUE = "mg_net_glue.h"
+
+
+def wifi_settings() -> dict:
+    """The saved WiFi network ({ssid, password, hostname}); MG_WIFI_SSID,
+    MG_WIFI_PASSWORD and MG_HOSTNAME override it."""
+    w = {}
+    if WIFI_FILE.is_file():
+        try:
+            w = json.loads(WIFI_FILE.read_text(encoding="utf-8"))
+        except ValueError:
+            sys.exit(f"{WIFI_FILE} is not valid JSON; run `microgoose wifi SSID` again")
+    for key, env in (("ssid", "MG_WIFI_SSID"), ("password", "MG_WIFI_PASSWORD"),
+                     ("hostname", "MG_HOSTNAME")):
+        if os.environ.get(env) is not None:
+            w[key] = os.environ[env]
+    return w
+
+
+def save_wifi(ssid: str, password: str, hostname: str | None) -> Path:
+    """Save the network the boards join, readable only by this user."""
+    w = {"ssid": ssid, "password": password}
+    if hostname:
+        w["hostname"] = hostname
+    WIFI_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = WIFI_FILE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(w, f)
+    os.replace(tmp, WIFI_FILE)
+    return WIFI_FILE
+
+
+def valid_hostname(name: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?", name):
+        sys.exit(f"bad board name {name!r}: letters, digits and '-', at most 32")
+    return name.lower()
+
+
+def uses_net(staged: Path) -> bool:
+    """Whether the staged program imports net, directly or through a module
+    it imports. Other .goose files in its folder don't count: a folder such
+    as examples/ holds many unrelated programs."""
+    seen: set[Path] = set()
+    todo = [staged]
+    while todo:
+        f = todo.pop()
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for name in re.findall(r"^\s*import\s+(\w+)\s*;", text, re.M):
+            if name == "net":
+                return True
+            todo.append(staged.parent / f"{name}.goose")
+    return False
+
+
+def _c_str(s: str) -> str:
+    """A C string literal holding s's UTF-8 bytes (any byte, safely escaped)."""
+    return '"' + "".join(f"\\{b:03o}" for b in s.encode()) + '"'
+
+
+def write_config(out: Path, net: bool, boot: bool, hostname: str) -> None:
+    """mg_config.c: the WiFi network and board name a networked program
+    uses, and whether the board joins it before main() (--net). Programs
+    without networking get empty credentials, so a firmware image only ever
+    carries the password when it needs it."""
+    w = wifi_settings() if net else {}
+    if net and not w.get("ssid"):
+        sys.exit("no WiFi network saved: run `microgoose wifi YOUR-SSID` first "
+                 "(or set MG_WIFI_SSID and MG_WIFI_PASSWORD)")
+    parts = ["/* Written by microgoose; holds the WiFi password, never commit it. */",
+             '#include "microgoose.h"']
+    if boot:
+        parts.append('#include "mg_net.h"')
+    parts += [f"const char mg_cfg_wifi_ssid[] = {_c_str(w.get('ssid', ''))};",
+              f"const char mg_cfg_wifi_password[] = {_c_str(w.get('password', ''))};",
+              f"const char mg_cfg_hostname[] = {_c_str(hostname if net else '')};"]
+    if boot:
+        parts.append("void mg_cfg_boot(void) {\n    mg_net_wifi_start(mg_cfg_wifi_ssid, "
+                     "mg_cfg_wifi_password, mg_cfg_hostname, 20000);\n}")
+    else:
+        parts.append("void mg_cfg_boot(void) {}")
+    text = "\n".join(parts) + "\n"
+    if not out.exists() or out.read_text(encoding="utf-8") != text:
+        out.write_text(text, encoding="utf-8")
+
+
 def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
-         stdin: Path | None = None, includes=()) -> None:
+         stdin: Path | None = None, includes=(), net: bool = False,
+         name: str | None = None) -> None:
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
     sync_workspace()
@@ -311,6 +408,16 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
             sys.exit(f"--include {h}: no such header beside {src.name}")
         headers.append(hp)
     staged = stage(src)
+    networked = net or uses_net(staged)
+    if networked and proj != FW:
+        sys.exit(f"networking (`import net;`, --net) needs WiFi: the ESP32 targets, not {target}")
+    if uses_net(staged):
+        headers.append(COMP / "include" / NET_GLUE)
+    hostname = ""
+    if networked:
+        hostname = valid_hostname(name or wifi_settings().get("hostname") or DEFAULT_HOSTNAME)
+    if proj == FW:
+        write_config(proj / "src/mg_config.c", networked, net, hostname)
     for hp in headers:   # the generated C includes them by name, from src/
         shutil.copyfile(hp, STAGE / hp.name)
         shutil.copyfile(hp, proj / "src" / hp.name)
@@ -319,6 +426,10 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     files = collect_data(src.parent, data)
     stdin_bytes = Path(stdin).read_bytes() if stdin else None
     write_fs_image(proj / "src/mg_fs_image.c", files, stdin_bytes)
+    if networked:
+        how = "joins WiFi at boot" if net else "uses WiFi"
+        print(f"[mg] {src.name} {how} ({wifi_settings()['ssid']}) as {hostname}.local",
+              flush=True)
     if files or stdin_bytes is not None:
         total = sum(map(len, files.values())) + len(stdin_bytes or b"")
         print(f"[mg] embedding {len(files)} file(s){' and stdin' if stdin else ''} "

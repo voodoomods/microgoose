@@ -82,9 +82,17 @@ jobs:
           key: pio-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
       - run: pip install platformio==6.2.0 pyserial==3.5
       - name: Build every example
+        env:
+          # Placeholders, so networked examples build; nothing is flashed.
+          MG_WIFI_SSID: ci-build
+          MG_WIFI_PASSWORD: not-a-real-password
         run: |
           set -euo pipefail
           for ex in examples/*.goose; do
+            if [ "${{ matrix.target }}" = h7 ] && grep -Eq '^\s*import\s+net\s*;' "$ex"; then
+              echo "skip $ex: it uses WiFi, which the STM32H743 does not have"
+              continue
+            fi
             echo "::group::$ex"
             python mg.py build "$ex" --target ${{ matrix.target }}
             echo "::endgroup::"

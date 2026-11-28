@@ -57,6 +57,10 @@ and system information. Each function is a one-line `extern fn` bound
 directly to C, so adding a peripheral means one C function plus one line of
 Goose.
 
+On the ESP32s, `import net;` adds WiFi, `.local` names, NTP time, an HTTP
+and HTTPS client, an HTTP server the program answers itself, and TCP and UDP
+sockets. Save your network once with `microgoose wifi YOUR-SSID`.
+
 ## How it works
 
 ```
@@ -77,6 +81,7 @@ layout and one for an Xtensa GCC calling-convention bug this project found.
 - [Getting started](https://github.com/voodoomods/microgoose/blob/main/docs/getting-started.md)
 - [Boards](https://github.com/voodoomods/microgoose/blob/main/docs/boards.md)
 - [Hardware API](https://github.com/voodoomods/microgoose/blob/main/docs/hardware-api.md)
+- [Networking](https://github.com/voodoomods/microgoose/blob/main/docs/networking.md)
 - [How it works](https://github.com/voodoomods/microgoose/blob/main/docs/how-it-works.md)
 - [Findings](https://github.com/voodoomods/microgoose/blob/main/docs/findings.md): what works,
   what doesn't (the Arduino Nano), and the compiler bug

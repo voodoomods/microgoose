@@ -100,6 +100,8 @@ void app_main(void) {
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
+    mg_cfg_boot();          /* --net: join WiFi before the program starts */
+
     const esp_timer_create_args_t ta = { .callback = mg_guard_timer, .name = "mg_guard" };
     esp_timer_handle_t t;
     if (esp_timer_create(&ta, &t) == ESP_OK)
