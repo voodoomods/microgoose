@@ -10,3 +10,5 @@ ports/*/src/goose_runtime.c
 ports/*/include/shared/
 components/microgoose/goose_runtime.c
 probe/
+site/
+.claude/launch.json

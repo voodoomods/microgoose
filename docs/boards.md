@@ -1,0 +1,65 @@
+# Boards
+
+| Target | Board | Console | Guards | Notes |
+|---|---|---|---|---|
+| `s3` | ESP32-S3 (tested: N16R8 DevKitC-1) | UART0 | 2 watchpoints per core + canaries | 8 MB octal PSRAM used for big stacks |
+| `esp32` | ESP32 WROOM-32 / WROVER-E | UART0 | 2 watchpoints per core + canaries | one image for both; PSRAM used if present |
+| `h7` | STM32H743 (tested: DevEBox H743VIT6) | RTT over ST-Link | 14 MPU regions + canaries | smallest and fastest; single-threaded |
+
+## ESP32-S3
+
+- **Project:** `firmware/`, env `esp32s3`. ESP-IDF 6.1 with FreeRTOS.
+- **Memory:** data stacks go to internal SRAM while at least 64 KB stays free
+  for ESP-IDF, then spill to PSRAM.
+- **Threads:** Goose threads are pthreads. The main Goose task is pinned to
+  core 1, and workers run on both cores.
+- **RGB LED:** GPIO48 on DevKitC-1 v1.0, GPIO38 on v1.1.
+- **Flashing:** if the board's USB-UART can't auto-reset, hold BOOT, tap
+  RESET, and run the command again.
+
+## ESP32 (WROOM-32, WROVER-E)
+
+- **Project:** same `firmware/` project as the S3, env `esp32`. Chip-specific
+  settings live in `firmware/sdkconfig.defaults.esp32`.
+- **WROOM-32:** no PSRAM and 298 KB of free heap. A program with many data
+  stacks may need `--reserve 8K`. Goose's 03_strings, with 16 stacks, does.
+- **WROVER-E:** 8 MB PSRAM, of which ESP-IDF maps 4 MB. PSRAM on the classic
+  ESP32 is a 40 MHz quad SPI bus, so keep data that's used often in internal
+  RAM. A cache-hostile sieve over 200 KB of PSRAM took 720 ms, against 12 ms
+  in the H7's SRAM.
+- **No temperature sensor:** `chip_temp_c()` returns −273.
+
+## STM32H743
+
+- **Project:** `ports/stm32h7/`, env `h743`. Bare metal on the STM32Cube HAL
+  and newlib. The core runs at 400 MHz from the internal oscillator.
+- **Console:** `printf` goes to a SEGGER RTT buffer in RAM. `mg.py` flashes
+  and reads it in a single OpenOCD session over the ST-Link, so no UART
+  wiring is needed.
+- **Memory:** 512 KB AXI SRAM for data stacks. The native stack is in DTCM,
+  with an MPU guard below it.
+- **Pins:** `pin_*` numbers are `port × 16 + n` (PA0 = 0, PB5 = 21, PE3 = 67).
+- **Not available:** threads (no RTOS: `thread_spawn` reports `cannot create
+  thread`), RGB LED, ADC and temperature sensor.
+
+## Not supported: Arduino Nano (ATmega328P)
+
+Stock Goose needs 64-bit `double`, assumes 8-byte pointers, and needs more
+than 30 KB of flash even for hello world. The Nano offers 32-bit `double`, 2
+KB of RAM and 30 KB of flash. The measurements are in
+[Findings](findings.md#arduino-nano-atmega328p-not-feasible).
+
+## Adding a board
+
+Any 32-bit MCU with roughly 64 KB of flash and 64 KB of RAM should work. A
+port provides:
+
+1. a PlatformIO project (`ports/<name>/platformio.ini`) that compiles
+   `src/app.c` and `src/goose_runtime.c` with `-include mg_prefix.h` and
+   `-Dmain=goose_main`;
+2. the POSIX pieces the runtime uses: `mmap`/`mprotect`/`munmap` for data
+   stacks, `clock_gettime`, `nanosleep`, `sysconf`, and stubs for signals,
+   `dl*` and (if there's no RTOS) pthreads. `ports/stm32h7/src/mg_h7.c` is a
+   complete example in about 500 lines;
+3. the `mg_*` HAL functions from [Hardware API](hardware-api.md);
+4. an entry in `TARGETS` in `mg.py`.

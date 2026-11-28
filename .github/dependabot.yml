@@ -1,0 +1,11 @@
+# Weekly PRs for outdated actions and Python tools; CI must pass before merge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

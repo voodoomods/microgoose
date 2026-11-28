@@ -1,0 +1,110 @@
+"""Unit tests for mg.py's source fixes. Run: python -m pytest tests"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import mg  # noqa: E402
+
+SCALARS = """\
+#define GS_ALIGN1 __attribute__((aligned(1)))
+typedef int64_t gs_i64 GS_ALIGN1;
+typedef uint64_t gs_u64 GS_ALIGN1;
+typedef double gs_f64 GS_ALIGN1;
+gs_f64 ldexp(gs_f64, int32_t);
+gs_f64 frexp(gs_f64, int32_t *);
+static void put(gs_i64 *p, gs_i64 v) { *p = v; }
+static gs_f64 get(const gs_f64 *p) { return *p; }
+"""
+
+
+# ---- xtensa_abi_fix ---------------------------------------------------------
+def test_abi_fix_gives_values_natural_alignment():
+    c = mg.xtensa_abi_fix(SCALARS)
+    for t, ct in (("i64", "int64_t"), ("u64", "uint64_t"), ("f64", "double")):
+        assert f"typedef {ct} gs_{t};\n" in c                 # value type: natural
+        assert f"typedef {ct} gs_{t}u GS_ALIGN1;" in c         # pointee type: unaligned
+
+
+def test_abi_fix_keeps_pointers_unaligned():
+    c = mg.xtensa_abi_fix(SCALARS)
+    assert "put(gs_i64u *p, gs_i64 v)" in c
+    assert "get(const gs_f64u *p)" in c
+    assert not re.search(r"\bgs_(i64|u64|f64)\s*\*", c)
+
+
+def test_abi_fix_drops_clashing_libm_prototypes():
+    c = mg.xtensa_abi_fix(SCALARS)
+    assert "ldexp(" not in c and "frexp(" not in c
+
+
+def test_abi_fix_is_idempotent():
+    once = mg.xtensa_abi_fix(SCALARS)
+    assert mg.xtensa_abi_fix(once) == once
+
+
+def test_abi_fix_refuses_unknown_compiler_output():
+    with pytest.raises(SystemExit):
+        mg.xtensa_abi_fix("int main(void) { return 0; }\n")
+
+
+# ---- ptr64_layout -----------------------------------------------------------
+LAYOUT = """\
+typedef struct Node *r_Node GS_ALIGN1;
+#pragma pack(push, 1)
+typedef struct { uint8_t *data; gs_i64 len; } gs_slice_u8;
+struct Node { r_Node next; int32_t v; const char *name; };
+#pragma pack(pop)
+struct Native { char *p; };
+"""
+
+
+def test_layout_pads_first_and_later_pointer_members():
+    c = mg.ptr64_layout(LAYOUT)
+    assert "union { uint8_t *data; uint64_t data__mgpad; };" in c   # first member
+    assert "union { const char *name; uint64_t name__mgpad; };" in c
+
+
+def test_layout_pads_goose_reference_typedefs():
+    c = mg.ptr64_layout(LAYOUT)
+    assert "union { r_Node next; uint64_t next__mgpad; };" in c
+
+
+def test_layout_leaves_scalars_and_unpacked_structs():
+    c = mg.ptr64_layout(LAYOUT)
+    assert "gs_i64 len;" in c and "int32_t v;" in c
+    assert "struct Native { char *p; };" in c           # outside the packed region
+
+
+def test_layout_is_idempotent():
+    once = mg.ptr64_layout(LAYOUT)
+    assert mg.ptr64_layout(once) == once
+
+
+# ---- against the real compiler ----------------------------------------------
+needs_goose = pytest.mark.skipif(not mg.GOOSE.exists(), reason="Goose compiler not installed")
+
+
+@needs_goose
+def test_fixes_apply_to_real_compiler_output(tmp_path):
+    out = tmp_path / "hello.c"
+    raw = mg.generate_program(ROOT / "examples/hello.goose", out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    assert c.startswith(mg.PTR_MARK) and mg.ABI_MARK in c
+    assert "#define GS_STACK_RESERVE 16384ull" in c
+    assert not re.search(r"\bgs_(i64|u64|f64)\s*\*", c)
+    assert raw != c
+
+
+@needs_goose
+def test_runtime_version_matches_compiler(tmp_path):
+    rt = tmp_path / "rt.c"
+    mg.generate_runtime(rt)
+    prog = tmp_path / "p.c"
+    subprocess.run([str(mg.GOOSE), "-o", str(prog), str(ROOT / "examples/hello.goose")], check=True)
+    ver = re.search(r"#define GS_RUNTIME_VERSION (\w+)", prog.read_text(encoding="utf-8")).group(1)
+    assert ver in rt.read_text(encoding="utf-8")[:4000]

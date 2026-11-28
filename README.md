@@ -59,5 +59,18 @@ fn main() {
 one `extern fn` line. Goose passes scalars and flat structs to C unchanged,
 and slices as `{data, len}`.
 
-See [docs/FINDINGS.md](docs/FINDINGS.md) for what works, what doesn't, and the
-compiler bug this turned up.
+Documentation lives in [`docs/`](docs/) and is built into the site at
+[microgoose.dev](https://microgoose.dev). Run `mkdocs serve` to preview it locally.
+[docs/findings.md](docs/findings.md) covers what works, what doesn't, and the
+compiler bug this project turned up.
+
+## Contributing
+
+`main` only takes changes through pull requests that pass CI. CI runs lint,
+unit tests, a 32-bit host conformance run, firmware builds for every target,
+and a strict docs build. See [docs/contributing.md](docs/contributing.md).
+
+## License
+
+Apache-2.0. Goose itself is a separate project by its own authors, and
+MicroGoose is not affiliated with it.

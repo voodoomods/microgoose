@@ -30,7 +30,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-GOOSE = Path(os.environ.get("GOOSE", ROOT / "tools/goose/goose-v2026.4-windows-x64/goose.exe"))
+GOOSE_VERSION = "v2026.4"
+_GOOSE_HOST = {"win32": "windows-x64/goose.exe",
+               "darwin": "macos-arm64/goose"}.get(sys.platform, "linux-x64/goose")
+GOOSE = Path(os.environ.get("GOOSE", ROOT / f"tools/goose/goose-{GOOSE_VERSION}-{_GOOSE_HOST}"))
 COMP = ROOT / "components/microgoose"
 STAGE = ROOT / "build/stage"
 RUNTIME = COMP / "goose_runtime.c"          # the one runtime all targets share
@@ -78,7 +81,7 @@ ABI_MARK = "/* microgoose: xtensa-abi-fix applied */\n"
 
 
 def xtensa_abi_fix(c: str) -> str:
-    """Work around an Xtensa GCC calling-convention bug (docs/FINDINGS.md).
+    """Work around an Xtensa GCC calling-convention bug (docs/findings.md).
 
     Goose declares its scalars `typedef int64_t gs_i64 __attribute__((aligned(1)))`
     so packed data can be read at any address. Xtensa GCC 15.2 picks the
@@ -145,10 +148,9 @@ def fix32(c: str) -> str:
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
-def emit(src: Path, reserve: int, debug: bool, target: str = "s3") -> None:
-    proj = TARGETS[target]["project"]
-    root = stage(src)
-    out = proj / "src/app.c"
+def generate_program(root: Path, out: Path, reserve: int, debug: bool = False) -> str:
+    """Compile a staged Goose program to C with MicroGoose's fixes; returns the
+    C as the compiler wrote it (before the fixes), for reporting."""
     flags = ["--debug"] if debug else ["-O2"]
     # The compiler's floor is 64K; its elided checks assume *at most* the
     # reservation, so shrinking it afterwards is safe (runtime_impl.h notes
@@ -159,12 +161,24 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3") -> None:
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
     out.write_text(fix32(c), encoding="utf-8")
+    return c
+
+
+def generate_runtime(dst: Path, version: str | None = None) -> None:
+    """Write the fixed runtime to dst, unless it is already there for `version`."""
+    head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
+    if version and version in head and PTR_MARK in head:
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    run([GOOSE, "--emit-runtime", dst])
+    dst.write_text(fix32(dst.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def emit(src: Path, reserve: int, debug: bool, target: str = "s3") -> None:
+    proj = TARGETS[target]["project"]
+    c = generate_program(stage(src), proj / "src/app.c", reserve, debug)
     # The runtime must match the compiler that wrote the program.
-    ver = re.search(r"#define GS_RUNTIME_VERSION (\w+)", c).group(1)
-    head = RUNTIME.read_text(encoding="utf-8", errors="replace")[:4000] if RUNTIME.exists() else ""
-    if ver not in head or PTR_MARK not in head:
-        run([GOOSE, "--emit-runtime", RUNTIME])
-        RUNTIME.write_text(fix32(RUNTIME.read_text(encoding="utf-8")), encoding="utf-8")
+    generate_runtime(RUNTIME, re.search(r"#define GS_RUNTIME_VERSION (\w+)", c).group(1))
     if proj != FW:
         # PlatformIO ports outside ESP-IDF get their own copies (it mangles
         # ../.. include paths): the runtime in src/, shared headers in include/.
@@ -254,7 +268,7 @@ def monitor_serial(seconds, until_end, echo, reset=True):
             with s:
                 if echo:
                     print(f"[mg] monitoring {s.port} for up to {seconds:.0f}s", flush=True)
-                return _drain(lambda: s.read(4096), deadline - time.time(), until_end, echo)
+                return _drain(lambda s=s: s.read(4096), deadline - time.time(), until_end, echo)
         except (serial.SerialException, OSError):
             time.sleep(0.3)               # port vanished (re-enumerating); retry
     return ""
@@ -296,7 +310,7 @@ def openocd_rtt(target, seconds, until_end, echo, program: bool):
         def read():
             try:
                 return sock.recv(4096)
-            except socket.timeout:
+            except TimeoutError:
                 return b""
         return _drain(read, seconds, until_end, echo)
     finally:

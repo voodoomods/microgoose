@@ -1,0 +1,102 @@
+# Every push and pull request: lint, unit tests, 32-bit conformance on the
+# host, firmware builds for every target, and a strict docs build. main only
+# accepts changes that pass all of these (branch rules on GitHub).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.4
+      - run: ruff check --output-format github .
+
+  unit:
+    name: unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/setup-goose
+      - run: pip install pytest==9.1.1
+      - run: python -m pytest -v
+
+  host32:
+    # 4-byte pointers, like every MCU target: catches layout and pipeline
+    # regressions without hardware (tests/host32.py).
+    name: host 32-bit conformance
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/setup-goose
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib
+      - run: python tests/host32.py
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host32-output
+          path: build/host32/*.txt
+
+  firmware:
+    name: firmware (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [s3, esp32, h7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/setup-goose
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
+      - run: pip install platformio==6.2.0 pyserial==3.5
+      - name: Build every example
+        run: |
+          set -euo pipefail
+          for ex in examples/*.goose; do
+            echo "::group::$ex"
+            python mg.py build "$ex" --target ${{ matrix.target }}
+            echo "::endgroup::"
+          done
+
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install mkdocs==1.6.1 mkdocs-material==9.8.1
+      - run: mkdocs build --strict
