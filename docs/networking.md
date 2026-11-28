@@ -38,7 +38,7 @@ microgoose run web/main.goose --target s3 --seconds 120
 I (1234) microgoose: wifi: joined MyNetwork as 192.168.1.23 (microgoose.local)
 joined as 192.168.1.23, signal -48 dBm
 clock set: 1795900000 seconds since 1970
-GET https://example.com/ -> 200, 1256 bytes
+GET https://example.com/ -> 200, 577 bytes
 serving http://192.168.1.23/
 GET /
 ```
@@ -122,7 +122,15 @@ microgoose run main.goose --net --name lab-bench
 
 ## Memory
 
-WiFi takes about 50 KB of the chip's internal RAM, plus buffers for TLS
-while an `https://` request runs. On the WROOM-32, which has no PSRAM, that
-leaves less room for data stacks; keep `--reserve` at its default unless the
-program needs more.
+WiFi, lwIP and the HTTP server take their memory from the chip's internal
+RAM, plus buffers for TLS while an `https://` request runs. On the
+WROOM-32, which has no PSRAM, `examples/web.goose` still has 67 KB of heap
+free while it serves pages after an HTTPS fetch, with the default 16 KB data
+stacks. Raise `--reserve` with that budget in mind.
+
+Tested on the ESP32-S3 and the WROOM-32: joining, `.local` names, NTP, an
+HTTPS GET, and the server answering 30 requests sent at once (they queue and
+are answered in turn).
+
+`chip_temp_c()` reads −273 on the classic ESP32, which has no temperature
+sensor (see [Hardware API](hardware-api.md#sensors-and-system)).

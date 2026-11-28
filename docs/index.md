@@ -63,6 +63,8 @@ explains why.
   binding a peripheral takes one line of Goose and one C function.
 - **Share-nothing threads with typed queues.** These map onto FreeRTOS tasks
   on both ESP32 cores.
+- **On the network.** `import net;` gives ESP32 programs WiFi, HTTP(S), an
+  HTTP server and sockets; see [Networking](networking.md).
 
 ## Status
 
