@@ -35,8 +35,16 @@ def test_uses_net(tmp_path):
     assert mg.uses_net(main)
     main.write_text("// import net; is a comment here\nimport network_tools;\n")
     assert not mg.uses_net(main)
-    (tmp_path / "helper.goose").write_text("import net;\n")    # a sibling module counts
+    # Another program in the same folder (examples/ holds many) doesn't count...
+    (tmp_path / "web.goose").write_text("import net;\nfn main() {}\n")
+    assert not mg.uses_net(main)
+    # ...but a module the program imports, at any depth, does.
+    main.write_text("import std;\nimport helper;\n")
+    (tmp_path / "helper.goose").write_text("import deeper;\n")
+    (tmp_path / "deeper.goose").write_text("import net;\n")
     assert mg.uses_net(main)
+    (tmp_path / "deeper.goose").write_text("import esp;\n")
+    assert not mg.uses_net(main)
 
 
 def test_save_and_read_wifi(wifi_file, monkeypatch):

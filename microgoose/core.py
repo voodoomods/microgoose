@@ -343,11 +343,21 @@ def valid_hostname(name: str) -> str:
 
 
 def uses_net(staged: Path) -> bool:
-    """Whether the staged program (or a module beside it) imports net."""
-    for f in staged.parent.glob("*.goose"):
-        if f.name != "net.goose" and re.search(r"^\s*import\s+net\s*;", f.read_text(
-                encoding="utf-8", errors="replace"), re.M):
-            return True
+    """Whether the staged program imports net, directly or through a module
+    it imports. Other .goose files in its folder don't count: a folder such
+    as examples/ holds many unrelated programs."""
+    seen: set[Path] = set()
+    todo = [staged]
+    while todo:
+        f = todo.pop()
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for name in re.findall(r"^\s*import\s+(\w+)\s*;", text, re.M):
+            if name == "net":
+                return True
+            todo.append(staged.parent / f"{name}.goose")
     return False
 
 
