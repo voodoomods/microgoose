@@ -1,0 +1,26 @@
+name: Set up Renode
+description: Downloads the pinned Renode release, verifies its checksum and sets MG_RENODE.
+inputs:
+  version:
+    description: Renode release (without the v)
+    default: 1.17.1
+  sha256:
+    description: SHA-256 of renode-<version>.linux-portable.tar.gz
+    default: ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        name="renode-${VERSION}.linux-portable.tar.gz"
+        curl -fsSL -o "$RUNNER_TEMP/$name" \
+          "https://github.com/renode/renode/releases/download/v${VERSION}/${name}"
+        echo "${SHA256}  $RUNNER_TEMP/$name" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP"
+        exe="$RUNNER_TEMP/renode_${VERSION}-portable/renode"
+        "$exe" --version
+        echo "MG_RENODE=$exe" >> "$GITHUB_ENV"

@@ -42,6 +42,28 @@
 - **Not available:** threads (no RTOS: `thread_spawn` reports `cannot create
   thread`), RGB LED, ADC and temperature sensor.
 
+## No board: Renode
+
+The `h7` firmware also runs in [Renode](https://renode.io), Antmicro's
+open-source emulator, which models the STM32H743: its core, MPU, clocks and
+memory map. It is the same image that would be flashed:
+
+```bash
+microgoose run hello/main.goose --target h7 --renode
+```
+
+Install Renode 1.17.1 or later, and put `renode` on `PATH` or set
+`MG_RENODE` to the executable. On a board, OpenOCD reads the RTT console
+over the ST-Link. In Renode, `ports/stm32h7/renode/mg_rtt.py` does the same
+job with a watchpoint on the buffer's write offset.
+
+- **What it shows:** output. Every stock sample the H7 runs prints the same
+  bytes as on the board and the PC, and a data stack overflow hits its MPU
+  guard. CI runs both on every pull request.
+- **What it doesn't:** timing. Renode isn't cycle-accurate, so `micros()`
+  and the samples' timings are not the chip's (the sieve reports 49 ms
+  against 12 ms on the board). GPIO writes go nowhere visible.
+
 ## Not supported: Arduino Nano (ATmega328P)
 
 Stock Goose needs 64-bit `double`, assumes 8-byte pointers, and needs more

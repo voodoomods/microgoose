@@ -65,6 +65,7 @@ pushed 100 squares, last 9801
 | `--net` | join the saved WiFi network before `main()` (ESP32 targets) |
 | `--name HOST` | the board's network name, `HOST.local` |
 | `--seconds N` | how long `run` and `monitor` wait for output |
+| `--renode` | `run` in the [Renode emulator](boards.md#no-board-renode) instead of on a board (`h7`) |
 
 ## Files and stdin
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `--renode` runs the `h7` firmware in the Renode emulator instead of on a
+  board, and `tests/conformance.py --target h7 --renode` runs the stock
+  samples there. CI does both on every pull request, along with a check
+  that a data stack overflow hits its MPU guard.
+- `tests/conformance.py` exits non-zero unless every sample passes.
 - Networking on the ESP32s: `import net;` brings WiFi, mDNS names
   (`microgoose.local`), NTP time, an HTTP and HTTPS client, an HTTP server
   the program answers itself, and TCP and UDP sockets. `microgoose wifi SSID`
