@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 // The smallest MicroGoose program: plain Goose, no hardware.
 struct Point { x: i32, y: i32 }
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 voodoomods
 """32-bit conformance without a board: MicroGoose's C, built with gcc -m32.
 
     python tests/host32.py                  # default sample set

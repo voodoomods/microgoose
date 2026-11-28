@@ -4,7 +4,7 @@ site_description: Run stock Goose programs on microcontrollers - ESP32, ESP32-S3
 repo_url: https://github.com/voodoomods/microgoose
 repo_name: voodoomods/microgoose
 edit_uri: edit/main/docs/
-copyright: MicroGoose is an independent project, not affiliated with the Goose language authors.
+copyright: "© 2026 voodoomods · Apache-2.0 · MicroGoose™ is a trademark of voodoomods (<a href=\"https://github.com/voodoomods/microgoose/blob/main/TRADEMARKS.md\">policy</a>) · not affiliated with the Goose language authors"
 
 theme:
   name: material

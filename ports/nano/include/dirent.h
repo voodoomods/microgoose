@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose bare-metal: no filesystem. opendir fails with ENOSYS. */
 #pragma once
 #include <sys/types.h>

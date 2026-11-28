@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose bare-metal additions to mg_prefix.h (force-included after it). */
 #pragma once
 #include <time.h>

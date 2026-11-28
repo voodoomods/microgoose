@@ -29,6 +29,21 @@ The Goose compiler CI uses is pinned by version and SHA-256 in
 `.github/actions/setup-goose`. The PlatformIO platforms and the Python tools
 are pinned as well, in the `platformio.ini` files and `requirements-dev.txt`.
 
+## Licence headers
+
+Every source file (`.py`, `.c`, `.h`, `.goose`) starts with these two lines,
+written in that file's comment syntax:
+
+```c
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
+```
+
+`tests/test_headers.py` fails the build if one is missing. Contributions are
+accepted under the project's Apache-2.0 licence (Section 5 of the licence).
+The MicroGoose name and logo are covered separately by
+[TRADEMARKS.md](https://github.com/voodoomods/microgoose/blob/main/TRADEMARKS.md).
+
 ## Testing on hardware
 
 CI can't run on a board, so if a change touches a port, the HAL or the

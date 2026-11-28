@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose: boots a Goose program on ESP-IDF.
 
    The generated C defines `int main(int, char **)`; MicroGoose compiles it

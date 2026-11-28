@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 // Goose threads on both ESP32-S3 cores: workers share nothing and talk
 // through typed queues. Each worker sums a slice of the range and reports
 // which core it ran on.

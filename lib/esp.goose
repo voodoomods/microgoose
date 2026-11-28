@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 // MicroGoose: ESP32 hardware for Goose programs. `import esp;`
 // Each extern binds straight to a C function in components/microgoose/mg_hal.c.
 

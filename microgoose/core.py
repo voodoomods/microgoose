@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 voodoomods
 """MicroGoose pipeline: Goose -> C -> firmware -> board.
 
 The stock Goose compiler emits one C file for the program and, separately,

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose: the POSIX the Goose runtime expects, on ESP-IDF/FreeRTOS.
 
    Data stacks. On a desktop the runtime reserves GS_STACK_RESERVE bytes of

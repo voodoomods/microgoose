@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 // Deliberately overrun a data stack: on a PC the guard page faults; on the
 // ESP32-S3 the MicroGoose guard (watchpoint + canary) has to catch it.
 fn main() {

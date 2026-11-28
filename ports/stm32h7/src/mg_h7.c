@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose port: STM32H743 (DevEBox H743VITX), bare metal, no RTOS.
 
    - 400 MHz from HSI via PLL1, I/D caches on.
