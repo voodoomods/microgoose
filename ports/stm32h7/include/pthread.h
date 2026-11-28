@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose bare-metal: a single-threaded <pthread.h>. No RTOS, so Goose
    thread_spawn reports that it cannot start a thread; mutexes and condition
    variables are no-ops (only the queue code between threads waits on them). */

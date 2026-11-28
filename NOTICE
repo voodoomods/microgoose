@@ -1,0 +1,14 @@
+MicroGoose
+Copyright 2026 voodoomods
+
+This product includes software developed by voodoomods as part of the
+MicroGoose project (https://github.com/voodoomods/microgoose).
+
+"MicroGoose" and the MicroGoose logo are trademarks of voodoomods. The
+Apache License, Version 2.0, does not grant permission to use them
+(Section 6). See TRADEMARKS.md for what is and isn't allowed.
+
+Goose is a separate project by its own authors
+(https://github.com/aardappel/goose), licensed under the Apache License,
+Version 2.0. MicroGoose downloads the Goose compiler on first use and
+compiles programs with it. Goose is not included in this distribution.

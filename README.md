@@ -92,7 +92,16 @@ unit tests, a 32-bit host conformance run, firmware builds for every target,
 an install test of the built package, and a strict docs build. See
 [Contributing](https://github.com/voodoomods/microgoose/blob/main/docs/contributing.md).
 
-## License
+## License and trademark
 
-Apache-2.0. Goose is a separate project by its own authors, and MicroGoose is
-not affiliated with it. MicroGoose downloads Goose; it does not redistribute it.
+MicroGoose's code is licensed under Apache-2.0 and is © 2026 voodoomods. If
+you redistribute it, keep the [NOTICE](https://github.com/voodoomods/microgoose/blob/main/NOTICE)
+file.
+
+"MicroGoose" and its logo are trademarks of voodoomods, and the Apache License
+does not cover them. You can say your project *uses* or *is based on*
+MicroGoose, but a fork or product needs its own name. See the
+[trademark policy](https://github.com/voodoomods/microgoose/blob/main/TRADEMARKS.md).
+
+Goose is a separate project by its own authors, and MicroGoose is not
+affiliated with it. MicroGoose downloads Goose; it does not redistribute it.

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 voodoomods
 """Locating, and on first use downloading, the Goose compiler.
 
 MicroGoose does not redistribute Goose. It uses, in order:

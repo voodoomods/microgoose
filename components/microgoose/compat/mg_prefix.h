@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose: force-included (-include) before the Goose runtime and every
    generated program, papering over the gaps between glibc-flavoured POSIX
    (which the runtime's non-Windows path is written against) and ESP-IDF's

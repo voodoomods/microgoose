@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 /* MicroGoose: the slice of <sys/mman.h> the Goose runtime uses for its data
    stacks. There is no MMU over internal SRAM on the ESP32-S3, so "reserving"
    address space means allocating the usable part from the heap; the guard

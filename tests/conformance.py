@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 voodoomods
 """Run stock Goose samples on the PC and on a board, and diff the output.
 
     python tests/conformance.py                 # default sample set

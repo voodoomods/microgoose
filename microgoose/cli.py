@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 voodoomods
 """The `microgoose` command (also `python -m microgoose`, and `python mg.py` in a checkout)."""
 import argparse
 import os

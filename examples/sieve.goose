@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 voodoomods
 // Compute benchmark: primes below N with a byte sieve on a data stack.
 import esp;
 

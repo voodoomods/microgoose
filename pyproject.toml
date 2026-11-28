@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Run Goose language programs on microcontrollers: ESP32, ESP32-S3 and STM32H7."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 authors = [{ name = "voodoomods" }]
 keywords = ["goose", "embedded", "microcontroller", "esp32", "esp32-s3", "stm32", "firmware", "compiler"]
