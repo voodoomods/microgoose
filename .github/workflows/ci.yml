@@ -58,7 +58,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib
       - run: python tests/host32.py
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: host32-output
           path: build/host32/*.txt
