@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-11-28)
+
+- The first release on PyPI. 0.1.0 was tagged but never published,
+  because its release workflow also targeted TestPyPI, which isn't used.
+- The release workflow publishes to PyPI only.
+
 ## 0.1.0 (2026-11-28)
 
 The first release.
