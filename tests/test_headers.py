@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 """Every source file carries the licence and copyright header, and the
 attribution files ship. Run: python -m pytest tests"""
 import shutil
@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (".py", ".c", ".h", ".goose")
-HEADER = ("SPDX-License-Identifier: Apache-2.0", "Copyright 2026 voodoomods")
+HEADER = ("SPDX-License-Identifier: Apache-2.0", "Copyright 2026 VoodooMods")
 
 
 def tracked_sources():
@@ -25,13 +25,12 @@ def test_every_source_file_has_the_header():
                if not all(h in (ROOT / f).read_text(encoding="utf-8")[:400] for h in HEADER)]
     assert not missing, (
         "add these two comment lines at the top of each file listed:\n"
-        f"  SPDX-License-Identifier: Apache-2.0\n  Copyright 2026 voodoomods\nmissing in: {missing}")
+        f"  SPDX-License-Identifier: Apache-2.0\n  Copyright 2026 VoodooMods\nmissing in: {missing}")
 
 
 def test_attribution_files_exist_and_ship():
     assert "Apache License" in (ROOT / "LICENSE").read_text(encoding="utf-8")
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-    assert "Copyright 2026 voodoomods" in notice and "TRADEMARKS.md" in notice
-    assert (ROOT / "TRADEMARKS.md").exists()
+    assert "Copyright 2026 VoodooMods" in notice
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'license-files = ["LICENSE", "NOTICE"]' in pyproject

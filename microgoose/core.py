@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2026 voodoomods
+# Copyright 2026 VoodooMods
 """MicroGoose pipeline: Goose -> C -> firmware -> board.
 
 The stock Goose compiler emits one C file for the program and, separately,
@@ -16,6 +16,7 @@ Where things live:
     copied into a workspace under MICROGOOSE_HOME (default ~/.microgoose),
     where builds happen. PlatformIO's caches there survive upgrades.
 """
+import json
 import os
 import re
 import shutil
@@ -54,7 +55,8 @@ FW = TARGETS["s3"]["project"]
 TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "lib", "examples")
 # Build products inside those directories, never copied over a workspace.
 _GENERATED = re.compile(r"(^|/)(\.pio|include/shared)(/|$)|(^|/)sdkconfig\.(?!defaults)"
-                        r"|(^|/)src/(app\.c|goose_runtime\.c)$|^components/microgoose/goose_runtime\.c$")
+                        r"|(^|/)src/(app\.c|goose_runtime\.c|mg_fs_image\.c)$|^ports/[^/]+/src/mg_fs\.c$"
+                        r"|^components/microgoose/goose_runtime\.c$")
 
 
 def run(cmd, **kw):
@@ -113,6 +115,11 @@ def stage(src: Path) -> Path:
 ABI_MARK = "/* microgoose: xtensa-abi-fix applied */\n"
 
 
+# C library functions (from headers the generated C includes) that take or
+# return an `int`, which a Goose prototype spells int32_t.
+LIBC_INT_FNS = ("ldexp", "frexp", "abs", "atoi", "rand", "srand", "putchar", "getchar")
+
+
 def xtensa_abi_fix(c: str) -> str:
     """Work around an Xtensa GCC calling-convention bug (docs/findings.md).
 
@@ -134,9 +141,11 @@ def xtensa_abi_fix(c: str) -> str:
         c = re.sub(rf"\bgs_{t}\b(?=\s*\*)", f"gs_{t}u", c)
     if not n:
         sys.exit("xtensa_abi_fix: Goose scalar typedefs not found (compiler changed?)")
-    # On Xtensa int32_t is `long`, so Goose's `ldexp(f64, i32)` clashes with
-    # math.h's `ldexp(double, int)`; both are 32-bit, so math.h's can stand.
-    c = re.sub(r"^gs_f64 (ldexp|frexp)\([^;]*\);\n", "", c, flags=re.M)
+    # On Xtensa and Arm int32_t is `long`, so a Goose prototype for a C
+    # library function with an `int` in it, such as `ldexp(f64, i32)` or an
+    # `extern fn` bound to "abs", clashes with the C header's. int and long
+    # are both 32-bit there, so the header's declaration can stand.
+    c = re.sub(rf"^gs_\w+ ({'|'.join(LIBC_INT_FNS)})\([^;]*\);\n", "", c, flags=re.M)
     return ABI_MARK + c
 
 
@@ -178,13 +187,40 @@ def fix32(c: str) -> str:
     return ptr64_layout(xtensa_abi_fix(c))
 
 
+IO_MARK = "/* microgoose: small-stack-io applied */\n"
+
+
+def small_stack_io(c: str) -> str:
+    """Shrink the runtime's on-stack I/O buffers to fit an MCU task's stack.
+
+    read_file and the stdin readers copy through a 64 KB stack buffer, and
+    every path call keeps a 4 KB path buffer; the Goose task on ESP-IDF has
+    24 KB of native stack. The buffers are only staging (each is used in a
+    loop), so a smaller one changes nothing but the number of reads. Paths
+    longer than the board's file tree allows (mg_fs.h: MG_FS_PATH) are
+    refused, the way the runtime refuses any path that does not fit.
+    """
+    if IO_MARK in c[:400]:
+        return c
+    c, n = re.subn(r"uint8_t buf\[65536\];", "uint8_t buf[1024];", c)
+    c, k = re.subn(r"#define GS_OS_PATH_MAX 4096\b", "#define GS_OS_PATH_MAX 256", c)
+    if n < 1 or k != 1:
+        sys.exit("small_stack_io: the runtime's I/O buffers were not where expected")
+    return IO_MARK + c
+
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
-def generate_program(root: Path, out: Path, reserve: int, debug: bool = False) -> str:
+def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
+                     includes: tuple[str, ...] = ()) -> str:
     """Compile a staged Goose program to C with MicroGoose's fixes; returns the
-    C as the compiler wrote it (before the fixes), for reporting."""
+    C as the compiler wrote it (before the fixes), for reporting. `includes`
+    are C headers (beside the program) that the generated C #includes, for
+    the C functions its `extern fn`s bind."""
     flags = ["--debug"] if debug else ["-O2"]
+    for h in includes:
+        flags += ["--include", h]
     # The compiler's floor is 64K; its elided checks assume *at most* the
     # reservation, so shrinking it afterwards is safe (runtime_impl.h notes
     # a smaller region is always safe).
@@ -201,27 +237,99 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False) -
 def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
-    if version and version in head and PTR_MARK in head:
+    if version and version in head and PTR_MARK in head and IO_MARK in head:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
-    dst.write_text(fix32(dst.read_text(encoding="utf-8")), encoding="utf-8")
+    dst.write_text(small_stack_io(fix32(dst.read_text(encoding="utf-8"))), encoding="utf-8")
 
 
-def emit(src: Path, reserve: int, debug: bool, target: str = "s3") -> None:
+def collect_data(base: Path, paths) -> dict[str, bytes]:
+    """The files for the board's file tree: each --data path (a file or a
+    whole folder), named by its path relative to the program's folder
+    (`base`), or from the folder given when it is outside that."""
+    files: dict[str, bytes] = {}
+    for p in map(Path, paths or ()):
+        p = p if p.is_absolute() else Path.cwd() / p
+        if not p.exists():
+            sys.exit(f"--data {p}: no such file or folder")
+        for f in sorted(p.rglob("*")) if p.is_dir() else [p]:
+            if not f.is_file():
+                continue
+            try:
+                name = f.resolve().relative_to(base.resolve()).as_posix()
+            except ValueError:
+                name = f.relative_to(p.parent).as_posix()
+            if len(name.encode()) + 5 > 255:
+                sys.exit(f"--data {f}: the path {name!r} is too long for the board")
+            files[name] = f.read_bytes()
+    return files
+
+
+def _c_bytes(name: str, data: bytes) -> str:
+    rows = (",".join(str(b) for b in data[i:i + 32]) for i in range(0, len(data), 32))
+    body = ",\n".join(rows)
+    return f"static const uint8_t {name}[{max(len(data), 1)}] = {{\n{body or '0'}\n}};\n"
+
+
+def write_fs_image(out: Path, files: dict[str, bytes], stdin: bytes | None) -> None:
+    """mg_fs_image.c: the --data files and the --stdin contents, in flash."""
+    parts = ["/* Written by microgoose: the files the board's file tree starts with. */",
+             "#include <stddef.h>", "#include <stdint.h>", '#include "mg_fs.h"', ""]
+    entries = []
+    for i, (name, data) in enumerate(files.items()):
+        parts.append(_c_bytes(f"f{i}", data))
+        entries.append(f"    {{{json.dumps(name)}, f{i}, {len(data)}u}},")
+    parts.append("const mg_fs_file_t mg_fs_image[] = {")
+    parts += entries or ["    {0, 0, 0}"]
+    parts.append("};")
+    parts.append(f"const int mg_fs_image_count = {len(files)};")
+    if stdin is not None:
+        parts.append(_c_bytes("in", stdin))
+        parts.append("const uint8_t *const mg_fs_stdin = in;")
+        parts.append(f"const size_t mg_fs_stdin_len = {len(stdin)}u;")
+    else:
+        parts.append("const uint8_t *const mg_fs_stdin = NULL;")
+        parts.append("const size_t mg_fs_stdin_len = 0;")
+    text = "\n".join(parts) + "\n"
+    if not out.exists() or out.read_text(encoding="utf-8") != text:
+        out.write_text(text, encoding="utf-8")
+
+
+def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
+         stdin: Path | None = None, includes=()) -> None:
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
     sync_workspace()
     proj = TARGETS[target]["project"]
-    c = generate_program(stage(src), proj / "src/app.c", reserve, debug)
+    headers = []
+    for h in includes:
+        hp = Path(h) if Path(h).is_absolute() else src.parent / h
+        if not hp.is_file():
+            sys.exit(f"--include {h}: no such header beside {src.name}")
+        headers.append(hp)
+    staged = stage(src)
+    for hp in headers:   # the generated C includes them by name, from src/
+        shutil.copyfile(hp, STAGE / hp.name)
+        shutil.copyfile(hp, proj / "src" / hp.name)
+    c = generate_program(staged, proj / "src/app.c", reserve, debug,
+                         tuple(hp.name for hp in headers))
+    files = collect_data(src.parent, data)
+    stdin_bytes = Path(stdin).read_bytes() if stdin else None
+    write_fs_image(proj / "src/mg_fs_image.c", files, stdin_bytes)
+    if files or stdin_bytes is not None:
+        total = sum(map(len, files.values())) + len(stdin_bytes or b"")
+        print(f"[mg] embedding {len(files)} file(s){' and stdin' if stdin else ''} "
+              f"({max(1, total // 1024)} KB) in the board's file tree", flush=True)
     # The runtime must match the compiler that wrote the program.
     generate_runtime(RUNTIME, re.search(r"#define GS_RUNTIME_VERSION (\w+)", c).group(1))
     if proj != FW:
         # PlatformIO ports outside ESP-IDF get their own copies (it mangles
         # ../.. include paths): the runtime in src/, shared headers in include/.
-        dst = proj / "src/goose_runtime.c"
-        if not dst.exists() or dst.read_bytes() != RUNTIME.read_bytes():
-            shutil.copy(RUNTIME, dst)
+        for f in (RUNTIME, COMP / "mg_fs.c"):
+            dst = proj / "src" / f.name
+            if not dst.exists() or dst.read_bytes() != f.read_bytes():
+                shutil.copy(f, dst)
         shared = proj / "include/shared"
         shared.mkdir(parents=True, exist_ok=True)
         for f in (COMP / "compat").rglob("*.h"):
@@ -236,7 +344,28 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3") -> None:
               f"{reserve // 1024} KB each -> {(mr * (reserve + 64)) // 1024} KB for main")
 
 
+def _config_newer_than_build(target: str) -> bool:
+    """True when the ESP-IDF build configuration changed after the last
+    configure. PlatformIO does not re-run CMake when only a component's
+    CMakeLists.txt changes (link flags such as --wrap), so such a build
+    would link with stale flags."""
+    proj = TARGETS[target]["project"]
+    ninja = proj / ".pio/build" / TARGETS[target]["env"] / "build.ninja"
+    if proj != FW or not ninja.exists():
+        return False
+    built = ninja.stat().st_mtime
+    inputs = [*(WS / "components").rglob("CMakeLists.txt"), *(WS / "components").rglob("Kconfig"),
+              *proj.glob("CMakeLists.txt"), *proj.glob("src/CMakeLists.txt"),
+              *proj.glob("sdkconfig.defaults*")]
+    return any(f.stat().st_mtime > built for f in inputs)
+
+
 def pio(target: str, *args, capture: bool = False):
+    if _config_newer_than_build(target):
+        print(f"[mg] the {target} build configuration changed; rebuilding from clean", flush=True)
+        shutil.rmtree(TARGETS[target]["project"] / ".pio/build" / TARGETS[target]["env"])
+        sdk = TARGETS[target]["project"] / f"sdkconfig.{TARGETS[target]['env']}"
+        sdk.unlink(missing_ok=True)   # generated; regenerated from sdkconfig.defaults*
     cmd = [sys.executable, "-m", "platformio", "run", "-d", TARGETS[target]["project"],
            "-e", TARGETS[target]["env"], *args]
     if capture:

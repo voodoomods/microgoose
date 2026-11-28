@@ -1,0 +1,2 @@
+worker reused the copied slot and span
+parent pools retain their own values and freelists

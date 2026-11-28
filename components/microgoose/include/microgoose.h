@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose: the C side of the Goose-on-ESP32 bridge.
    Everything here is callable from Goose through `extern fn` (see lib/esp.goose). */
 #pragma once
@@ -14,6 +14,7 @@ extern "C" {
 int mg_check_guards(void);
 size_t mg_stack_bytes_reserved(void);
 int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable);
+void mg_fs_mount(void);                         /* mg_fs_vfs.c */
 
 /* ---- HAL exposed to Goose (mg_hal.c). Only plain scalars cross. ---- */
 void mg_delay_ms(int32_t ms);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose: boots a Goose program on ESP-IDF.
 
    The generated C defines `int main(int, char **)`; MicroGoose compiles it
@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_private/panic_internal.h"
 #include "xtensa/config/core-isa.h"
 #include "sdkconfig.h"
@@ -42,6 +43,17 @@ void __wrap__exit(int code) {
     for (;;) vTaskSuspend(NULL);
 }
 void __wrap__Exit(int code) { __wrap__exit(code); }
+
+/* The runtime ends every program, and every runtime error, with
+   fflush(NULL): flush all streams. ESP-IDF 6's picolibc (tinystdio)
+   dereferences the NULL instead, so a Goose runtime error crashed with
+   LoadProhibited before its message was out. */
+int __real_fflush(FILE *f);
+int __wrap_fflush(FILE *f) {
+    if (f) return __real_fflush(f);
+    int a = __real_fflush(stdout), b = __real_fflush(stderr);
+    return a ? a : b;
+}
 void __wrap_exit(int code) { __wrap__exit(code); }
 
 /* A hardware watchpoint on a data stack's guard zone: say so in Goose's own
@@ -79,6 +91,10 @@ static void goose_task(void *arg) {
 }
 
 void app_main(void) {
+    mg_fs_mount();          /* the --data files at /mg, --stdin, stderr in red */
+    /* The runtime sets a clock on its condition variables, which ESP-IDF's
+       pthreads ignore (and warn about each time): monotonic is all it has. */
+    esp_log_level_set("esp_pthread", ESP_LOG_ERROR);
     printf("\n[microgoose] starting Goose program (free heap %u, internal %u, psram %u)\n",
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),

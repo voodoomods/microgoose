@@ -13,3 +13,8 @@ probe/
 site/
 .claude/launch.json
 dist/
+firmware/src/mg_fs_image.c
+firmware/src/*.h
+ports/*/src/mg_fs.c
+ports/*/src/mg_fs_image.c
+ports/*/src/*.h

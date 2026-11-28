@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 // Blink + sensors: the on-board RGB LED cycles colours while the program
 // reports chip temperature, uptime and heap, all through `extern fn`.
 import esp;

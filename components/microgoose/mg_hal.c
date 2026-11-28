@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 voodoomods
+// Copyright 2026 VoodooMods
 /* MicroGoose HAL: the hardware Goose programs reach through `extern fn`.
    Kept to plain scalar signatures so they cross the Goose/C boundary as-is. */
 #include <string.h>

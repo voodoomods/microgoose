@@ -58,7 +58,29 @@ pushed 100 squares, last 9801
 | `--target s3\|esp32\|h7` | which board (`MG_TARGET` sets the default) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
 | `--debug` | Goose's own range and overflow checks on |
+| `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
+| `--stdin FILE` | what `read_line` and `read_stdin` read |
+| `--include HEADER` | a C header beside the program, for its `extern fn`s |
 | `--seconds N` | how long `run` and `monitor` wait for output |
+
+## Files and stdin
+
+Goose's file functions (`read_file`, `write_file`, `list_dir`, `make_dir`,
+`rename_file` and the rest) work on the board against a small filesystem in
+RAM. It starts out holding the files you pass with `--data`, under the same
+paths they have next to your program:
+
+```bash
+microgoose run words/main.goose --data words/data      # read_file("data/alice.txt")
+microgoose run calc/main.goose --stdin calc/input.txt  # read_line() reads it
+```
+
+The `--data` files are built into the firmware and stay in flash until
+something writes to them. Whatever the program writes lives in RAM and is
+gone after a reset. A program can also spell paths `/mg/data/alice.txt`.
+
+What a program prints on stderr (its warnings, and the timings Goose's
+samples print) shows in red, so it stands apart from its output.
 
 ## Choosing the serial port
 
