@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import mg  # noqa: E402
+from microgoose import core as mg  # noqa: E402
 
 SCALARS = """\
 #define GS_ALIGN1 __attribute__((aligned(1)))

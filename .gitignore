@@ -12,3 +12,4 @@ components/microgoose/goose_runtime.c
 probe/
 site/
 .claude/launch.json
+dist/

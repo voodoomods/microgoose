@@ -24,7 +24,9 @@ fn main() {
 ```
 
 ```bash
-python mg.py run examples/blink.goose            # build, flash, show the output
+pip install microgoose
+microgoose new blinky --example blink
+microgoose run blinky/main.goose                 # build, flash, show the output
 ```
 
 ## Tested boards

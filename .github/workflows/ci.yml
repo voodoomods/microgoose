@@ -90,6 +90,33 @@ jobs:
             echo "::endgroup::"
           done
 
+  package:
+    # Build the sdist and wheel, install the wheel into a clean environment,
+    # and build firmware with it: what `pip install microgoose` users get.
+    name: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-package-${{ hashFiles('ports/stm32h7/platformio.ini', 'requirements-dev.txt') }}
+      - run: pip install build==1.6.1 twine==7.0.0
+      - run: python -m build && twine check --strict dist/*
+      - name: Install the wheel in a fresh venv and use it
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          /tmp/venv/bin/microgoose --version
+          /tmp/venv/bin/microgoose setup
+          /tmp/venv/bin/microgoose new demo --example sieve
+          /tmp/venv/bin/microgoose build demo/main.goose --target h7
+
   docs:
     name: docs
     runs-on: ubuntu-24.04

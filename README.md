@@ -1,47 +1,40 @@
 # MicroGoose
 
-Embedded [Goose](https://github.com/aardappel/goose): an experiment that runs
-stock Goose programs on microcontrollers. It is tested on the ESP32-S3,
-ESP32 WROOM-32 and WROVER-E (all on ESP-IDF), and on an STM32H743 (bare
-metal).
+Run [Goose](https://github.com/aardappel/goose) language programs on
+microcontrollers. You write ordinary Goose, the unmodified Goose compiler
+turns it into C, and MicroGoose builds that C into firmware for your board.
 
-Goose compiles a whole program into a single C file plus a separately emitted
-C runtime. MicroGoose leaves the Goose compiler alone. It adds a thin layer
-underneath:
+Tested on the ESP32-S3, the ESP32 WROOM-32 and WROVER-E (ESP-IDF), and the
+STM32H743 (bare metal). All twelve of Goose's stock samples tested print
+exactly what they print on a PC, on every one of those boards.
 
+## Install
+
+```bash
+pip install microgoose
 ```
-app.goose ──goose -o──▶ app.c ─┐
-lib/esp.goose (extern fns)     ├─ mg.py fixes ─▶ ESP-IDF (PlatformIO) ─▶ firmware
-goose --emit-runtime ─▶ runtime┘                  │
-                                 components/microgoose:
-                                   mg_compat.c  POSIX shim (mmap, signals, dl*)
-                                   mg_hal.c     GPIO, RGB LED, ADC, temp, time
-                                   mg_main.c    app_main → Goose main task
-```
+
+On first use, MicroGoose downloads the Goose compiler v2026.4 from its
+official release and checks its SHA-256. The first build for each board
+fetches that board's toolchain through PlatformIO, which takes a few minutes.
 
 ## Quick start
 
 ```bash
-python -m pip install platformio            # once; pulls ESP-IDF + toolchain on first build
-python mg.py run examples/hello.goose       # build, flash, show output
-python mg.py run examples/blink.goose       # RGB LED + temperature sensor
-python tests/conformance.py                 # stock Goose samples: PC vs board
-python mg.py run examples/hello.goose --target h7   # STM32H743 via ST-Link (RTT console)
-python tests/conformance.py --target h7
+microgoose new blinky --example blink
+microgoose run blinky/main.goose                 # ESP32-S3 (the default target)
+microgoose run blinky/main.goose --target esp32  # WROOM-32 / WROVER-E
+microgoose run blinky/main.goose --target h7     # STM32H743 over ST-Link
 ```
 
-Targets: `s3` (default), `esp32` (WROOM-32 / WROVER-E) and `h7` (STM32H743
-DevEBox, `ports/stm32h7/`). `MG_TARGET` sets the default.
-
-`MG_PORT=COM5` selects the serial port for the ESP32 targets. Without it,
-`mg.py` uses the single Espressif, CH343, CP210x or FTDI port it finds. It
-skips CH340s, because Arduino clones use them, and asks you to choose when
-there is more than one. `--reserve 32K` changes the size of each data stack.
-The default is 16K.
+`run` compiles, builds the firmware, flashes it, then shows the board's
+output until the program exits. `build` stops after the firmware.
+`--reserve 32K` changes the size of each data stack (the default is 16K).
+`MG_PORT=COM5` picks the serial port when there is more than one.
 
 ## Writing hardware code
 
-```goose
+```rust
 import esp;
 
 fn main() {
@@ -54,23 +47,52 @@ fn main() {
 }
 ```
 
-`lib/esp.goose` declares `extern fn`s that bind directly to C in
-`components/microgoose/mg_hal.c`. Adding hardware means one C function plus
-one `extern fn` line. Goose passes scalars and flat structs to C unchanged,
-and slices as `{data, len}`.
+`import esp;` provides time, GPIO, the RGB LED, the ADC, the chip temperature
+and system information. Each function is a one-line `extern fn` bound
+directly to C, so adding a peripheral means one C function plus one line of
+Goose.
 
-Documentation lives in [`docs/`](docs/) and is built into the site at
-[microgoose.dev](https://microgoose.dev). Run `mkdocs serve` to preview it locally.
-[docs/findings.md](docs/findings.md) covers what works, what doesn't, and the
-compiler bug this project turned up.
+## How it works
 
-## Contributing
+```
+app.goose ──goose -o──▶ app.c ──┐
+lib/esp.goose (extern fns)      ├─ fixes ─▶ PlatformIO ─▶ firmware
+goose --emit-runtime ─▶ runtime ┘               │
+                                  port: POSIX shim, HAL, main
+```
+
+Goose has no heap: dynamic data lives on bump-pointer *data stacks*.
+MicroGoose sizes those stacks to fit SRAM. It guards the end of each one with
+whatever the chip has: hardware watchpoints on the ESP32s, MPU regions on the
+STM32. It also applies two source fixes, one for Goose's 64-bit struct
+layout and one for an Xtensa GCC calling-convention bug this project found.
+
+## Documentation
+
+- [Getting started](https://github.com/voodoomods/microgoose/blob/main/docs/getting-started.md)
+- [Boards](https://github.com/voodoomods/microgoose/blob/main/docs/boards.md)
+- [Hardware API](https://github.com/voodoomods/microgoose/blob/main/docs/hardware-api.md)
+- [How it works](https://github.com/voodoomods/microgoose/blob/main/docs/how-it-works.md)
+- [Findings](https://github.com/voodoomods/microgoose/blob/main/docs/findings.md): what works,
+  what doesn't (the Arduino Nano), and the compiler bug
+
+The same pages will be published at [microgoose.dev](https://microgoose.dev).
+
+## Developing MicroGoose
+
+```bash
+git clone https://github.com/voodoomods/microgoose && cd microgoose
+pip install -e . -r requirements-dev.txt
+python mg.py run examples/hello.goose   # same as `microgoose`, building in the checkout
+python -m pytest && ruff check .
+```
 
 `main` only takes changes through pull requests that pass CI. CI runs lint,
 unit tests, a 32-bit host conformance run, firmware builds for every target,
-and a strict docs build. See [docs/contributing.md](docs/contributing.md).
+an install test of the built package, and a strict docs build. See
+[Contributing](https://github.com/voodoomods/microgoose/blob/main/docs/contributing.md).
 
 ## License
 
-Apache-2.0. Goose itself is a separate project by its own authors, and
-MicroGoose is not affiliated with it.
+Apache-2.0. Goose is a separate project by its own authors, and MicroGoose is
+not affiliated with it. MicroGoose downloads Goose; it does not redistribute it.

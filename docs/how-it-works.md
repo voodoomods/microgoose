@@ -2,14 +2,14 @@
 
 ```text
 app.goose ──goose -o──▶ app.c ──┐
-lib/esp.goose (extern fns)      ├─ mg.py fixes ─▶ PlatformIO ─▶ firmware
+lib/esp.goose (extern fns)      ├─ fixes ───────▶ PlatformIO ─▶ firmware
 goose --emit-runtime ─▶ runtime ┘                    │
                                    port: POSIX shim (mmap, clocks, stubs)
                                          HAL (GPIO, LED, ADC, time)
                                          main → Goose main()
 ```
 
-MicroGoose never modifies the Goose compiler. `mg.py`:
+MicroGoose never modifies the Goose compiler. For each build it (`microgoose/core.py`):
 
 1. stages the program next to `lib/*.goose`, so that `import esp;` resolves;
 2. runs `goose -o app.c` and, when the compiler version changes,
@@ -41,7 +41,7 @@ Either way, an overflow ends the program with the same message the PC build
 gives:
 
 ```text
-goose runtime error: data stack overflow (the 16384-byte data stack at 0x3ffbc840 is full; raise mg.py --reserve)
+goose runtime error: data stack overflow (the 16384-byte data stack at 0x3ffbc840 is full; raise --reserve)
 ```
 
 The canary is best-effort: it reports an overflow after the fact rather than

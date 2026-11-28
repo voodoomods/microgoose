@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance import DEFAULT, SAMPLES  # noqa: E402
 
-import mg  # noqa: E402
+from microgoose import core as mg  # noqa: E402
 
 OUT = ROOT / "build/host32"
 CFLAGS = ["-m32", "-O2", "-w", "-fno-tree-sra", "-fno-ipa-sra", "-DGS_STACK_GAP=4096"]
