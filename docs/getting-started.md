@@ -31,7 +31,7 @@ microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 
 `microgoose new NAME --example blink` starts from one of the bundled examples
 instead: `hello`, `blink`, `sieve`, `threads`, `boots`, `analog`, `pwm`,
-`serial` or `overflow`, or for the ESP32s, `web` and `mqtt` (see [Networking](networking.md)).
+`serial`, `interrupts` or `overflow`, or for the ESP32s, `web` and `mqtt` (see [Networking](networking.md)).
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
 output until the program exits:

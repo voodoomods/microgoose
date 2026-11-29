@@ -69,6 +69,15 @@ uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx);
 uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data);
 uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out);
 void mg_spi_close(int32_t bus);
+uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us);   /* edges 0: stop */
+int64_t mg_pin_count(int32_t pin);                /* edges seen since pin_watch */
+int32_t mg_timer_every(int32_t period_us);         /* returns the timer's id (1000 and up) */
+void mg_timer_stop(int32_t id);
+int32_t mg_event_wait(int32_t timeout_ms);         /* the next event's source, or -1 */
+int64_t mg_event_us(void);                         /* of the event event_wait returned */
+int32_t mg_event_level(void);
+int32_t mg_event_pending(void);
+int64_t mg_event_dropped(void);
 float mg_chip_temp_c(void);                    /* on-die temperature sensor */
 uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);

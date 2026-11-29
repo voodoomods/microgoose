@@ -6,6 +6,8 @@
 #include <sys/lock.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "hal/gpio_ll.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
 #include "driver/ledc.h"
@@ -729,6 +731,214 @@ void mg_spi_close(int32_t bus) {
     _lock_acquire(&s_spi_lock);
     if (bus >= 0 && bus < 2 && s_spi[bus].dev) spi_free(bus);
     _lock_release(&s_spi_lock);
+}
+
+/* ---- interrupts: pin edges and timers, as events ------------------------
+   Goose has no runtime function pointers, so no Goose code runs in an
+   interrupt. The ISR (in IRAM, so flash writes don't hold it up) stamps
+   each edge with esp_timer's microseconds and queues it; event_wait()
+   hands events to the program in order. Timers are esp_timer periodic
+   timers whose callbacks (in the esp_timer task) queue the same way. A
+   full queue drops new events and counts them. Each pin also counts its
+   edges, queue or not. Each edge costs the ISR 2-4 us: a pin edging at
+   500 kHz starved the S3 into its interrupt watchdog, and 350 kHz hung the
+   ESP32. So a pin that edges more than EV_STORM_EDGES times in
+   EV_STORM_US (100 kHz) stops its own watch and queues an event of level
+   -1. */
+#define EV_KEEP 255             /* events the queue holds */
+#define EV_QUEUE (EV_KEEP + 17) /* the ring: 16 more for watches the guard stops */
+#define EV_TIMERS 4
+#define EV_TIMER_BASE 1000
+#define EV_STORM_US 10000
+#define EV_STORM_EDGES 1000
+typedef struct { int64_t us; int16_t src; int8_t level; } ev_t;
+typedef struct { int64_t count, last_us, win_us; uint32_t win_n, debounce_us; uint8_t edges; } watch_t;
+static ev_t s_ev[EV_QUEUE];
+static volatile uint32_t s_ev_head, s_ev_tail;
+static volatile int64_t s_ev_dropped;
+static watch_t s_watch[SOC_GPIO_PIN_COUNT];
+static esp_timer_handle_t s_timer[EV_TIMERS];
+static portMUX_TYPE s_ev_mux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_ev_sem;
+static _lock_t s_ev_lock;
+static ev_t s_ev_last;
+static int s_isr_installed;
+static uint8_t s_timer_on[EV_TIMERS];          /* under s_ev_mux, for callbacks in flight */
+
+static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseType_t *woken) {
+    if (!queue) return;
+    uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
+    if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
+    uint32_t next = (s_ev_head + 1) % EV_QUEUE;
+    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level };
+    s_ev_head = next;
+    xSemaphoreGiveFromISR(s_ev_sem, woken);
+}
+
+static IRAM_ATTR void pin_isr(void *arg) {
+    int pin = (int)(intptr_t)arg;
+    int64_t us = esp_timer_get_time();
+    int level = gpio_get_level((gpio_num_t)pin);
+    BaseType_t woken = pdFALSE;
+    portENTER_CRITICAL_ISR(&s_ev_mux);
+    watch_t *w = &s_watch[pin];
+    if (w->edges) {
+        if (us - w->win_us >= EV_STORM_US) { w->win_us = us; w->win_n = 0; }
+        if (++w->win_n > EV_STORM_EDGES) {                   /* too fast: stop */
+            /* int_ena alone left the S3 re-entering at 1 MHz: stop the edge detection too */
+            gpio_ll_intr_disable(GPIO_LL_GET_HW(0), (uint32_t)pin);
+            gpio_ll_set_intr_type(GPIO_LL_GET_HW(0), (uint32_t)pin, GPIO_INTR_DISABLE);
+            w->edges = 0;
+            ev_push(pin, -1, us, 1, &woken);
+        } else if (!w->debounce_us || us - w->last_us >= w->debounce_us) {
+            w->last_us = us;
+            w->count++;
+            ev_push(pin, level, us, !(w->edges & 4), &woken);
+        }
+    }
+    portEXIT_CRITICAL_ISR(&s_ev_mux);
+    if (woken) portYIELD_FROM_ISR();
+}
+
+/* Drops a source's queued events, keeping the rest in order. Under s_ev_mux. */
+static void ev_purge(int src) {
+    uint32_t w = s_ev_tail;
+    for (uint32_t r = s_ev_tail; r != s_ev_head; r = (r + 1) % EV_QUEUE)
+        if (s_ev[r].src != src) { s_ev[w] = s_ev[r]; w = (w + 1) % EV_QUEUE; }
+    s_ev_head = w;
+}
+
+static void ev_init(void) {
+    if (!s_ev_sem) s_ev_sem = xSemaphoreCreateBinary();
+}
+
+uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
+    if (!GPIO_IS_VALID_GPIO(pin) || edges < 0 || edges > 7 || debounce_us < 0) return 0;
+    _lock_acquire(&s_ev_lock);
+    ev_init();
+    int ok = 1;
+    if (!s_isr_installed) {
+        esp_err_t e = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
+        ok = e == ESP_OK || e == ESP_ERR_INVALID_STATE;          /* another driver's is fine */
+        s_isr_installed = ok;
+    }
+    if (ok) {
+        gpio_isr_handler_remove((gpio_num_t)pin);
+        gpio_intr_disable((gpio_num_t)pin);
+        int e = edges & 3;
+        portENTER_CRITICAL(&s_ev_mux);
+        if (e) s_watch[pin] = (watch_t){ .last_us = INT64_MIN / 2, .win_us = INT64_MIN / 2,
+                                         .debounce_us = (uint32_t)debounce_us, .edges = (uint8_t)edges };
+        else s_watch[pin].edges = 0;                              /* 0: stop; the count stays */
+        ev_purge(pin);
+        portEXIT_CRITICAL(&s_ev_mux);
+        if (e) {
+            gpio_input_enable((gpio_num_t)pin);                  /* an output pin can watch itself */
+            ok = gpio_set_intr_type((gpio_num_t)pin, e == 1 ? GPIO_INTR_POSEDGE
+                                    : e == 2 ? GPIO_INTR_NEGEDGE : GPIO_INTR_ANYEDGE) == ESP_OK
+              && gpio_isr_handler_add((gpio_num_t)pin, pin_isr, (void *)(intptr_t)pin) == ESP_OK
+              && gpio_intr_enable((gpio_num_t)pin) == ESP_OK;
+            if (!ok) s_watch[pin].edges = 0;
+        }
+    }
+    _lock_release(&s_ev_lock);
+    return (uint8_t)ok;
+}
+
+int64_t mg_pin_count(int32_t pin) {
+    if (!GPIO_IS_VALID_GPIO(pin)) return -1;
+    portENTER_CRITICAL(&s_ev_mux);
+    int64_t n = s_watch[pin].count;
+    portEXIT_CRITICAL(&s_ev_mux);
+    return n;
+}
+
+static void timer_cb(void *arg) {
+    int k = (int)(intptr_t)arg;
+    BaseType_t woken = pdFALSE;
+    int64_t us = esp_timer_get_time();
+    portENTER_CRITICAL(&s_ev_mux);
+    ev_push(EV_TIMER_BASE + k, 1, us, s_timer_on[k], &woken);
+    portEXIT_CRITICAL(&s_ev_mux);
+}
+
+int32_t mg_timer_every(int32_t period_us) {
+    if (period_us < 100) return -1;              /* esp_timer's task can't keep up below that */
+    int32_t got = -1;
+    _lock_acquire(&s_ev_lock);
+    ev_init();
+    for (int k = 0; k < EV_TIMERS; k++) {
+        if (s_timer[k]) continue;
+        portENTER_CRITICAL(&s_ev_mux);
+        s_timer_on[k] = 1;
+        portEXIT_CRITICAL(&s_ev_mux);
+        esp_timer_create_args_t a = { .callback = timer_cb, .arg = (void *)(intptr_t)k,
+                                      .dispatch_method = ESP_TIMER_TASK, .name = "mg_timer",
+                                      .skip_unhandled_events = true };
+        if (esp_timer_create(&a, &s_timer[k]) != ESP_OK) { s_timer[k] = NULL; break; }
+        if (esp_timer_start_periodic(s_timer[k], (uint64_t)period_us) != ESP_OK) {
+            esp_timer_delete(s_timer[k]);
+            s_timer[k] = NULL;
+            break;
+        }
+        got = EV_TIMER_BASE + k;
+        break;
+    }
+    _lock_release(&s_ev_lock);
+    return got;
+}
+
+void mg_timer_stop(int32_t id) {
+    int k = id - EV_TIMER_BASE;
+    if (k < 0 || k >= EV_TIMERS) return;
+    _lock_acquire(&s_ev_lock);
+    if (s_timer[k]) {
+        portENTER_CRITICAL(&s_ev_mux);
+        s_timer_on[k] = 0;                         /* a callback running now queues nothing */
+        ev_purge(EV_TIMER_BASE + k);
+        portEXIT_CRITICAL(&s_ev_mux);
+        esp_timer_stop(s_timer[k]);
+        esp_timer_delete(s_timer[k]);
+        s_timer[k] = NULL;
+    }
+    _lock_release(&s_ev_lock);
+}
+
+int32_t mg_event_wait(int32_t timeout_ms) {
+    _lock_acquire(&s_ev_lock);
+    ev_init();
+    _lock_release(&s_ev_lock);
+    int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    for (;;) {
+        int got = 0;
+        portENTER_CRITICAL(&s_ev_mux);
+        if (s_ev_tail != s_ev_head) {
+            s_ev_last = s_ev[s_ev_tail];
+            s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
+            got = 1;
+        }
+        portEXIT_CRITICAL(&s_ev_mux);
+        if (got) return s_ev_last.src;
+        int64_t left = until - esp_timer_get_time();
+        if (left <= 0) return -1;
+        TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
+        xSemaphoreTake(s_ev_sem, t);
+    }
+}
+
+int64_t mg_event_us(void) { return s_ev_last.us; }
+int32_t mg_event_level(void) { return s_ev_last.level; }
+int32_t mg_event_pending(void) {
+    portENTER_CRITICAL(&s_ev_mux);
+    int32_t n = (int32_t)((s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE);
+    portEXIT_CRITICAL(&s_ev_mux);
+    return n;
+}
+int64_t mg_event_dropped(void) {
+    portENTER_CRITICAL(&s_ev_mux);                 /* 64 bits: two loads on these cores */
+    int64_t n = s_ev_dropped;
+    portEXIT_CRITICAL(&s_ev_mux);
+    return n;
 }
 
 /* ---- misc ---------------------------------------------------------------- */
