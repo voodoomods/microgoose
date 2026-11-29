@@ -170,7 +170,9 @@ def main():
         size = re.search(r"Flash: \[.*?\]\s+[\d.]+% \(used (\d+) bytes", r.stdout)
         rtt = mg.TARGETS[a.target]["console"] == "rtt"
         if not rtt and not a.emulate:
-            r = mg.pio(a.target, "-t", "upload", "--upload-port", mg.find_port(), capture=True)
+            # left in the bootloader: the monitor's reset starts it, once
+            r = mg.pio(a.target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
+                       env={"MG_UPLOAD_AFTER": "no-reset"})
             if r.returncode:
                 rows.append((name, "FLASH FAIL", "", 0))
                 print(r.stdout[-1500:], r.stderr[-1500:])
