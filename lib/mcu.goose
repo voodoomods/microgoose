@@ -139,6 +139,40 @@ extern fn spi_write(bus: i32, cs: i32, data: const u8[:]) -> bool = "mg_spi_writ
 extern fn spi_write_read(bus: i32, cs: i32, data: const u8[:], out: u8[:]) -> bool = "mg_spi_write_read";
 extern fn spi_close(bus: i32) = "mg_spi_close";
 
+// --- interrupts: pin edges and timers, as events ---------------------------
+// Interrupts are handled in C: each pin edge or timer tick is queued as an
+// event with its time, and event_wait() hands the program the next one.
+let RISING = 1;
+let FALLING = 2;
+let CHANGE = 3;          // both edges
+let COUNT_ONLY = 4;      // with an edge: count it (pin_count), but don't queue it
+// Watches `pin` for `edges` (RISING, FALLING or CHANGE, maybe | COUNT_ONLY),
+// ignoring edges less than debounce_us after the last one it took. Set the
+// pin up first (pin_input, or an output or PWM pin, which watches itself).
+// edges 0 stops; each call drops the pin's queued events. False if the pin
+// can't interrupt (on the H7: when PA3 is watched, PB3 can't be, and so on).
+// A pin edging faster than the chip keeps up with (100 kHz on the ESP32s,
+// 1 MHz on the H7) stops its own watch and queues an event of level -1.
+extern fn pin_watch(pin: i32, edges: i32, debounce_us: i32) -> bool = "mg_pin_watch";
+extern fn pin_count(pin: i32) -> i64 = "mg_pin_count";      // edges taken since pin_watch; kept after a stop
+// A timer that queues an event every period_us (at least 100); returns its
+// id, 1000 and up so it never equals a pin, or -1 when all 4 are running.
+extern fn timer_every(period_us: i32) -> i32 = "mg_timer_every";
+extern fn timer_stop(id: i32) = "mg_timer_stop";      // drops its queued ticks too
+// Waits at most timeout_ms (-1: no limit) for the next event and returns its
+// source: the pin, or the timer's id. -1: none came.
+extern fn event_wait(timeout_ms: i32) -> i32 = "mg_event_wait";
+extern fn event_us() -> i64 = "mg_event_us";            // when it happened, as micros()
+extern fn event_level() -> i32 = "mg_event_level";      // the pin's level then; 1 for a timer; -1: too fast, stopped
+extern fn event_pending() -> i32 = "mg_event_pending";  // events waiting (the queue holds 255)
+extern fn event_dropped() -> i64 = "mg_event_dropped";  // lost to a full queue
+
+// The next event: its source (-1: none within timeout_ms), time and level.
+fn event_next(timeout_ms: i32) -> i32, i64, i32 {
+    let src = event_wait(timeout_ms);
+    return src, event_us(), event_level();
+}
+
 // --- sensors and system -------------------------------------------------
 extern fn chip_temp_c() -> f32 = "mg_chip_temp_c";
 extern fn hw_random() -> u32 = "mg_random";

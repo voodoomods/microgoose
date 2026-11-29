@@ -251,6 +251,71 @@ equal to `mosi` reads back what the bus sends, with no wiring: on the
 classic ESP32 up to 18 MHz. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
 checks UART and SPI that way and scans the I2C bus.
 
+## Interrupts
+
+Pin edges and timer ticks reach the program as events, in the order they
+happened. Goose code doesn't run inside an interrupt: the interrupt
+stamps each event with its time and queues it, and `event_wait` hands the
+program the next one.
+
+| Function | Notes |
+|---|---|
+| `pin_watch(pin: i32, edges: i32, debounce_us: i32) -> bool` | `RISING`, `FALLING` or `CHANGE`, maybe or-ed with `COUNT_ONLY`; 0 stops. False if the pin can't interrupt |
+| `pin_count(pin: i32) -> i64` | the edges taken since `pin_watch`, queued or not; kept after a stop |
+| `timer_every(period_us: i32) -> i32` | a tick every `period_us` (at least 100); returns the timer's id, or −1 when all 4 run |
+| `timer_stop(id: i32)` | |
+| `event_wait(timeout_ms: i32) -> i32` | the next event's source (its pin, or a timer's id), waiting at most `timeout_ms` (0: only what has arrived, −1: no limit); −1 if none came |
+| `event_next(timeout_ms: i32) -> i32, i64, i32` | the same, with the event's time and level |
+| `event_us() -> i64` | when the last event happened, on the `micros()` clock |
+| `event_level() -> i32` | the pin's level then: 0 or 1; 1 for a timer; −1 when the watch stopped itself |
+| `event_pending() -> i32` | events waiting |
+| `event_dropped() -> i64` | events lost to a full queue |
+
+```goose
+pin_input(0, PULL_UP);                // a button to ground on GPIO0
+pin_watch(0, FALLING, 20000);         // presses, minus 20 ms of bounce
+let tick = timer_every(1000000);
+while true {
+    let src, us, level = event_next(-1);
+    if src == tick { print("presses so far: ", pin_count(0)); }
+    else { print("pressed at ", us, " us"); }
+}
+```
+
+Timer ids start at 1000, so they never equal a pin. `debounce_us` skips
+the edges that come less than that long after the last one taken.
+`COUNT_ONLY` counts edges without queueing them, which suits a fast
+signal: `pin_count` over a known time gives its frequency. An output or
+PWM pin can watch itself, so a program can check its own signals with no
+wiring.
+[`examples/interrupts.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/interrupts.goose)
+does that.
+
+The queue holds 255 events. When it's full, new events are dropped and
+counted by `event_dropped`, but `pin_count` still counts them. Each
+`pin_watch` call drops the pin's queued events, and `timer_stop` drops
+the timer's ticks, so an id that's used again starts clean.
+
+Every edge costs the chip some time, queued or not. If a pin edges faster
+than the limit below over 10 ms, its watch stops itself: it queues one
+event of level −1 (that event always fits), and `pin_count` stops
+growing. Without that stop, a 500 kHz signal reset the S3 through its
+interrupt watchdog, and a 3 MHz one stalled the H7.
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Pins | any GPIO | any GPIO | PA0–PE15, one port per pin number: PA3 and PB3 can't both be watched |
+| Fastest edges | 100 kHz | 100 kHz | 1 MHz |
+| Timers | 4, on `esp_timer` | 4, on `esp_timer` | 4: TIM5, TIM6, TIM7, TIM12 |
+| Timer period | 100 µs to 35 minutes | 100 µs to 35 minutes | 100 µs to 35 minutes; one timer at a time above 21 s (TIM5, the 32-bit one) |
+| Event to a waiting program (measured average) | 11–13 µs | 12–17 µs | under 1 µs |
+
+On the H7, the event's time comes from the cycle counter, and the timers
+are crystal-exact: a 1 ms timer measured 1000 µs between every tick. The
+ESP32s' `esp_timer` ticks measured 992–1000 µs apart (each tick queues
+from a task, which can be held up) without drifting: 1000 ticks took
+999.94 ms.
+
 ## Sensors and system
 
 | Function | Returns | ESP32-S3 | ESP32 | STM32H7 |

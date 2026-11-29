@@ -233,13 +233,18 @@ int clock_gettime(clockid_t id, struct timespec *ts) {
     return 0;
 }
 
+/* Waits n cycles, sleeping (WFI, woken at least by the 1 ms tick) until the
+   last millisecond, then spinning. HAL_Delay waits a tick longer than asked. */
+static void sleep_cycles(uint64_t n) {
+    uint64_t per_ms = SystemCoreClock / 1000u;
+    uint64_t end = cycles64() + n;
+    for (uint64_t now; (now = cycles64()) < end;)
+        if (end - now > per_ms) __WFI();
+}
+
 int nanosleep(const struct timespec *req, struct timespec *rem) {
     uint64_t us = (uint64_t)req->tv_sec * 1000000u + (uint64_t)req->tv_nsec / 1000u;
-    if (us >= 1000) HAL_Delay((uint32_t)(us / 1000u));
-    else {
-        uint32_t t0 = cycles(), n = (uint32_t)us * (SystemCoreClock / 1000000u);
-        while (cycles() - t0 < n) {}
-    }
+    sleep_cycles(us * (SystemCoreClock / 1000000u));
     if (rem) rem->tv_sec = 0, rem->tv_nsec = 0;
     return 0;
 }
@@ -446,7 +451,7 @@ uint64_t __atomic_fetch_add_8(volatile void *p, uint64_t v, int order) {
 /* ======================================================================
    HAL exposed to Goose (same C names as the ESP32 port; see lib/mcu.goose)
    ====================================================================== */
-void mg_delay_ms(int32_t ms) { if (ms > 0) HAL_Delay((uint32_t)ms); }
+void mg_delay_ms(int32_t ms) { if (ms > 0) sleep_cycles((uint64_t)ms * (SystemCoreClock / 1000u)); }
 int64_t mg_millis(void) { return (int64_t)HAL_GetTick(); }
 int64_t mg_micros(void) {
     struct timespec ts;
@@ -457,8 +462,9 @@ void mg_yield(void) {}
 
 static GPIO_TypeDef *port_of(int32_t pin) {
     static GPIO_TypeDef *const ports[] = { GPIOA, GPIOB, GPIOC, GPIOD, GPIOE };
+    if (pin < 0) return NULL;              /* -1 / 16 is 0 in C */
     int k = pin / 16;
-    if (k < 0 || k >= 5) return NULL;
+    if (k >= 5) return NULL;
     RCC->AHB4ENR |= 1u << k;   /* GPIOxEN bits are 0..10 in port order */
     (void)RCC->AHB4ENR;
     return ports[k];
@@ -1281,6 +1287,210 @@ uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) 
 }
 void mg_spi_close(int32_t bus) {
     if (bus >= 0 && bus < 4 && s_spi_open[bus]) spi_free(bus);
+}
+
+/* ---- interrupts: pin edges and timers, as events ------------------------
+   EXTI lines 0-15 take pin edges: line n serves pin n of one port, chosen
+   in SYSCFG, so PA3 and PB3 can't both be watched. EXTI sees the pin's
+   input in every mode, so an output or PWM pin watches itself. Timers are
+   TIM5 (32 bits), TIM6, TIM7 and TIM12, which PWM leaves alone. Each
+   interrupt stamps the event with the cycle counter's microseconds and
+   queues it; event_wait() hands them out, sleeping (WFI) while there are
+   none. One core, one consumer: the ISRs write the head, the program the
+   tail. A pin edging at 3 MHz kept the ISR running without a break, so a
+   pin that edges more than EV_STORM_EDGES times in EV_STORM_US (1 MHz)
+   stops its own watch and queues an event of level -1. */
+#define EV_KEEP 255             /* events the queue holds */
+#define EV_QUEUE (EV_KEEP + 17) /* the ring: 16 more for watches the guard stops */
+#define EV_TIMERS 4
+#define EV_TIMER_BASE 1000
+#define EV_STORM_US 10000
+#define EV_STORM_EDGES 10000
+typedef struct { int64_t us; int16_t src; int8_t level; } ev_t;
+typedef struct { int64_t count, last_us, win_us; uint32_t win_n, debounce_us; uint8_t edges; } watch_t;
+static ev_t s_ev[EV_QUEUE];
+static volatile uint32_t s_ev_head, s_ev_tail;
+static volatile int64_t s_ev_dropped;
+static watch_t s_watch[80];
+static int8_t s_exti_pin[16];                     /* pin + 1 on each line; 0: free */
+static ev_t s_ev_last;
+
+static int64_t now_us(void) { return (int64_t)(cycles64() / (SystemCoreClock / 1000000u)); }
+
+static void ev_push(int src, int level, int64_t us) {        /* from an ISR */
+    uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
+    if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
+    uint32_t next = (s_ev_head + 1) % EV_QUEUE;
+    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level };
+    s_ev_head = next;
+}
+
+/* Drops a source's queued events, keeping the rest in order. Interrupts off. */
+static void ev_purge(int src) {
+    uint32_t w = s_ev_tail;
+    for (uint32_t r = s_ev_tail; r != s_ev_head; r = (r + 1) % EV_QUEUE)
+        if (s_ev[r].src != src) { s_ev[w] = s_ev[r]; w = (w + 1) % EV_QUEUE; }
+    s_ev_head = w;
+}
+
+static void exti_lines(uint32_t lo, uint32_t hi) {
+    uint32_t mask = ((2u << hi) - 1) & ~((1u << lo) - 1);
+    uint32_t pend = EXTI_D1->PR1 & mask;
+    EXTI_D1->PR1 = pend;
+    int64_t us = now_us();
+    for (uint32_t line = lo; line <= hi; line++) {
+        if (!(pend >> line & 1) || !s_exti_pin[line]) continue;
+        int pin = s_exti_pin[line] - 1;
+        watch_t *w = &s_watch[pin];
+        if (!w->edges) continue;
+        if (us - w->win_us >= EV_STORM_US) { w->win_us = us; w->win_n = 0; }
+        if (++w->win_n > EV_STORM_EDGES) {                   /* too fast: stop */
+            EXTI_D1->IMR1 &= ~(1u << line);
+            w->edges = 0;
+            ev_push(pin, -1, us);
+            continue;
+        }
+        if (w->debounce_us && us - w->last_us < w->debounce_us) continue;
+        w->last_us = us;
+        w->count++;
+        if (!(w->edges & 4)) ev_push(pin, mg_pin_read(pin), us);
+    }
+}
+void EXTI0_IRQHandler(void) { exti_lines(0, 0); }
+void EXTI1_IRQHandler(void) { exti_lines(1, 1); }
+void EXTI2_IRQHandler(void) { exti_lines(2, 2); }
+void EXTI3_IRQHandler(void) { exti_lines(3, 3); }
+void EXTI4_IRQHandler(void) { exti_lines(4, 4); }
+void EXTI9_5_IRQHandler(void) { exti_lines(5, 9); }
+void EXTI15_10_IRQHandler(void) { exti_lines(10, 15); }
+
+static IRQn_Type exti_irq(int line) {
+    static const IRQn_Type k[5] = { EXTI0_IRQn, EXTI1_IRQn, EXTI2_IRQn, EXTI3_IRQn, EXTI4_IRQn };
+    return line < 5 ? k[line] : line < 10 ? EXTI9_5_IRQn : EXTI15_10_IRQn;
+}
+
+uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
+    if (!port_of(pin) || edges < 0 || edges > 7 || debounce_us < 0) return 0;
+    int line = pin % 16;
+    uint32_t bit = 1u << line;
+    if (s_exti_pin[line] && s_exti_pin[line] != pin + 1) return 0;    /* the line serves another port */
+    EXTI_D1->IMR1 &= ~bit;
+    EXTI->RTSR1 &= ~bit;
+    EXTI->FTSR1 &= ~bit;
+    EXTI_D1->PR1 = bit;
+    __disable_irq();
+    if (edges & 3) s_watch[pin] = (watch_t){ .last_us = INT64_MIN / 2, .win_us = INT64_MIN / 2,
+                                             .debounce_us = (uint32_t)debounce_us, .edges = (uint8_t)edges };
+    else s_watch[pin].edges = 0;                                      /* 0: stop; the count stays */
+    ev_purge(pin);
+    __enable_irq();
+    if (!(edges & 3)) {
+        s_exti_pin[line] = 0;
+        return 1;
+    }
+    RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
+    (void)RCC->APB4ENR;
+    uint32_t sh = 4u * (uint32_t)(line % 4);
+    SYSCFG->EXTICR[line / 4] = (SYSCFG->EXTICR[line / 4] & ~(0xFu << sh)) | ((uint32_t)(pin / 16) << sh);
+    s_exti_pin[line] = (int8_t)(pin + 1);
+    if (edges & 1) EXTI->RTSR1 |= bit;
+    if (edges & 2) EXTI->FTSR1 |= bit;
+    NVIC_SetPriority(exti_irq(line), 3);
+    NVIC_EnableIRQ(exti_irq(line));
+    EXTI_D1->IMR1 |= bit;
+    return 1;
+}
+
+int64_t mg_pin_count(int32_t pin) {
+    if (!port_of(pin)) return -1;
+    __disable_irq();
+    int64_t n = s_watch[pin].count;
+    __enable_irq();
+    return n;
+}
+
+static TIM_TypeDef *const k_ev_tim[EV_TIMERS] = { TIM5, TIM6, TIM7, TIM12 };
+static const IRQn_Type k_ev_tim_irq[EV_TIMERS] = { TIM5_IRQn, TIM6_DAC_IRQn, TIM7_IRQn, TIM8_BRK_TIM12_IRQn };
+static const uint32_t k_ev_tim_en[EV_TIMERS] = { RCC_APB1LENR_TIM5EN, RCC_APB1LENR_TIM6EN,
+                                                 RCC_APB1LENR_TIM7EN, RCC_APB1LENR_TIM12EN };
+static uint8_t s_ev_tim_on[EV_TIMERS];
+
+static void ev_tim_irq(int k) {
+    TIM_TypeDef *t = k_ev_tim[k];
+    if (!(t->SR & TIM_SR_UIF)) return;
+    t->SR = ~TIM_SR_UIF;
+    ev_push(EV_TIMER_BASE + k, 1, now_us());
+}
+void TIM5_IRQHandler(void) { ev_tim_irq(0); }
+void TIM6_DAC_IRQHandler(void) { ev_tim_irq(1); }
+void TIM7_IRQHandler(void) { ev_tim_irq(2); }
+void TIM8_BRK_TIM12_IRQHandler(void) { ev_tim_irq(3); }
+
+int32_t mg_timer_every(int32_t period_us) {
+    if (period_us < 100) return -1;                        /* the same floor as the ESP32s */
+    uint32_t clk = tim_clock(1);                           /* APB1 timers: 200 MHz */
+    uint64_t ticks = (uint64_t)period_us * (clk / 1000000u);
+    for (int i = 1; i <= EV_TIMERS; i++) {                /* TIM5 last: it alone goes past 21 s */
+        int k = i % EV_TIMERS;
+        if (s_ev_tim_on[k]) continue;
+        uint64_t span = k == 0 ? 0x100000000ull : 0x10000ull;
+        uint64_t psc = (ticks - 1) / span;
+        if (psc > 0xFFFF) continue;                        /* too long for a 16-bit timer */
+        uint64_t arr1 = (ticks + psc / 2) / (psc + 1);
+        RCC->APB1LENR |= k_ev_tim_en[k];
+        (void)RCC->APB1LENR;
+        TIM_TypeDef *t = k_ev_tim[k];
+        t->CR1 = TIM_CR1_URS;                              /* UG below doesn't interrupt */
+        t->PSC = (uint32_t)psc;
+        t->ARR = (uint32_t)(arr1 - 1);
+        t->EGR = TIM_EGR_UG;
+        t->SR = 0;
+        t->DIER = TIM_DIER_UIE;
+        NVIC_SetPriority(k_ev_tim_irq[k], 3);
+        NVIC_EnableIRQ(k_ev_tim_irq[k]);
+        t->CR1 |= TIM_CR1_ARPE | TIM_CR1_CEN;
+        s_ev_tim_on[k] = 1;
+        return EV_TIMER_BASE + k;
+    }
+    return -1;
+}
+
+void mg_timer_stop(int32_t id) {
+    int k = id - EV_TIMER_BASE;
+    if (k < 0 || k >= EV_TIMERS || !s_ev_tim_on[k]) return;
+    TIM_TypeDef *t = k_ev_tim[k];
+    t->CR1 = 0;
+    t->DIER = 0;
+    t->SR = 0;
+    NVIC_DisableIRQ(k_ev_tim_irq[k]);
+    RCC->APB1LENR &= ~k_ev_tim_en[k];
+    s_ev_tim_on[k] = 0;
+    __disable_irq();
+    ev_purge(EV_TIMER_BASE + k);
+    __enable_irq();
+}
+
+int32_t mg_event_wait(int32_t timeout_ms) {
+    uint32_t t0 = HAL_GetTick();
+    for (;;) {
+        if (s_ev_tail != s_ev_head) {
+            s_ev_last = s_ev[s_ev_tail];
+            s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
+            return s_ev_last.src;
+        }
+        if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
+        __WFI();                                           /* an event, or the 1 ms tick */
+    }
+}
+
+int64_t mg_event_us(void) { return s_ev_last.us; }
+int32_t mg_event_level(void) { return s_ev_last.level; }
+int32_t mg_event_pending(void) { return (int32_t)((s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE); }
+int64_t mg_event_dropped(void) {
+    __disable_irq();
+    int64_t n = s_ev_dropped;
+    __enable_irq();
+    return n;
 }
 
 uint32_t mg_random(void) {

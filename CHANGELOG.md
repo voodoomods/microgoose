@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Interrupts in `import mcu;`, on all three boards: pin edges and timer
+  ticks arrive as events, in order, stamped on the `micros()` clock.
+  `pin_watch(pin, RISING/FALLING/CHANGE, debounce_us)` watches a pin, and
+  `| COUNT_ONLY` counts its edges (`pin_count`) without queueing them.
+  `timer_every(period_us)` starts one of 4 periodic timers. `event_wait`
+  (or `event_next`, which also gives the time and level) takes the next
+  event. The queue holds 255; `event_dropped` counts the rest. A pin
+  edging faster than the chip keeps up with (100 kHz on the ESP32s, 1 MHz
+  on the H7) stops its own watch and queues an event of level −1: a
+  500 kHz signal had reset the S3. The H7 uses EXTI and TIM5, 6, 7 and 12.
+  `examples/interrupts.goose` watches and counts its own pin.
+- STM32H7: `delay_ms` and Goose's own sleeps wait as long as asked;
+  `HAL_Delay` had added a millisecond (`delay_ms(1)` took 2 ms). Pin −1 is
+  no longer PA0 in the pin calls.
 - UART, I2C and SPI in `import mcu;`, as masters, on all three boards. Each
   `*_open` takes the pins and returns a handle: `uart_open(tx, rx, baud)`,
   `i2c_open(sda, scl, hz)`, `spi_open(sck, mosi, miso, hz, mode)`. UART
