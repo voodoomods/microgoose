@@ -48,6 +48,10 @@ int32_t mg_dac_bits(void);                      /* 0: no DAC */
 uint8_t mg_dac_write(int32_t pin, int32_t value);
 uint8_t mg_dac_write_mv(int32_t pin, int32_t mv);
 void mg_dac_off(int32_t pin);
+int32_t mg_pwm_start(int32_t pin, int32_t freq_hz);  /* returns the frequency it hit */
+uint8_t mg_pwm_duty(int32_t pin, float duty);        /* 0.0 .. 1.0 */
+uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us);    /* high time per period */
+void mg_pwm_stop(int32_t pin);
 float mg_chip_temp_c(void);                    /* on-die temperature sensor */
 uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);

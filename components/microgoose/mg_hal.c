@@ -8,6 +8,10 @@
 #include "freertos/task.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
+#include "driver/ledc.h"
+#if !SOC_LEDC_SUPPORT_FADE_STOP
+#include "soc/ledc_struct.h"
+#endif
 #include "soc/soc_caps.h"
 #if SOC_TEMP_SENSOR_SUPPORTED
 #include "driver/temperature_sensor.h"
@@ -254,6 +258,148 @@ uint8_t mg_dac_write(int32_t pin, int32_t value) { (void)pin; (void)value; retur
 uint8_t mg_dac_write_mv(int32_t pin, int32_t mv) { (void)pin; (void)mv; return 0; }
 void mg_dac_off(int32_t pin) { (void)pin; }
 #endif
+
+/* ---- PWM -----------------------------------------------------------------
+   LEDC in low-speed mode, which both chips have: 8 channels on 4 timers.
+   Pins asked for the same frequency share a timer, so up to 4 frequencies
+   run at once. Each timer gets as many duty bits as its frequency allows
+   (80 MHz / hz, at most SOC_LEDC_TIMER_BIT_WIDTH). The pin keeps its input
+   buffer on, so pin_read() sees the signal.
+
+   A duty change takes effect at the end of the period. Before the next one,
+   the classic ESP32's driver spins with interrupts off until it has: at 1 Hz
+   up to a second, past the interrupt watchdog, and forever on a paused
+   timer. So timers are never paused (a free one keeps running until it is
+   reused), and pwm_settle() waits for the change first, interrupts on. */
+typedef struct { int16_t pin1; int8_t timer; } pwm_ch_t;        /* pin1: pin + 1, 0 = free */
+typedef struct { uint32_t asked, hz; uint8_t bits, refs; } pwm_tim_t;
+static pwm_ch_t s_pwm[SOC_LEDC_CHANNEL_NUM];
+static pwm_tim_t s_tim[SOC_LEDC_TIMER_NUM];
+static _lock_t s_pwm_lock;
+
+static int pwm_channel(int32_t pin) {
+    for (int c = 0; c < SOC_LEDC_CHANNEL_NUM; c++)
+        if (s_pwm[c].pin1 == pin + 1) return c;
+    return -1;
+}
+
+/* A timer running at `hz`, configured now if no timer is; -1 when all four
+   run at other frequencies or LEDC can't make this one. */
+static int pwm_timer(uint32_t hz) {
+    for (int t = 0; t < SOC_LEDC_TIMER_NUM; t++)
+        if (s_tim[t].refs && s_tim[t].asked == hz) return t;
+    for (int t = 0; t < SOC_LEDC_TIMER_NUM; t++) {
+        if (s_tim[t].refs) continue;
+        int bits = 0;
+        while (bits < SOC_LEDC_TIMER_BIT_WIDTH && (1ull << (bits + 1)) <= 80000000ull / hz) bits++;
+        esp_log_level_set("ledc", ESP_LOG_NONE);     /* each try that fails would log an error */
+        for (; bits >= 1; bits--) {
+            ledc_timer_config_t tc = { .speed_mode = LEDC_LOW_SPEED_MODE,
+                                       .duty_resolution = (ledc_timer_bit_t)bits,
+                                       .timer_num = (ledc_timer_t)t, .freq_hz = hz,
+                                       .clk_cfg = LEDC_AUTO_CLK };
+            if (ledc_timer_config(&tc) == ESP_OK) {
+                s_tim[t] = (pwm_tim_t){ hz, ledc_get_freq(LEDC_LOW_SPEED_MODE, (ledc_timer_t)t),
+                                        (uint8_t)bits, 0 };
+                return t;
+            }
+        }
+        return -1;
+    }
+    return -1;
+}
+
+static void pwm_settle(int c) {
+#if !SOC_LEDC_SUPPORT_FADE_STOP
+    int64_t t0 = esp_timer_get_time();
+    while (LEDC.channel_group[LEDC_LOW_SPEED_MODE].channel[c].conf1.duty_start
+           && esp_timer_get_time() - t0 < 1100000)       /* one period at 1 Hz */
+        vTaskDelay(1);
+#else
+    (void)c;
+#endif
+}
+
+static void pwm_release(int c) {
+    int t = s_pwm[c].timer;
+    ledc_stop(LEDC_LOW_SPEED_MODE, (ledc_channel_t)c, 0);
+    s_pwm[c].pin1 = 0;
+    if (--s_tim[t].refs == 0) s_tim[t].asked = 0;    /* free, still running: see above */
+}
+
+static uint8_t pwm_set(int32_t pin, uint64_t ticks_num, uint64_t ticks_den) {
+    _lock_acquire(&s_pwm_lock);
+    int c = pwm_channel(pin);
+    int ok = 0;
+    if (c >= 0) {
+        pwm_tim_t *t = &s_tim[s_pwm[c].timer];
+        uint64_t full = 1ull << t->bits;
+        if (ticks_num > ticks_den) ticks_num = ticks_den;           /* at most always high */
+        uint64_t d = ticks_den ? (ticks_num * full + ticks_den / 2) / ticks_den : 0;
+        pwm_settle(c);
+        if (d >= full)       /* always high: duty 2^bits isn't, on the S3 at 14 bits */
+            ok = ledc_stop(LEDC_LOW_SPEED_MODE, (ledc_channel_t)c, 1) == ESP_OK;
+        else                 /* ledc_update_duty turns the output back on after a stop */
+            ok = ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)c, (uint32_t)d) == ESP_OK
+              && ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)c) == ESP_OK;
+    }
+    _lock_release(&s_pwm_lock);
+    return (uint8_t)ok;
+}
+
+int32_t mg_pwm_start(int32_t pin, int32_t freq_hz) {
+    if (freq_hz <= 0 || !GPIO_IS_VALID_OUTPUT_GPIO(pin)) return -1;
+    int32_t got = -1;
+    _lock_acquire(&s_pwm_lock);
+    int c = pwm_channel(pin);
+    if (c >= 0) pwm_release(c);                      /* restarting: maybe a new frequency */
+    for (c = 0; c < SOC_LEDC_CHANNEL_NUM && s_pwm[c].pin1; c++) {}
+    int t = c < SOC_LEDC_CHANNEL_NUM ? pwm_timer((uint32_t)freq_hz) : -1;
+    if (t >= 0) {
+        ledc_channel_config_t cc = { .gpio_num = pin, .speed_mode = LEDC_LOW_SPEED_MODE,
+                                     .channel = (ledc_channel_t)c, .timer_sel = (ledc_timer_t)t,
+                                     .duty = 0, .hpoint = 0 };
+        pwm_settle(c);                               /* the channel's last user may have left one */
+        if (ledc_channel_config(&cc) == ESP_OK) {
+            gpio_input_enable((gpio_num_t)pin);
+            s_tim[t].refs++;
+            s_pwm[c] = (pwm_ch_t){ (int16_t)(pin + 1), (int8_t)t };
+            got = (int32_t)s_tim[t].hz;
+        } else if (!s_tim[t].refs) {
+            s_tim[t].refs = 1;                       /* let pwm_release free the timer */
+            s_pwm[c] = (pwm_ch_t){ (int16_t)(pin + 1), (int8_t)t };
+            pwm_release(c);
+        }
+    }
+    _lock_release(&s_pwm_lock);
+    return got;
+}
+
+uint8_t mg_pwm_duty(int32_t pin, float duty) {
+    if (!(duty >= 0.0f)) duty = 0.0f;                /* NaN too */
+    if (duty > 1.0f) duty = 1.0f;
+    return pwm_set(pin, (uint64_t)(duty * 1048576.0f + 0.5f), 1048576);
+}
+
+uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us) {
+    _lock_acquire(&s_pwm_lock);
+    int c = pwm_channel(pin);
+    uint32_t hz = c >= 0 ? s_tim[s_pwm[c].timer].hz : 0;
+    _lock_release(&s_pwm_lock);
+    if (c < 0 || us < 0) return 0;
+    return pwm_set(pin, (uint64_t)us * hz, 1000000);
+}
+
+void mg_pwm_stop(int32_t pin) {
+    _lock_acquire(&s_pwm_lock);
+    int c = pwm_channel(pin);
+    if (c >= 0) pwm_release(c);
+    _lock_release(&s_pwm_lock);
+    if (c >= 0) {                                    /* a plain output again, low */
+        mg_pin_output(pin);
+        mg_pin_write(pin, 0);
+    }
+}
 
 /* ---- misc ---------------------------------------------------------------- */
 #if SOC_TEMP_SENSOR_SUPPORTED
