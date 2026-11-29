@@ -110,7 +110,7 @@ SIZE = re.compile(r"(RAM|Flash):\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d
 
 def git(*args) -> str:
     r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
-    return r.stdout.strip()
+    return r.stdout.rstrip()   # not strip(): a status line can start with a space
 
 
 def toolchain_strings(elf: Path) -> list[str]:
@@ -192,13 +192,15 @@ def cargo_run(proj: Path, script: str) -> subprocess.CompletedProcess:
     setup = ('[ -f ~/export-esp.sh ] && . ~/export-esp.sh; '
              'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"; ')
     if how.startswith("wsl:"):
+        # on stdin: wsl.exe mangles a $ in its command line
         drive, rest = proj.resolve().drive, proj.resolve().as_posix()[2:]
-        cmd = ["wsl.exe", "-d", how[4:], "--", "bash", "-lc",
-               f"cd '/mnt/{drive[0].lower()}{rest}' && {setup}{script}"]
+        cmd = ["wsl.exe", "-d", how[4:], "--", "bash", "-ls"]
+        script = f"cd '/mnt/{drive[0].lower()}{rest}' && {setup}{script}"
     else:
-        cmd = ["bash", "-lc", setup + script]
-    return subprocess.run(cmd, cwd=proj, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace")
+        cmd = ["bash", "-ls"]
+        script = setup + script
+    return subprocess.run(cmd, cwd=proj, input=script, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
 
 
 def cargo_build(target: str) -> tuple[subprocess.CompletedProcess, Path]:
