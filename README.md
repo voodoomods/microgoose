@@ -60,7 +60,9 @@ Goose.
 
 On the ESP32s, `import net;` adds WiFi, `.local` names, NTP time, an HTTP
 and HTTPS client, an HTTP server the program answers itself, and TCP and UDP
-sockets. Save your network once with `microgoose wifi YOUR-SSID`.
+sockets. Save your network once with `microgoose wifi YOUR-SSID`; after one
+USB flash, `microgoose run main.goose --ota` updates the board over WiFi and
+shows its output from there.
 
 ## How it works
 

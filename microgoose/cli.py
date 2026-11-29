@@ -19,6 +19,7 @@ examples:
   microgoose build main.goose --reserve 64K  bigger data stacks
   microgoose run main.goose --data data      files the program can read_file
   microgoose wifi MyNetwork                  save the WiFi network for `import net;`
+  microgoose run main.goose --ota            send it over WiFi to a networked board
 
 targets:
 """ + "\n".join(f"  {k:6} {v['about']}" for k, v in core.TARGETS.items()) + """
@@ -90,7 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--include", action="append", default=[], metavar="HEADER",
                            help="a C header beside the program, for its extern fns (repeatable)")
             p.add_argument("--net", action="store_true",
-                           help="join the saved WiFi network before main() (ESP32 targets)")
+                           help="networking without `import net;`: join the saved WiFi network "
+                                "before main(), and take updates over it (ESP32 targets)")
             p.add_argument("--name", metavar="HOST",
                            help="the board's network name, HOST.local (default: the saved "
                                 f"one, or {core.DEFAULT_HOSTNAME})")
@@ -98,6 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
             p.add_argument("--emulate", action="store_true",
                            help="run the firmware in an emulator (QEMU or Renode) instead of on a board")
+        p.add_argument("--ota", action="store_true",
+                       help="over WiFi instead of USB, to a board running a networked program "
+                            "(see Networking in the docs)")
+        p.add_argument("--host", metavar="ADDR",
+                       help="with --ota: the board's address or name (default NAME.local)")
     p = sub.add_parser("new", help="start a project folder with a main.goose")
     p.add_argument("name")
     p.add_argument("--example", help="copy one of the bundled examples (hello, blink, sieve, threads, ...)")
@@ -115,7 +122,8 @@ def cmd_wifi(a) -> None:
     if a.forget:
         if core.WIFI_FILE.exists():
             core.WIFI_FILE.unlink()
-            print(f"forgot the network saved in {core.WIFI_FILE}")
+            print(f"forgot the network and the update key saved in {core.WIFI_FILE}\n"
+                  "boards flashed with them take updates over WiFi only after a USB flash")
         else:
             print("no network saved")
         return
@@ -125,6 +133,7 @@ def cmd_wifi(a) -> None:
             sys.exit("no network saved: microgoose wifi YOUR-SSID")
         print(f"network: {w['ssid']}  ({'open' if not w.get('password') else 'password saved'})\n"
               f"board:   {w.get('hostname') or core.DEFAULT_HOSTNAME}.local\n"
+              f"updates: {'signed with the saved key' if w.get('ota_key') else 'no key yet'}\n"
               f"saved in {core.WIFI_FILE}")
         return
     hostname = core.valid_hostname(a.name) if a.name else None
@@ -134,7 +143,9 @@ def cmd_wifi(a) -> None:
         if not 8 <= len(password.encode()) <= 63:
             sys.exit("a WPA2 password is 8 to 63 characters (use --open for an open network)")
     path = core.save_wifi(a.ssid, password, hostname)
-    print(f"saved {a.ssid} in {path}\nprograms that `import net;` (or build with --net) join it")
+    core.ota_key()                         # made now, so every board flashed from here shares it
+    print(f"saved {a.ssid} in {path}\nprograms that `import net;` (or build with --net) join it, "
+          "and then take updates over it: microgoose run FILE --ota")
 
 
 def main(argv=None) -> None:
@@ -147,10 +158,26 @@ def main(argv=None) -> None:
     if a.cmd == "wifi":
         return cmd_wifi(a)
     rtt = core.TARGETS[a.target]["console"] == "rtt"
+    if a.ota and rtt:
+        sys.exit(f"--ota needs WiFi: the ESP32 targets, not {a.target}")
+    if a.ota and getattr(a, "emulate", False):
+        sys.exit("--ota sends the program to a board; --emulate runs it without one. Pick one.")
     if a.cmd in ("build", "run"):
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
-                  data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name)
+                  data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name,
+                  over_wifi=a.ota)
         core.pio(a.target)
+    if a.cmd == "build":
+        return
+    if a.ota:
+        if a.cmd in ("flash", "run"):
+            ip = core.ota_flash(a.target, a.host)
+        else:                                  # monitor: restart it, as over USB
+            ip = core.board_address(a.target, a.host)
+            core.ota_restart(ip)
+        if a.cmd in ("run", "monitor"):
+            core.monitor_net(ip, a.seconds, until_end=a.cmd == "run", settle=1.5)
+        return
     if a.cmd == "flash":
         if rtt:
             core.monitor(5, a.target, program=True)

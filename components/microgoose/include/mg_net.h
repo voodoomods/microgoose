@@ -61,6 +61,21 @@ int mg_net_http_next(mg_sink_fn method, mg_sink_fn path, mg_sink_fn body, void *
 int mg_net_http_reply(int id, int status, const char *content_type, const void *body,
                       size_t len);
 
+/* ---- the board's own services (mg_ota.c, mg_console.c) ---- */
+#define MG_OTA_PORT 3232          /* update listener: /info, /nonce, /update, /restart */
+#define MG_CONSOLE_PORT 3233      /* network console: what the board prints, from boot */
+
+/* Before main() in a networked program: join WiFi, start the console and
+   the update listener. */
+void mg_ota_boot(void);
+/* The network the board joined at boot (from USB-flashed settings, kept in NVS). */
+const char *mg_net_saved_ssid(void);
+const char *mg_net_saved_password(void);
+const char *mg_net_hostname(void);
+int mg_net_nvs_init(void);                /* 1 when NVS is usable */
+int mg_console_start(void);               /* tee the console into the history ring */
+int mg_console_serve(int port);           /* serve it over TCP */
+
 #ifdef __cplusplus
 }
 #endif

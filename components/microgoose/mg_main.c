@@ -59,7 +59,10 @@ void __wrap_exit(int code) { __wrap__exit(code); }
 /* A hardware watchpoint on a data stack's guard zone: say so in Goose's own
    words before ESP-IDF's register dump. */
 void __real_esp_panic_handler(panic_info_t *info);
+extern void (*mg_crash_hook)(const char *msg);             /* mg_fs_vfs.c */
+
 void __wrap_esp_panic_handler(panic_info_t *info) {
+    int overflow = 0;
     if (info->exception == PANIC_EXCEPTION_DEBUG) {
         int cause;
         __asm__ volatile("rsr.debugcause %0" : "=r"(cause));
@@ -71,8 +74,17 @@ void __wrap_esp_panic_handler(panic_info_t *info) {
                 esp_rom_printf("\ngoose runtime error: data stack overflow "
                                "(the %u-byte data stack at %p is full; raise "
                                "--reserve)\n", (unsigned)usable, base);
+                overflow = 1;
             }
         }
+    }
+    if (mg_crash_hook) {      /* the network console shows it after the restart */
+        char note[200];
+        snprintf(note, sizeof note,
+                 "\n%s[microgoose] the board crashed: %s (core %d). Rebooting...\n",
+                 overflow ? "goose runtime error: data stack overflow (raise --reserve)\n" : "",
+                 info->reason ? info->reason : "unknown cause", info->core);
+        mg_crash_hook(note);
     }
     __real_esp_panic_handler(info);
 }
@@ -95,12 +107,11 @@ void app_main(void) {
     /* The runtime sets a clock on its condition variables, which ESP-IDF's
        pthreads ignore (and warn about each time): monotonic is all it has. */
     esp_log_level_set("esp_pthread", ESP_LOG_ERROR);
+    mg_cfg_boot();          /* networked programs: WiFi, network console, updates */
     printf("\n[microgoose] starting Goose program (free heap %u, internal %u, psram %u)\n",
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-
-    mg_cfg_boot();          /* --net: join WiFi before the program starts */
 
     const esp_timer_create_args_t ta = { .callback = mg_guard_timer, .name = "mg_guard" };
     esp_timer_handle_t t;

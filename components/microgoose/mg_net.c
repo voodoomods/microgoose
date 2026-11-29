@@ -61,21 +61,28 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     }
 }
 
+int mg_net_nvs_init(void) {
+    static int done;
+    if (done) return 1;
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();                         /* a new flash layout: start it over */
+        e = nvs_flash_init();
+    }
+    done = e == ESP_OK;
+    return done;
+}
+
 static int wifi_init_once(void) {
     if (s_wifi_up) return 1;
     /* The driver announces every buffer it sets up; keep the console the program's. */
     static const char *chatty[] = { "wifi", "wifi_init", "phy_init", "net80211", "pp",
-                                    "esp_netif_handlers" };
+                                    "esp_netif_handlers", "esp-x509-crt-bundle", "mdns_mem" };
     for (size_t i = 0; i < sizeof chatty / sizeof *chatty; i++)
         esp_log_level_set(chatty[i], ESP_LOG_WARN);
-    esp_err_t e = nvs_flash_init();               /* the WiFi driver keeps calibration there */
-    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        e = nvs_flash_init();
-    }
-    if (e != ESP_OK) return 0;
+    if (!mg_net_nvs_init()) return 0;              /* the WiFi driver keeps calibration there */
     if (esp_netif_init() != ESP_OK) return 0;
-    e = esp_event_loop_create_default();
+    esp_err_t e = esp_event_loop_create_default();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return 0;
     s_wifi = xEventGroupCreate();
     s_sta = esp_netif_create_default_wifi_sta();
@@ -99,7 +106,13 @@ static void mdns_name(const char *hostname) {
 
 int mg_net_wifi_start(const char *ssid, const char *password, const char *hostname,
                       int timeout_ms) {
+    static char joined[33];
     if (!ssid || !ssid[0] || !wifi_init_once()) return 0;
+    if (mg_net_wifi_connected() && !strncmp(joined, ssid, sizeof joined - 1)) {
+        mdns_name(hostname);                       /* on it already (joined at boot) */
+        return 1;
+    }
+    snprintf(joined, sizeof joined, "%s", ssid);
     if (hostname && hostname[0]) esp_netif_set_hostname(s_sta, hostname);
     wifi_config_t wc = { 0 };
     /* A 32-byte SSID or 64-character key fills its field with no NUL. */

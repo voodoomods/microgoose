@@ -17,6 +17,8 @@ CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_SPIRAM_USE_MALLOC=y
 # Goose thread_spawn workers are pthreads; the runtime keeps 4 KB buffers on them.
 CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=16384
-# The flash layout: partitions.csv (a 3 MB app, for WiFi, TLS and HTTP).
+# The flash layout: partitions.csv (two app slots, for updates over WiFi).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# A new app that fails before it is marked good boots the previous one again.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

@@ -56,7 +56,28 @@ static size_t s_bytes_reserved;
    that leaves MG_INTERNAL_KEEP bytes for ESP-IDF itself, then spill to PSRAM. */
 #define MG_INTERNAL_KEEP (64 * 1024)
 
+/* A pool set aside at boot, before WiFi and its servers take (and split up)
+   the internal RAM: a networked program's main data stacks come from it. */
+static uint8_t *s_pool;
+static size_t s_pool_size, s_pool_used;
+
+void mg_stack_pool_reserve(size_t bytes) {
+    if (s_pool || !bytes) return;
+    s_pool = heap_caps_aligned_alloc(MG_GUARD_BYTES, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    s_pool_size = s_pool ? bytes : 0;
+}
+
+static int in_pool(const void *p) {
+    return s_pool && (const uint8_t *)p >= s_pool && (const uint8_t *)p < s_pool + s_pool_size;
+}
+
 static uint8_t *mg_alloc(size_t want) {
+    size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
+    if (s_pool && s_pool_used + rounded <= s_pool_size) {
+        uint8_t *p = s_pool + s_pool_used;
+        s_pool_used += rounded;
+        return p;
+    }
 #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + MG_INTERNAL_KEEP) {
@@ -152,7 +173,7 @@ int munmap(void *addr, size_t len) {
         esp_cpu_clear_watchpoint(copy.wp);
         s_wp_used[copy.core][copy.wp] = 0;
     }
-    heap_caps_free(addr);
+    if (!in_pool(addr)) heap_caps_free(addr);   /* pool regions live as long as the program */
     return 0;
 }
 

@@ -16,9 +16,12 @@ Where things live:
     copied into a workspace under MICROGOOSE_HOME (default ~/.microgoose),
     where builds happen. PlatformIO's caches there survive upgrades.
 """
+import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -325,15 +328,29 @@ DEFAULT_HOSTNAME = "microgoose"
 NET_GLUE = "mg_net_glue.h"
 
 
+def _read_wifi_file() -> dict:
+    if not WIFI_FILE.is_file():
+        return {}
+    try:
+        return json.loads(WIFI_FILE.read_text(encoding="utf-8"))
+    except ValueError:
+        sys.exit(f"{WIFI_FILE} is not valid JSON; run `microgoose wifi SSID` again")
+
+
+def _write_wifi_file(w: dict) -> None:
+    """Readable only by this user: it holds the WiFi password and the update key."""
+    WIFI_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = WIFI_FILE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(w, f)
+    os.replace(tmp, WIFI_FILE)
+
+
 def wifi_settings() -> dict:
     """The saved WiFi network ({ssid, password, hostname}); MG_WIFI_SSID,
     MG_WIFI_PASSWORD and MG_HOSTNAME override it."""
-    w = {}
-    if WIFI_FILE.is_file():
-        try:
-            w = json.loads(WIFI_FILE.read_text(encoding="utf-8"))
-        except ValueError:
-            sys.exit(f"{WIFI_FILE} is not valid JSON; run `microgoose wifi SSID` again")
+    w = _read_wifi_file()
     for key, env in (("ssid", "MG_WIFI_SSID"), ("password", "MG_WIFI_PASSWORD"),
                      ("hostname", "MG_HOSTNAME")):
         if os.environ.get(env) is not None:
@@ -342,16 +359,15 @@ def wifi_settings() -> dict:
 
 
 def save_wifi(ssid: str, password: str, hostname: str | None) -> Path:
-    """Save the network the boards join, readable only by this user."""
+    """Save the network the boards join. The update key, if there is one,
+    stays: boards flashed with it keep taking updates."""
     w = {"ssid": ssid, "password": password}
     if hostname:
         w["hostname"] = hostname
-    WIFI_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = WIFI_FILE.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(w, f)
-    os.replace(tmp, WIFI_FILE)
+    old = _read_wifi_file()
+    if "ota_key" in old:
+        w["ota_key"] = old["ota_key"]
+    _write_wifi_file(w)
     return WIFI_FILE
 
 
@@ -385,35 +401,80 @@ def _c_str(s: str) -> str:
     return '"' + "".join(f"\\{b:03o}" for b in s.encode()) + '"'
 
 
-def write_config(out: Path, net: bool, boot: bool, hostname: str) -> None:
-    """mg_config.c: the WiFi network and board name a networked program
-    uses, and whether the board joins it before main() (--net). Programs
-    without networking get empty credentials, so a firmware image only ever
-    carries the password when it needs it."""
-    w = wifi_settings() if net else {}
-    if net and not w.get("ssid"):
-        sys.exit("no WiFi network saved: run `microgoose wifi YOUR-SSID` first "
-                 "(or set MG_WIFI_SSID and MG_WIFI_PASSWORD)")
-    parts = ["/* Written by microgoose; holds the WiFi password, never commit it. */",
+def last_build_file(target: str) -> Path:
+    """What the last build for `target` was: what `flash` would send, and how."""
+    return WS / "build" / f"last-{target}.json"
+
+
+def last_build(target: str) -> dict:
+    f = last_build_file(target)
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+
+
+def ota_key() -> str:
+    """The key that signs updates sent over WiFi (64 hex digits): MG_OTA_KEY,
+    or the one saved with the network, made on first use."""
+    if os.environ.get("MG_OTA_KEY"):
+        key = os.environ["MG_OTA_KEY"].strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            sys.exit("MG_OTA_KEY must be 64 hex digits")
+        return key
+    w = _read_wifi_file()
+    if not re.fullmatch(r"[0-9a-f]{64}", w.get("ota_key", "")):
+        w["ota_key"] = secrets.token_hex(32)
+        _write_wifi_file(w)
+    return w["ota_key"]
+
+
+def write_config(out: Path, networked: bool, hostname: str, program: str = "",
+                 over_wifi: bool = False, stack_pool: int = 0) -> None:
+    """mg_config.c: what a networked program's board needs before main().
+
+    An image flashed over USB carries the WiFi network and the update key;
+    the board keeps them in NVS. An image sent over WiFi carries neither: the
+    board already has them, and the image crosses the network. Programs
+    without networking get nothing at all."""
+    parts = ["/* Written by microgoose. It can hold the WiFi password: never commit it. */",
              '#include "microgoose.h"']
-    if boot:
-        parts.append('#include "mg_net.h"')
-    parts += [f"const char mg_cfg_wifi_ssid[] = {_c_str(w.get('ssid', ''))};",
-              f"const char mg_cfg_wifi_password[] = {_c_str(w.get('password', ''))};",
-              f"const char mg_cfg_hostname[] = {_c_str(hostname if net else '')};"]
-    if boot:
-        parts.append("void mg_cfg_boot(void) {\n    mg_net_wifi_start(mg_cfg_wifi_ssid, "
-                     "mg_cfg_wifi_password, mg_cfg_hostname, 20000);\n}")
-    else:
+    if not networked:
         parts.append("void mg_cfg_boot(void) {}")
+    else:
+        w = {} if over_wifi else wifi_settings()
+        if not over_wifi and not w.get("ssid"):
+            sys.exit("no WiFi network saved: run `microgoose wifi YOUR-SSID` first "
+                     "(or set MG_WIFI_SSID and MG_WIFI_PASSWORD)")
+        key = b"" if over_wifi else bytes.fromhex(ota_key())
+        parts += ['#include "mg_net.h"',
+                  f"const char mg_cfg_wifi_ssid[] = {_c_str(w.get('ssid', ''))};",
+                  f"const char mg_cfg_wifi_password[] = {_c_str(w.get('password', ''))};",
+                  f"const char mg_cfg_hostname[] = {_c_str(hostname)};",
+                  f"const char mg_cfg_program[] = {_c_str(program)};",
+                  "const unsigned char mg_cfg_ota_key[] = {"
+                  + (",".join(str(b) for b in key) or "0") + "};",
+                  f"const unsigned mg_cfg_ota_key_len = {len(key)};",
+                  # The main data stacks first, while internal RAM is in one piece.
+                  f"void mg_cfg_boot(void) {{ mg_stack_pool_reserve({stack_pool}); "
+                  "mg_ota_boot(); }"]
     text = "\n".join(parts) + "\n"
     if not out.exists() or out.read_text(encoding="utf-8") != text:
         out.write_text(text, encoding="utf-8")
 
 
+def main_stack_bytes(c: str, reserve: int) -> int:
+    """What the program's main data stacks take, from its generated C:
+    one region per main data stack, each the reservation plus the guard zone
+    (GS_STACK_GAP), rounded to the guard's 64-byte alignment."""
+    m = re.search(r"gs_rt_init\(argc, argv, (\d+), (\d+), (\d+)\)", c)
+    if not m:
+        return 0
+    return int(m.group(2)) * ((reserve + 64 + 63) // 64 * 64)
+
+
 def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
          stdin: Path | None = None, includes=(), net: bool = False,
-         name: str | None = None) -> None:
+         name: str | None = None, over_wifi: bool = False) -> None:
+    """Write the target's C for `src`. `over_wifi`: the image will be sent
+    to the board over WiFi (--ota), so it carries no WiFi settings."""
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
     sync_workspace()
@@ -425,28 +486,34 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
             sys.exit(f"--include {h}: no such header beside {src.name}")
         headers.append(hp)
     staged = stage(src)
-    networked = net or uses_net(staged)
+    networked = net or over_wifi or uses_net(staged)
     if networked and proj != FW:
-        sys.exit(f"networking (`import net;`, --net) needs WiFi: the ESP32 targets, not {target}")
+        sys.exit(f"networking (`import net;`, --net, --ota) needs WiFi: the ESP32 targets, "
+                 f"not {target}")
     if uses_net(staged):
         headers.append(COMP / "include" / NET_GLUE)
     hostname = ""
     if networked:
         hostname = valid_hostname(name or wifi_settings().get("hostname") or DEFAULT_HOSTNAME)
-    if proj == FW:
-        write_config(proj / "src/mg_config.c", networked, net, hostname)
+    last_build_file(target).parent.mkdir(parents=True, exist_ok=True)
+    last_build_file(target).write_text(json.dumps({"target": target, "program": src.name,
+                                      "networked": networked, "over_wifi": over_wifi,
+                                      "hostname": hostname}), encoding="utf-8")
     for hp in headers:   # the generated C includes them by name, from src/
         shutil.copyfile(hp, STAGE / hp.name)
         shutil.copyfile(hp, proj / "src" / hp.name)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
                          tuple(hp.name for hp in headers))
+    if proj == FW:
+        write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
+                     main_stack_bytes(c, reserve))
     files = collect_data(src.parent, data)
     stdin_bytes = Path(stdin).read_bytes() if stdin else None
     write_fs_image(proj / "src/mg_fs_image.c", files, stdin_bytes)
     if networked:
-        how = "joins WiFi at boot" if net else "uses WiFi"
-        print(f"[mg] {src.name} {how} ({wifi_settings()['ssid']}) as {hostname}.local",
-              flush=True)
+        how = ("goes over WiFi to" if over_wifi
+               else f"joins {wifi_settings()['ssid']} at boot as")
+        print(f"[mg] {src.name} {how} {hostname}.local", flush=True)
     if files or stdin_bytes is not None:
         total = sum(map(len, files.values())) + len(stdin_bytes or b"")
         print(f"[mg] embedding {len(files)} file(s){' and stdin' if stdin else ''} "
@@ -712,6 +779,9 @@ def emulate(target, seconds, until_end, echo):
 
 
 def flash(target):
+    if last_build(target).get("over_wifi"):
+        sys.exit("the last build is for sending over WiFi (it holds no WiFi settings): flash it "
+                 "with --ota, or build it again without --ota for USB")
     if TARGETS[target]["console"] == "serial":
         # Always name the port: PlatformIO's guess can land on another board.
         pio(target, "-t", "upload", "--upload-port", find_port())
@@ -726,3 +796,229 @@ def monitor(seconds: float, target: str = "s3", until_end: bool = False,
     if TARGETS[target]["console"] == "serial":
         return monitor_serial(seconds, until_end, echo)
     return openocd_rtt(target, seconds, until_end, echo, program)
+
+
+# ---------------------------------------------------------------------------
+# Over WiFi: updates (--ota) and the network console
+# ---------------------------------------------------------------------------
+OTA_PORT = 3232           # the board's update listener (mg_ota.c)
+CONSOLE_PORT = 3233       # its network console (mg_console.c)
+
+
+def board_address(target: str, host: str | None = None) -> str:
+    """The board's IP address: `host` (a name or an address), or the name the
+    last build gave it, NAME.local, found through mDNS."""
+    if not host:
+        name = (last_build(target).get("hostname") or wifi_settings().get("hostname")
+                or DEFAULT_HOSTNAME)
+        host = f"{name}.local"
+    try:
+        return socket.getaddrinfo(host, OTA_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except OSError:
+        sys.exit(f"cannot find {host} on the network. Is the board on and running a networked "
+                 "program? Flash one over USB first, or give its address with --host.")
+
+
+def _board_http(ip: str, method: str, path: str, body: bytes | None = None,
+                headers: dict | None = None, timeout: float = 10) -> tuple[int, bytes]:
+    import http.client
+    c = http.client.HTTPConnection(ip, OTA_PORT, timeout=timeout)
+    try:
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse()
+        return r.status, r.read()
+    except OSError as e:
+        sys.exit(f"the board at {ip} did not answer on port {OTA_PORT} ({e}): is it running "
+                 "a networked program?")
+    finally:
+        c.close()
+
+
+def _wait_for_board(ip: str, seconds: float) -> tuple[int, bytes]:
+    """GET /info, retrying while the board is away: restarting, or in a crash
+    loop, where it listens for a while after each restart."""
+    import http.client
+    deadline, said = time.time() + seconds, False
+    while True:
+        c = http.client.HTTPConnection(ip, OTA_PORT, timeout=3)
+        try:
+            c.request("GET", "/info")
+            r = c.getresponse()
+            return r.status, r.read()
+        except OSError as e:
+            if time.time() > deadline:
+                sys.exit(f"the board at {ip} did not answer on port {OTA_PORT} ({e}): is it "
+                         "running a networked program?")
+            if not said:
+                print(f"[mg] waiting for {ip} to answer (restarting?)", flush=True)
+                said = True
+            time.sleep(0.5)
+        finally:
+            c.close()
+
+
+def sign(key_hex: str, message: str) -> str:
+    """X-MG-Auth for `message`, as mg_ota.c checks it."""
+    return hmac.new(bytes.fromhex(key_hex), message.encode(), hashlib.sha256).hexdigest()
+
+
+def _nonce(ip: str) -> str:
+    status, body = _board_http(ip, "GET", "/nonce")
+    if status != 200:
+        sys.exit(f"the board at {ip} gave no update challenge ({status})")
+    return body.decode().strip()
+
+
+def ota_flash(target: str, host: str | None = None) -> str:
+    """Send the last build to the board over WiFi; returns the board's address."""
+    lb = last_build(target)
+    if not lb.get("over_wifi"):
+        sys.exit("the last build is for USB (it holds the WiFi settings): build it again with "
+                 "--ota to send it over WiFi")
+    image = elf(target).with_name("firmware.bin").read_bytes()
+    ip = board_address(target, host)
+    status, info = _wait_for_board(ip, 60)
+    try:
+        was = json.loads(info)
+    except ValueError:
+        was = {}
+    if status != 200 or was.get("microgoose") != 1:
+        sys.exit(f"{ip} answers on port {OTA_PORT}, but not as a MicroGoose board")
+    digest = hashlib.sha256(image).hexdigest()
+    nonce = _nonce(ip)
+    auth = sign(ota_key(), f"update {nonce} {len(image)} {digest}")
+    print(f"[mg] sending {lb.get('program')} ({len(image) // 1024} KB) to {ip}, which runs "
+          f"{was.get('program') or '?'} from {was.get('slot', '?')}", flush=True)
+    t0 = time.time()
+    import http.client
+    c = http.client.HTTPConnection(ip, OTA_PORT, timeout=30)
+    try:
+        c.request("POST", "/update", body=image, headers={
+            "Content-Type": "application/octet-stream", "X-MG-Nonce": nonce,
+            "X-MG-SHA256": digest, "X-MG-Auth": auth})
+        r = c.getresponse()
+        status, body = r.status, r.read()
+    except OSError as e:
+        # The reply can be lost to the restart that follows it: ask the board.
+        print(f"[mg] no reply to the update ({e}); asking the board what it runs", flush=True)
+        time.sleep(2)
+        _, info = _wait_for_board(ip, 60)
+        try:
+            now = json.loads(info)
+        except ValueError:
+            now = {}
+        if now.get("program") == lb.get("program") and now.get("slot") != was.get("slot"):
+            print(f"[mg] the board runs {now['program']} from {now['slot']}: updated", flush=True)
+            return ip
+        sys.exit(f"the update did not take: the board still runs {now.get('program', '?')} "
+                 f"from {now.get('slot', '?')}")
+    finally:
+        c.close()
+    if status != 200:
+        hint = (" The board was flashed with another update key: flash it over USB once."
+                if status == 403 else "")
+        sys.exit(f"the board refused the update ({status}): "
+                 f"{body.decode(errors='replace').strip()}.{hint}")
+    print(f"[mg] sent in {time.time() - t0:.1f} s; the board restarts into it", flush=True)
+    return ip
+
+
+def ota_restart(ip: str) -> None:
+    nonce = _nonce(ip)
+    status, body = _board_http(ip, "POST", "/restart", b"", headers={
+        "X-MG-Nonce": nonce, "X-MG-Auth": sign(ota_key(), f"restart {nonce}")})
+    if status != 200:
+        sys.exit(f"the board refused to restart ({status}): {body.decode(errors='replace')}")
+
+
+def _keepalive(s: socket.socket) -> None:
+    """Probe an idle connection every second or so: a board that reset sends
+    no goodbye, but answers the probe with a reset once it is back."""
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    if hasattr(socket, "SIO_KEEPALIVE_VALS"):                        # Windows
+        s.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 2000, 1000))
+    else:
+        for opt, v in (("TCP_KEEPIDLE", 2), ("TCP_KEEPALIVE", 2), ("TCP_KEEPINTVL", 1),
+                       ("TCP_KEEPCNT", 5)):
+            if hasattr(socket, opt):
+                s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), v)
+
+
+def monitor_net(ip: str, seconds: float, until_end: bool = False, echo: bool = True,
+                settle: float = 0.0) -> str:
+    """Read the board's network console. It replays what was printed since
+    boot, so a program that started a moment ago is seen from its start;
+    when the board restarts, the console reconnects to the new run."""
+    sys.stdout.reconfigure(errors="replace")
+    time.sleep(settle)                    # a board that is restarting: don't catch the old run
+    deadline = time.time() + seconds
+    # run: the board's run id; at: how far into that run's text we have shown.
+    state = {"sock": None, "said": False, "run": None, "at": 0, "head": b"", "skip": 0}
+
+    def connect():
+        while time.time() < deadline:
+            try:
+                s = socket.create_connection((ip, CONSOLE_PORT), timeout=1)
+            except OSError:
+                time.sleep(0.5)           # restarting, or still joining the network
+                continue
+            _keepalive(s)
+            s.settimeout(0.2)
+            if echo and not state["said"]:
+                print(f"[mg] console of {ip} over WiFi for up to {seconds:.0f}s", flush=True)
+                state["said"] = True
+            state["head"] = b""
+            return s
+        return None
+
+    def header(line: bytes) -> None:
+        """`[microgoose console] run=ID from=N`: skip what was shown already."""
+        m = re.match(rb"\[microgoose console\] run=(\w+) from=(\d+)", line)
+        if not m:
+            return
+        run, start = m.group(1), int(m.group(2))
+        if run != state["run"]:
+            state["run"], state["at"] = run, start
+        state["skip"] = max(0, state["at"] - start)
+
+    def read():
+        if state["sock"] is None:
+            state["sock"] = connect()
+            if state["sock"] is None:
+                return b""
+        try:
+            b = state["sock"].recv(4096)
+        except TimeoutError:
+            return b""
+        except OSError:
+            b = b""
+        if not b:                         # closed, or keepalives found the board restarted
+            state["sock"].close()
+            state["sock"] = None
+            if echo:
+                print("\n[mg] the board restarted; reconnecting to its console", flush=True)
+            return b""
+        if state["head"] is not None:     # still reading the header line
+            state["head"] += b
+            if b"\n" not in state["head"]:
+                return b""
+            line, rest = state["head"].split(b"\n", 1)
+            state["head"] = None
+            if line.startswith(b"[microgoose console] "):
+                header(line)
+                b = rest
+            else:                         # no header (an older board): it is all text
+                b = line + b"\n" + rest
+        if state["skip"]:
+            n = min(state["skip"], len(b))
+            state["skip"] -= n
+            state["at"] += n
+            b = b[n:]
+        state["at"] += len(b)
+        return b
+
+    try:
+        return _drain(read, max(0.0, deadline - time.time()), until_end, echo)
+    finally:
+        if state["sock"] is not None:
+            state["sock"].close()

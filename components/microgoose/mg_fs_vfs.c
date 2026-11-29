@@ -61,6 +61,20 @@ static int e_fstat(void *c, int fd, struct stat *st) {
     st->st_mode = S_IFCHR;
     return 0;
 }
+/* Where console text goes, and who else sees it: the network console
+   (mg_console.c) moves stdout onto a tee, gives the UART its own fd here and
+   sets the hook. */
+int mg_console_fd = STDOUT_FILENO;
+void (*mg_console_hook)(const void *data, size_t len);
+/* Set by the network console too: the panic handler leaves a note of the
+   crash with it, for after the restart (mg_main.c). */
+void (*mg_crash_hook)(const char *msg);
+
+static void out(const void *d, size_t n) {
+    write(mg_console_fd, d, n);
+    if (mg_console_hook) mg_console_hook(d, n);
+}
+
 static ssize_t e_write(void *c, int fd, const void *d, size_t n) {
     (void)c; (void)fd;
     char buf[256];
@@ -69,12 +83,13 @@ static ssize_t e_write(void *c, int fd, const void *d, size_t n) {
         memcpy(buf, RED, pre);
         memcpy(buf + pre, d, n);
         memcpy(buf + pre + n, RESET, post);
-        return write(STDOUT_FILENO, buf, pre + n + post) < 0 ? -1 : (ssize_t)n;
+        out(buf, pre + n + post);
+        return (ssize_t)n;
     }
-    write(STDOUT_FILENO, RED, pre);
-    ssize_t w = write(STDOUT_FILENO, d, n);
-    write(STDOUT_FILENO, RESET, post);
-    return w;
+    out(RED, pre);
+    out(d, n);
+    out(RESET, post);
+    return (ssize_t)n;
 }
 
 void mg_fs_mount(void) {

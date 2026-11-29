@@ -62,8 +62,10 @@ pushed 100 squares, last 9801
 | `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
 | `--include HEADER` | a C header beside the program, for its `extern fn`s |
-| `--net` | join the saved WiFi network before `main()` (ESP32 targets) |
+| `--net` | make the program networked: it joins the saved WiFi network before `main()` and takes updates over it (ESP32 targets) |
 | `--name HOST` | the board's network name, `HOST.local` |
+| `--ota` | build, flash or monitor over WiFi instead of USB (see [Updates over WiFi](networking.md#updates-over-wifi)) |
+| `--host ADDR` | with `--ota`: the board's name or address, instead of `NAME.local` |
 | `--seconds N` | how long `run` and `monitor` wait for output |
 | `--emulate` | `run` in [an emulator](boards.md#no-board-emulators) of the chip instead of on a board: QEMU for `s3` and `esp32`, Renode for `h7` |
 
