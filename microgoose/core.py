@@ -61,7 +61,7 @@ TARGETS = {
               "emulator": {"tool": "qemu", "machine": "esp32", "flash_size": 4 << 20,
                            "bootloader": 0x1000, "args": []}},
     "h7": {"project": WS / "ports/stm32h7", "env": "h743", "console": "rtt",
-           "about": "STM32H743, bare metal, RTT console over ST-Link, MPU guards",
+           "about": "STM32H743, FreeRTOS, RTT console over ST-Link, MPU guards",
            "emulator": {"tool": "renode", "platform": "platforms/cpus/stm32h743.repl",
                         "rtt": 0x20000000}},
 }

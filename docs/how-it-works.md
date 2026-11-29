@@ -77,5 +77,18 @@ has the full diagnosis.
 ## Threads
 
 `thread_spawn` and the typed queues use pthreads. ESP-IDF implements pthreads
-on FreeRTOS, so workers run on both ESP32 cores. The bare-metal H7 port has no
-scheduler, so `thread_spawn` fails cleanly with `cannot create thread`.
+on FreeRTOS, so workers run on both ESP32 cores. The H7 port runs the FreeRTOS
+kernel that STM32Cube ships, and `mg_h7.c` implements the pthread calls the
+runtime makes on its tasks:
+
+- Mutexes are FreeRTOS mutexes. Condition variables are lists of waiting
+  tasks, each woken by a task notification.
+- Goose's thread-locals use GCC's emulated TLS on this target. libgcc's
+  version keeps one copy of each, so the port has its own, with each task's
+  copies in its FreeRTOS thread-local slot.
+- newlib-nano writes `fwrite` a byte at a time through the stream's
+  one-byte buffer, which two tasks printing at once garbled. On the
+  console, each `fwrite` is now one write under a lock, so lines stay whole.
+- A worker's stack and task are freed by the next spawn, or by the idle
+  task, rather than by the idle task alone, which never runs while some
+  task computes.

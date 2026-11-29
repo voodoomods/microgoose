@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Threads on the STM32H7: the port now runs on the FreeRTOS kernel that
+  STM32Cube ships, and `thread_spawn` and the typed queues work, so the H7
+  passes 23_mandelbrot_threads and 32_pool_worker_snapshots (22 of 22
+  samples that fit). The program and its workers share the one core in
+  1 ms time slices. A worker's native stack is 16 KB, with an MPU guard
+  while a region is free, and overflowing it or a data stack is reported
+  as on the main program. Prints from several tasks stay whole lines.
+  Hardware calls from different tasks take turns without one that waits
+  holding up the others, and a task waiting for an interrupt wakes at once
+  even while another computes. With no worker running, waits and delays
+  behave as before.
 - CAN in `import mcu;`, on all three boards: classic frames with 11- or
   29-bit ids and remote frames, through `can_open(tx, rx, bitrate, mode)`,
   `can_send` and `can_receive` or `can_read`. Received frames wait in a

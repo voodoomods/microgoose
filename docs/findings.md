@@ -3,7 +3,7 @@
 **Short answer: feasible on 32-bit MCUs, and more practical than expected.**
 Stock Goose v2026.4 programs, compiled by the unmodified Goose compiler, run
 unchanged on an ESP32-S3 (Xtensa, ESP-IDF/FreeRTOS) and an STM32H743
-(Cortex-M7, bare metal). Every stock sample that fits a board prints
+(Cortex-M7, FreeRTOS). Every stock sample that fits a board prints
 exactly what the PC prints: 20 of 20 on the H7, and more on the ESP32s
 (see [Conformance](#conformance)). Getting there took a few hundred lines of C shim and HAL per
 port, a small build script, two source-level fixes for 32-bit targets, and a
@@ -110,18 +110,18 @@ remove the need for the rewrite.
 
 Four boards were run, using two ports. The ESP32-S3 and the classic ESP32
 (WROOM-32 and WROVER-E) run on ESP-IDF/FreeRTOS, and the STM32H743 runs on
-bare metal. All four use the same Goose compiler output and the same
+FreeRTOS from STM32Cube. All four use the same Goose compiler output and the same
 generated runtime, after the same two source fixes.
 
 | | ESP32-S3 | ESP32 WROOM-32 | ESP32 WROVER-E | STM32H743 |
 |---|---|---|---|---|
 | CPU | 2× LX7 @ 240 MHz | 2× LX6 @ 240 MHz | 2× LX6 @ 240 MHz | 1× Cortex-M7 @ 400 MHz |
-| Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 298 KB | 4.4 MB (incl. 4 MB PSRAM) | 501 KB |
-| Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **12 / 12**³ | **20 / 20** |
-| App image (program + runtime + OS) | 180–240 KB | 163–217 KB | 163–217 KB | **30–55 KB** |
+| Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 298 KB | 4.4 MB (incl. 4 MB PSRAM) | 487 KB |
+| Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **12 / 12**³ | **22 / 22** |
+| App image (program + runtime + OS) | 180–240 KB | 163–217 KB | 163–217 KB | **41–81 KB** |
 | Data stack overflow caught at 16384 B | yes (watchpoint) | yes (watchpoint) | (same image as WROOM) | yes (MPU fault) |
 | Sieve, primes < 200000 | 38 ms (octal PSRAM) | doesn't fit² | 720 ms (quad PSRAM) | **12 ms** (SRAM) |
-| Goose threads | yes, both cores (Mandelbrot 1.95× faster on 2) | yes, both cores | yes | not yet: `cannot create thread` |
+| Goose threads | yes, both cores (Mandelbrot 1.95× faster on 2) | yes, both cores | yes | yes, one core |
 | Console | UART0 (CH343) | UART0 (CP2102) | UART0 (CH340) | SEGGER RTT over ST-Link |
 
 ¹ 03_strings needs 16 data stacks. 16 × 16 KB doesn't fit beside ESP-IDF in
@@ -168,8 +168,6 @@ serialization, C interop and threads. Some need more than a board has:
   PSRAM) can't run those three either, nor 25_serialize, whose 26 data
   stacks don't fit at any size its largest stack survives. With 8 MB of
   PSRAM, the S3 runs all but 02_memory.
-- **Threads.** The bare-metal H7 port has no threads yet, so it skips
-  23_mandelbrot_threads and 32_pool_worker_snapshots.
 
 Conformance turned up these problems, all fixed:
 
@@ -195,7 +193,9 @@ Conformance turned up these problems, all fixed:
    `"abs"` (24_call_c). The fix drops those prototypes, since both types
    are 32-bit there.
 6. **stdio locks** (H7): newlib-nano has no `flockfile`, which `read_line`
-   takes. With one thread, the stubs do nothing.
+   takes. Only the program's task reads stdin, so the stubs still do
+   nothing. Printing from several tasks needed a lock of its own (see
+   [How it works](how-it-works.md#threads)).
 7. **`fflush(NULL)`** (ESP-IDF 6): the runtime flushes all streams with
    `fflush(NULL)` when a program ends with an error. ESP-IDF 6's picolibc
    (tinystdio) dereferences that NULL. As a result, every Goose runtime error
@@ -276,7 +276,7 @@ such as an STM32F4 or RP2040 class part would do.
 | Target class | Stock Goose? | Notes |
 |---|---|---|
 | ESP32-S3 / ESP32 (Xtensa) | **Yes** | Needs the ABI workaround until GCC is fixed. Threads work on both cores. Keep hot data in internal RAM on the classic ESP32. |
-| STM32H7 / Cortex-M7 | **Yes** | Smallest images (28–55 KB), fastest, real MPU guards. No threads without an RTOS. |
+| STM32H7 / Cortex-M7 | **Yes** | Smallest images (41–81 KB), real MPU guards. Threads share its one core. |
 | Other 32-bit MCUs (Cortex-M4, RISC-V ESP32-C3/C6) | Very likely | Only the layout fix is needed. RISC-V doesn't have the Xtensa ABI bug. |
 | 8-bit AVR (Arduino Nano) | **No** | 32-bit `double`, 16-bit pointers, 2 KB RAM. |
 

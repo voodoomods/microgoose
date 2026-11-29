@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
-/* MicroGoose bare-metal: a single-threaded <pthread.h>. No RTOS, so Goose
-   thread_spawn reports that it cannot start a thread; mutexes and condition
-   variables are no-ops (only the queue code between threads waits on them). */
+/* MicroGoose STM32H7: the <pthread.h> the runtime uses. mg_h7.c implements
+   it on FreeRTOS tasks (see Threads there). */
 #pragma once
 #include <sys/types.h>
 #include <time.h>

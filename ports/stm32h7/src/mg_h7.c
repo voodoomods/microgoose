@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
-/* MicroGoose port: STM32H743 (DevEBox H743VITX), bare metal, no RTOS.
+/* MicroGoose port: STM32H743 (DevEBox H743VITX), on FreeRTOS.
 
    - 400 MHz from HSI via PLL1, I/D caches on.
    - Console: SEGGER-RTT-compatible up buffer in DTCM, read by OpenOCD over
@@ -9,9 +9,9 @@
    - Goose data stacks: heap (AXI SRAM), each followed by a 32-byte guard
      made no-access with the Cortex-M7 MPU -- a real hardware guard, so a
      runaway push faults exactly like hitting the guard page on a desktop.
-   - The Goose program runs on PSP, on a stack in DTCM with its own MPU
-     guard, so native stack overflow faults too.
-   - Single-threaded: pthread_create fails, so thread_spawn reports it. */
+   - The Goose program runs as a FreeRTOS task, on a stack in DTCM with its
+     own MPU guard, so native stack overflow faults too.
+   - Threads: thread_spawn's workers are FreeRTOS tasks too (see Threads). */
 #undef main   /* the build passes -Dmain=goose_main for the generated C */
 
 #include <errno.h>
@@ -31,6 +31,9 @@
 
 #include "stm32h7xx_hal.h"
 #include "stm32h7xx_ll_adc.h"   /* the factory-calibration macros */
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
 
 int goose_main(int argc, char **argv);
 
@@ -110,13 +113,19 @@ static void rtt_raw(const char *p, size_t n) {
 /* stderr shows in red. newlib-nano writes an unbuffered stream a character
    at a time, so the colour changes only where stdout and stderr take turns. */
 static int s_red;
+static void console_lock(void);
+static void console_unlock(void);
 static void rtt_write(const char *p, size_t n) {          /* stdout, and ours */
+    console_lock();
     if (s_red) { rtt_raw("[0m", 4); s_red = 0; }
     rtt_raw(p, n);
+    console_unlock();
 }
 static void rtt_write_err(const char *p, size_t n) {
+    console_lock();
     if (!s_red) { rtt_raw("[31m", 5); s_red = 1; }
     rtt_raw(p, n);
+    console_unlock();
 }
 
 static void rtt_puts(const char *s) { rtt_write(s, strlen(s)); }
@@ -155,6 +164,31 @@ int _write(int fd, const char *p, int n) {
     errno = EBADF;
     return -1;
 }
+/* newlib-nano, built for size, writes fwrite's and fputs's bytes one at a
+   time through the stream's one-byte buffer: two tasks printing at once
+   overwrote each other's bytes. On the console, each call is one write (under
+   the console lock), as a desktop's unbuffered stdout does. The build wraps
+   both (-Wl,--wrap). */
+size_t __real_fwrite(const void *p, size_t size, size_t n, FILE *f);
+int __real_fputs(const char *str, FILE *f);
+static int console_fd(FILE *f) {
+    int fd = f ? f->_file : -1;
+    if (fd != 1 && fd != 2) return -1;
+    if (!(f->_flags & __SNBF)) fflush(f);
+    return fd;
+}
+size_t __wrap_fwrite(const void *p, size_t size, size_t n, FILE *f) {
+    int fd = console_fd(f);
+    if (fd < 0) return __real_fwrite(p, size, n, f);
+    if (size && n) _write(fd, p, (int)(size * n));
+    return n;
+}
+int __wrap_fputs(const char *str, FILE *f) {
+    int fd = console_fd(f);
+    if (fd < 0) return __real_fputs(str, f);
+    _write(fd, str, (int)strlen(str));
+    return 0;
+}
 int _read(int fd, char *p, int n) {
     if (fd >= 3) return (int)mgfs_read(FS_FD(fd), p, (size_t)n);
     return 0;                                   /* the console has no input */
@@ -182,14 +216,23 @@ int _open(const char *path, int flags, int mode) {
     return fd < 0 ? -1 : fd + 3;
 }
 int fsync(int fd) { (void)fd; return 0; }
-/* One thread: stdio's per-stream locks have nothing to exclude. */
+/* Only the runtime's stdin reads take these, and only the program's task
+   reads stdin, so they have nothing to exclude. */
 void flockfile(FILE *f) { (void)f; }
 void funlockfile(FILE *f) { (void)f; }
 
 static volatile int s_ended;
+static void reap_workers(void);
+static volatile int s_workers, s_spawned;   /* worker tasks alive, and ever (Threads) */
 static int check_canaries(void);
 static int s_unguarded_max;
 static void report_end(const char *how, int code) {
+    /* The program has ended: no other task runs again. Workers that ended
+       before it are freed first, so the heap figure below is what's left. */
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING && __get_IPSR() == 0) {
+        if (s_spawned) reap_workers();
+        vTaskSuspendAll();
+    }
     fflush(stdout);
     fflush(stderr);
     struct mallinfo mi = mallinfo();
@@ -238,8 +281,11 @@ int clock_gettime(clockid_t id, struct timespec *ts) {
 static void sleep_cycles(uint64_t n) {
     uint64_t per_ms = SystemCoreClock / 1000u;
     uint64_t end = cycles64() + n;
+    /* With workers, block for all but the last 1 to 2 ms, so they run. */
+    if (s_workers && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING && n / per_ms >= 3)
+        vTaskDelay((TickType_t)(n / per_ms - 1));
     for (uint64_t now; (now = cycles64()) < end;)
-        if (end - now > per_ms) __WFI();
+        if (end - now > per_ms && !s_workers) __WFI();
 }
 
 int nanosleep(const struct timespec *req, struct timespec *rem) {
@@ -276,44 +322,58 @@ static void mpu_set(uint32_t region, uint32_t addr, int enable) {
     __ISB();
 }
 
+/* Workers' native stacks take MPU guards from the same regions (Threads). */
+#define MAX_NATIVE 16
+typedef struct { void *task; uint32_t lo; int region; } native_t;
+static native_t s_native[MAX_NATIVE];
+static uint32_t crit_enter(void);
+static void crit_exit(uint32_t k);
+
+static int mpu_region_free(int r) {
+    for (int j = 0; j < s_nguards; j++) if (s_guards[j].region == r) return 0;
+    for (int j = 0; j < MAX_NATIVE; j++) if (s_native[j].task && s_native[j].region == r) return 0;
+    return 1;
+}
+
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     (void)addr; (void)prot; (void)fd; (void)off;
     if (!(flags & MAP_ANONYMOUS) || (flags & MAP_FIXED)) { errno = ENOTSUP; return MAP_FAILED; }
     uint8_t *p = memalign(GUARD_BYTES, len);   /* len = usable + GS_STACK_GAP (32) */
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    uint32_t k = crit_enter();
     if (s_nguards < MAX_GUARDS)
         s_guards[s_nguards++] = (guard_t){ p, NULL, len, -1 };
+    crit_exit(k);
     return p;
 }
 
 int mprotect(void *addr, size_t len, int prot) {
     (void)len;
     if (prot != PROT_NONE) return 0;
+    uint32_t k = crit_enter();
     for (int i = 0; i < s_nguards; i++) {
         guard_t *g = &s_guards[i];
         if ((uint8_t *)addr >= g->base && (uint8_t *)addr < g->base + g->usable) {
             g->guard = (uint8_t *)(((uintptr_t)addr + GUARD_BYTES - 1) & ~(uintptr_t)(GUARD_BYTES - 1));
             g->usable = (size_t)((uint8_t *)addr - g->base);
-            /* find a free MPU region */
-            for (uint32_t r = MPU_FIRST_GUARD; r < MPU_REGIONS; r++) {
-                int used = 0;
-                for (int j = 0; j < s_nguards; j++) used |= s_guards[j].region == (int)r;
-                if (!used) { g->region = (int)r; mpu_set(r, (uint32_t)g->guard, 1); break; }
-            }
+            for (uint32_t r = MPU_FIRST_GUARD; r < MPU_REGIONS; r++)
+                if (mpu_region_free((int)r)) { g->region = (int)r; mpu_set(r, (uint32_t)g->guard, 1); break; }
             if (g->region < 0) {
                 memset(g->guard, CANARY, GUARD_BYTES);
                 int n = 0;
                 for (int j = 0; j < s_nguards; j++) n += s_guards[j].guard && s_guards[j].region < 0;
                 if (n > s_unguarded_max) s_unguarded_max = n;
             }
-            return 0;
+            break;
         }
     }
+    crit_exit(k);
     return 0;
 }
 
 int munmap(void *addr, size_t len) {
     (void)len;
+    uint32_t k = crit_enter();
     for (int i = 0; i < s_nguards; i++) {
         if (s_guards[i].base == addr) {
             if (s_guards[i].region >= 0) mpu_set((uint32_t)s_guards[i].region, 0, 0);
@@ -321,6 +381,7 @@ int munmap(void *addr, size_t len) {
             break;
         }
     }
+    crit_exit(k);
     free(addr);
     return 0;
 }
@@ -356,10 +417,12 @@ static int check_canaries(void) {
     return 1;
 }
 
+static int native_guard_hit(uint32_t addr);
 static void fault_report(const char *kind) {
     uint32_t cfsr = SCB->CFSR, mmfar = SCB->MMFAR;
     int mmarvalid = (cfsr & SCB_CFSR_MMARVALID_Msk) != 0;
-    if (mmarvalid && mmfar >= PSP_GUARD_ADDR && mmfar < PSP_GUARD_ADDR + GUARD_BYTES) {
+    int stacking = (cfsr & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_MUNSTKERR_Msk)) != 0;
+    if ((mmarvalid && native_guard_hit(mmfar)) || stacking) {
         rtt_puts("\ngoose runtime error: native call stack overflow\n");
     } else if (mmarvalid) {
         for (int i = 0; i < s_nguards; i++) {
@@ -383,9 +446,11 @@ void MemManage_Handler(void) { fault_report("MemManage fault"); }
 void HardFault_Handler(void) { fault_report("HardFault"); }
 void BusFault_Handler(void) { fault_report("BusFault"); }
 void UsageFault_Handler(void) { fault_report("UsageFault"); }
+extern void xPortSysTickHandler(void);
 void SysTick_Handler(void) {
     HAL_IncTick();
     (void)cycles64();
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) xPortSysTickHandler();
     static uint32_t n;
     /* The program is interrupted here, so its stacks hold still for the check. */
     if (++n % 100 == 0 && !s_ended && broken_canary()) {
@@ -414,28 +479,408 @@ int dlclose(void *h) { (void)h; return 0; }
 char *dlerror(void) { return (char *)"MicroGoose has no dynamic libraries"; }
 
 
-int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
-    (void)t; (void)a; (void)fn; (void)arg;
-    return EAGAIN;   /* no RTOS on this port */
+/* ======================================================================
+   Threads: FreeRTOS tasks behind the pthread calls the runtime makes
+   ====================================================================== */
+/* Every Goose thread is a task at one priority, sharing the CPU in 1 ms time
+   slices. The program's own task runs on the DTCM stack (its MPU guard is
+   below it); a worker's stack comes from the heap, with an MPU guard at its
+   end while a region is free. While no worker is alive, the waits and sleeps
+   below behave exactly as they did before there were threads. */
+#define WORKER_STACK (16 * 1024)    /* bytes, as on the ESP32s */
+#define GOOSE_PRIO   1
+
+static SemaphoreHandle_t s_console;     /* one print at a time */
+
+static int rtos_running(void) { return xTaskGetSchedulerState() == taskSCHEDULER_RUNNING; }
+static int in_isr(void) { return __get_IPSR() != 0; }
+
+/* Critical sections that also work before the scheduler starts (FreeRTOS's
+   own keep interrupts masked until then). */
+static uint32_t crit_enter(void) {
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED || in_isr()) {
+        uint32_t m = __get_PRIMASK();
+        __disable_irq();
+        return m | 2u;
+    }
+    taskENTER_CRITICAL();
+    return 0;
 }
-pthread_t pthread_self(void) { return 1; }
-int pthread_attr_init(pthread_attr_t *a) { (void)a; return 0; }
+static void crit_exit(uint32_t k) {
+    if (k & 2u) __set_PRIMASK(k & 1u);
+    else taskEXIT_CRITICAL();
+}
+
+static void console_lock(void) {
+    if (s_console && rtos_running() && !in_isr()) xSemaphoreTakeRecursive(s_console, portMAX_DELAY);
+}
+static void console_unlock(void) {
+    if (s_console && rtos_running() && !in_isr()) xSemaphoreGiveRecursive(s_console);
+}
+
+/* newlib's malloc: one caller at a time (tasks only; no handler allocates).
+   Suspending nests, so it pairs up even while the scheduler is suspended. */
+static int tasks_on(void) { return xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED && !in_isr(); }
+void __malloc_lock(struct _reent *r) { (void)r; if (tasks_on()) vTaskSuspendAll(); }
+void __malloc_unlock(struct _reent *r) { (void)r; if (tasks_on()) (void)xTaskResumeAll(); }
+void *pvPortMalloc(size_t n) { return malloc(n); }
+void vPortFree(void *p) { free(p); }
+
+/* Waiting for something an interrupt brings, in a loop that checks for it
+   again: with no worker, WFI until any interrupt or the 1 ms tick, as
+   before; otherwise the task blocks until an interrupt handler wakes it, or
+   1 ms passes, and other tasks run meanwhile. */
+#define MAX_WAITERS 8
+static TaskHandle_t volatile s_waiters[MAX_WAITERS];
+
+static void wait_for_irq(void) {
+    if (!s_workers || !rtos_running()) { __WFI(); return; }
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    int slot = -1;
+    taskENTER_CRITICAL();
+    for (int i = 0; i < MAX_WAITERS; i++)
+        if (!s_waiters[i]) { s_waiters[i] = me; slot = i; break; }
+    taskEXIT_CRITICAL();
+    /* One priority up while it waits, so the interrupt that ends the wait
+       switches to it at once instead of at the next time slice. */
+    vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
+    ulTaskNotifyTake(pdTRUE, 1);
+    vTaskPrioritySet(NULL, GOOSE_PRIO);
+    if (slot >= 0) s_waiters[slot] = NULL;
+}
+
+/* HAL calls from different tasks take turns: one recursive lock, taken
+   only while a worker is alive and never held across a wait (uart_read,
+   can_send's wait for room, can_receive, event_wait, delay_ms), so a task
+   waiting never holds up another's calls. It also covers state shared
+   between buses, such as the GPIO and clock-enable registers. */
+static SemaphoreHandle_t s_hal;
+static int hal_lock(void) {
+    if (!s_workers || !s_hal || !rtos_running() || in_isr()) return 0;
+    xSemaphoreTakeRecursive(s_hal, portMAX_DELAY);
+    return 1;
+}
+static void hal_unlock_at_exit(int *held) { if (*held) xSemaphoreGiveRecursive(s_hal); }
+#define HAL_GUARD() int hal_held_ __attribute__((cleanup(hal_unlock_at_exit), unused)) = hal_lock()
+
+/* At the end of an interrupt handler that may end a wait. */
+static void wake_waiters(void) {
+    BaseType_t woken = pdFALSE;
+    for (int i = 0; i < MAX_WAITERS; i++) {
+        TaskHandle_t t = s_waiters[i];
+        if (t) vTaskNotifyGiveFromISR(t, &woken);
+    }
+    portYIELD_FROM_ISR(woken);
+}
+
+/* Goose's thread-locals. GCC on this target emulates TLS through these two
+   calls; libgcc's own versions keep a single copy (no threads), so here each
+   task has its own array of the variables, in its FreeRTOS TLS slot. */
+typedef struct { uintptr_t size, align; union { uintptr_t index; void *ptr; } loc; void *templ; } emutls_obj_t;
+typedef struct { uintptr_t n; void *v[]; } emutls_arr_t;
+static uintptr_t s_tls_vars;
+static emutls_arr_t *s_tls_boot;        /* before the scheduler runs */
+
+void __emutls_register_common(emutls_obj_t *o, uintptr_t size, uintptr_t align, void *templ) {
+    if (o->size < size) { o->size = size; o->templ = NULL; }
+    if (o->align < align) o->align = align;
+    if (templ && size == o->size) o->templ = templ;
+}
+
+void *__emutls_get_address(emutls_obj_t *o) {
+    uintptr_t i = __atomic_load_n(&o->loc.index, __ATOMIC_ACQUIRE);
+    if (!i) {
+        uint32_t k = crit_enter();
+        if (!o->loc.index) o->loc.index = ++s_tls_vars;
+        i = o->loc.index;
+        crit_exit(k);
+    }
+    int tasks = xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED;
+    emutls_arr_t *a = tasks ? pvTaskGetThreadLocalStoragePointer(NULL, 0) : s_tls_boot;
+    if (!a || a->n < i) {
+        uintptr_t n = a ? a->n * 2 : 16;
+        while (n < i) n *= 2;
+        emutls_arr_t *b = realloc(a, sizeof *a + n * sizeof(void *));
+        if (!b) abort();
+        memset(b->v + (a ? b->n : 0), 0, (n - (a ? b->n : 0)) * sizeof(void *));
+        b->n = n;
+        a = b;
+        if (tasks) vTaskSetThreadLocalStoragePointer(NULL, 0, a);
+        else s_tls_boot = a;
+    }
+    void *p = a->v[i - 1];
+    if (!p) {
+        p = memalign(o->align > sizeof(void *) ? o->align : sizeof(void *), o->size);
+        if (!p) abort();
+        if (o->templ) memcpy(p, o->templ, o->size);
+        else memset(p, 0, o->size);
+        a->v[i - 1] = p;
+    }
+    return p;
+}
+
+static void emutls_free(void) {
+    emutls_arr_t *a = pvTaskGetThreadLocalStoragePointer(NULL, 0);
+    if (!a) return;
+    for (uintptr_t i = 0; i < a->n; i++) free(a->v[i]);
+    free(a);
+    vTaskSetThreadLocalStoragePointer(NULL, 0, NULL);
+}
+
+/* An MPU guard at a worker's stack end, while a region is free. */
+
+static void native_guard_add(void *t, uint32_t lo) {
+    uint32_t k = crit_enter();
+    for (int i = 0; i < MAX_NATIVE; i++) {
+        if (s_native[i].task) continue;
+        s_native[i] = (native_t){ t, lo, -1 };
+        for (uint32_t r = MPU_FIRST_GUARD; r < MPU_REGIONS; r++)
+            if (mpu_region_free((int)r)) { s_native[i].region = (int)r; mpu_set(r, lo, 1); break; }
+        break;
+    }
+    crit_exit(k);
+}
+
+static void native_guard_drop(void *t) {
+    uint32_t k = crit_enter();
+    for (int i = 0; i < MAX_NATIVE; i++) {
+        if (s_native[i].task != t) continue;
+        if (s_native[i].region >= 0) mpu_set((uint32_t)s_native[i].region, 0, 0);
+        s_native[i] = (native_t){ NULL, 0, -1 };
+    }
+    crit_exit(k);
+}
+
+static int native_guard_hit(uint32_t addr) {
+    if (addr >= PSP_GUARD_ADDR && addr < PSP_GUARD_ADDR + GUARD_BYTES) return 1;
+    for (int i = 0; i < MAX_NATIVE; i++)
+        if (s_native[i].task && addr >= s_native[i].lo && addr < s_native[i].lo + GUARD_BYTES) return 1;
+    return 0;
+}
+
+/* A worker's task, stack and TCB are ours (static allocation), so they're
+   freed here rather than by the idle task, which never runs while some task
+   computes. A worker that has finished suspends itself; the next spawn, or
+   the idle task, deletes it and frees its memory. */
+typedef struct worker {
+    struct worker *next;
+    TaskHandle_t task;
+    StaticTask_t tcb;
+    StackType_t *stack;
+    void *(*fn)(void *);
+    void *arg;
+    volatile int done;
+} worker_t;
+static worker_t *s_worker_list;
+
+static void reap_workers(void) {
+    worker_t *dead = NULL;
+    taskENTER_CRITICAL();
+    for (worker_t **p = &s_worker_list; *p;) {
+        worker_t *w = *p;
+        if (w->done && eTaskGetState(w->task) == eSuspended) {
+            *p = w->next;
+            w->next = dead;
+            dead = w;
+        } else {
+            p = &w->next;
+        }
+    }
+    taskEXIT_CRITICAL();
+    while (dead) {
+        worker_t *w = dead;
+        dead = w->next;
+        vTaskDelete(w->task);
+        free(w->stack);
+        free(w);
+    }
+}
+
+static void worker_main(void *p) {
+    worker_t *w = p;
+    w->fn(w->arg);
+    emutls_free();
+    native_guard_drop(w);
+    __atomic_sub_fetch(&s_workers, 1, __ATOMIC_SEQ_CST);
+    w->done = 1;
+    vTaskSuspend(NULL);         /* until reap_workers deletes the task */
+}
+
+int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+    if (!rtos_running()) return EAGAIN;
+    reap_workers();
+    size_t bytes = a && a->stacksize > 0 ? (size_t)a->stacksize : WORKER_STACK;
+    bytes = (bytes + 7) & ~(size_t)7;
+    worker_t *w = calloc(1, sizeof *w);
+    StackType_t *stack = memalign(GUARD_BYTES, bytes);
+    if (!w || !stack) { free(w); free(stack); return EAGAIN; }
+    w->stack = stack;
+    w->fn = fn;
+    w->arg = arg;
+    __atomic_add_fetch(&s_workers, 1, __ATOMIC_SEQ_CST);
+    s_spawned = 1;
+    vTaskSuspendAll();          /* its guard is in place before it runs */
+    w->task = xTaskCreateStatic(worker_main, "goose", (uint32_t)(bytes / sizeof(StackType_t)), w,
+                                GOOSE_PRIO, stack, &w->tcb);
+    native_guard_add(w, (uint32_t)stack);
+    taskENTER_CRITICAL();
+    w->next = s_worker_list;
+    s_worker_list = w;
+    taskEXIT_CRITICAL();
+    xTaskResumeAll();
+    if (t) *t = (pthread_t)w->task;
+    return 0;
+}
+pthread_t pthread_self(void) { return (pthread_t)xTaskGetCurrentTaskHandle(); }
+int pthread_attr_init(pthread_attr_t *a) { memset(a, 0, sizeof *a); a->is_initialized = 1; return 0; }
 int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
-int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { (void)a; (void)s; return 0; }
-int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { (void)a; (void)s; return 0; }
-int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) { (void)m; (void)a; return 0; }
-int pthread_mutex_destroy(pthread_mutex_t *m) { (void)m; return 0; }
-int pthread_mutex_lock(pthread_mutex_t *m) { (void)m; return 0; }
-int pthread_mutex_unlock(pthread_mutex_t *m) { (void)m; return 0; }
-int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *a) { (void)c; (void)a; return 0; }
-int pthread_cond_destroy(pthread_cond_t *c) { (void)c; return 0; }
-int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { (void)c; (void)m; return 0; }
-int pthread_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t) { (void)c; (void)m; (void)t; return ETIMEDOUT; }
-int pthread_cond_signal(pthread_cond_t *c) { (void)c; return 0; }
-int pthread_cond_broadcast(pthread_cond_t *c) { (void)c; return 0; }
+int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { a->detachstate = s; return 0; }
+int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { a->stacksize = (int)s; return 0; }
+
+/* Mutexes: a FreeRTOS mutex each, made on first use when statically
+   initialized (PTHREAD_MUTEX_INITIALIZER). */
+#define UNMADE(v) ((v) == 0 || (v) == 0xFFFFFFFFu)
+static SemaphoreHandle_t mutex_of(pthread_mutex_t *m) {
+    if (UNMADE(*m)) {
+        SemaphoreHandle_t h = xSemaphoreCreateMutex();
+        if (!h) abort();
+        uint32_t k = crit_enter();
+        if (UNMADE(*m)) { *m = (pthread_mutex_t)h; h = NULL; }
+        crit_exit(k);
+        if (h) vSemaphoreDelete(h);
+    }
+    return (SemaphoreHandle_t)*m;
+}
+int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) {
+    (void)a;
+    *m = 0xFFFFFFFFu;
+    return 0;
+}
+int pthread_mutex_destroy(pthread_mutex_t *m) {
+    if (!UNMADE(*m)) vSemaphoreDelete((SemaphoreHandle_t)*m);
+    *m = 0xFFFFFFFFu;
+    return 0;
+}
+int pthread_mutex_lock(pthread_mutex_t *m) {
+    if (!rtos_running()) return 0;
+    return xSemaphoreTake(mutex_of(m), portMAX_DELAY) == pdTRUE ? 0 : EINVAL;
+}
+int pthread_mutex_unlock(pthread_mutex_t *m) {
+    if (!rtos_running()) return 0;
+    return xSemaphoreGive(mutex_of(m)) == pdTRUE ? 0 : EPERM;
+}
+
+/* Condition variables: a list of waiting tasks, each woken by a task
+   notification. A waiter is on the list before it lets go of the mutex, so
+   no signal is lost, and it counts only a wake that took it off the list, so
+   a stray notification (from wait_for_irq's handlers) wakes nothing. */
+typedef struct cv_waiter { struct cv_waiter *next; TaskHandle_t task; volatile int woken; } cv_waiter_t;
+typedef struct { cv_waiter_t *head; } cv_t;
+
+static cv_t *cv_of(pthread_cond_t *c) {
+    if (UNMADE(*c)) {
+        cv_t *v = calloc(1, sizeof *v);
+        if (!v) abort();
+        uint32_t k = crit_enter();
+        if (UNMADE(*c)) { *c = (pthread_cond_t)v; v = NULL; }
+        crit_exit(k);
+        free(v);
+    }
+    return (cv_t *)*c;
+}
+int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *a) { (void)a; *c = 0xFFFFFFFFu; return 0; }
+int pthread_cond_destroy(pthread_cond_t *c) {
+    if (!UNMADE(*c)) free((void *)*c);
+    *c = 0xFFFFFFFFu;
+    return 0;
+}
+
+/* Waits until signalled or until `deadline` (TickType_t ticks from now,
+   portMAX_DELAY for none): 0, or ETIMEDOUT. */
+static int cv_wait(pthread_cond_t *c, pthread_mutex_t *m, TickType_t ticks, int timed) {
+    if (!rtos_running()) return timed ? ETIMEDOUT : 0;   /* nothing else could signal */
+    cv_t *v = cv_of(c);
+    cv_waiter_t me = { NULL, xTaskGetCurrentTaskHandle(), 0 };
+    taskENTER_CRITICAL();
+    me.next = v->head;
+    v->head = &me;
+    taskEXIT_CRITICAL();
+    pthread_mutex_unlock(m);
+    TickType_t start = xTaskGetTickCount();
+    for (;;) {
+        TickType_t left = portMAX_DELAY;
+        if (timed) {
+            TickType_t gone = xTaskGetTickCount() - start;
+            left = gone >= ticks ? 0 : ticks - gone;
+        }
+        if (me.woken || (timed && left == 0)) break;
+        ulTaskNotifyTake(pdTRUE, left);
+    }
+    taskENTER_CRITICAL();
+    int woken = me.woken;
+    if (!woken)
+        for (cv_waiter_t **p = &v->head; *p; p = &(*p)->next)
+            if (*p == &me) { *p = me.next; break; }
+    taskEXIT_CRITICAL();
+    pthread_mutex_lock(m);
+    return woken ? 0 : ETIMEDOUT;
+}
+
+int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { return cv_wait(c, m, portMAX_DELAY, 0); }
+int pthread_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t ns = ((int64_t)t->tv_sec - now.tv_sec) * 1000000000 + (t->tv_nsec - now.tv_nsec);
+    if (ns <= 0) return cv_wait(c, m, 0, 1);
+    int64_t ticks = (ns + 999999) / 1000000;            /* a tick is 1 ms; round up */
+    return cv_wait(c, m, ticks > 0x7FFFFFFF ? 0x7FFFFFFF : (TickType_t)ticks, 1);
+}
+
+static int cv_wake(pthread_cond_t *c, int all) {
+    if (UNMADE(*c)) return 0;                            /* no one ever waited */
+    cv_t *v = (cv_t *)*c;
+    taskENTER_CRITICAL();
+    while (v->head) {
+        cv_waiter_t *w = v->head;
+        v->head = w->next;
+        w->woken = 1;
+        xTaskNotifyGive(w->task);
+        if (!all) break;
+    }
+    taskEXIT_CRITICAL();
+    return 0;
+}
+int pthread_cond_signal(pthread_cond_t *c) { return rtos_running() ? cv_wake(c, 0) : 0; }
+int pthread_cond_broadcast(pthread_cond_t *c) { return rtos_running() ? cv_wake(c, 1) : 0; }
 int pthread_condattr_init(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_destroy(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_setclock(pthread_condattr_t *a, int c) { (void)a; (void)c; return 0; }
+
+/* The kernel's hooks. */
+void vApplicationIdleHook(void) {
+    if (s_worker_list) reap_workers();
+    __WFI();
+}
+void vApplicationStackOverflowHook(TaskHandle_t t, char *name) {
+    (void)t; (void)name;
+    __disable_irq();
+    rtt_puts("\ngoose runtime error: native call stack overflow\n");
+    report_end("ended by a fault", -1);
+    for (;;) {}
+}
+void mg_rtos_assert(const char *file, int line) {
+    __disable_irq();
+    rtt_printf("\nFreeRTOS assert at %s:%d\n", file, line);
+    report_end("ended by a fault", -1);
+    for (;;) {}
+}
+void vApplicationGetIdleTaskMemory(StaticTask_t **tcb, StackType_t **stack, uint32_t *words) {
+    static StaticTask_t s_idle_tcb;
+    static StackType_t s_idle_stack[configMINIMAL_STACK_SIZE];
+    *tcb = &s_idle_tcb;
+    *stack = s_idle_stack;
+    *words = configMINIMAL_STACK_SIZE;
+}
 
 /* ARMv7-M has no 64-bit exclusive access: do it with interrupts masked. */
 uint64_t __atomic_fetch_add_8(volatile void *p, uint64_t v, int order) {
@@ -458,7 +903,7 @@ int64_t mg_micros(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
-void mg_yield(void) {}
+void mg_yield(void) { if (rtos_running()) taskYIELD(); }
 
 static GPIO_TypeDef *port_of(int32_t pin) {
     static GPIO_TypeDef *const ports[] = { GPIOA, GPIOB, GPIOC, GPIOD, GPIOE };
@@ -470,6 +915,7 @@ static GPIO_TypeDef *port_of(int32_t pin) {
     return ports[k];
 }
 void mg_pin_output(int32_t pin) {
+    HAL_GUARD();
     GPIO_TypeDef *g = port_of(pin);
     if (!g) return;
     GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_OUTPUT_PP,
@@ -477,6 +923,7 @@ void mg_pin_output(int32_t pin) {
     HAL_GPIO_Init(g, &c);
 }
 void mg_pin_input(int32_t pin, int32_t pull) {
+    HAL_GUARD();
     GPIO_TypeDef *g = port_of(pin);
     if (!g) return;
     GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_INPUT,
@@ -604,6 +1051,7 @@ static int adc_pin(int32_t pin) {
 }
 
 int32_t mg_adc_read_raw(int32_t pin) {
+    HAL_GUARD();
     int ch = adc_pin(pin);
     return ch < 0 ? -1 : adc_convert(ADC1, (uint32_t)ch, ADC_SMP_PIN);
 }
@@ -612,6 +1060,7 @@ int32_t mg_adc_to_mv(int32_t pin, int32_t raw) {
     return (int32_t)(((int64_t)raw * s_vdda_mv + ADC_FULL / 2) / ADC_FULL);
 }
 int32_t mg_adc_read_mv(int32_t pin) {
+    HAL_GUARD();
     int32_t raw = mg_adc_read_raw(pin);
     return raw < 0 ? -1 : mg_adc_to_mv(pin, raw);
 }
@@ -621,6 +1070,7 @@ int32_t mg_adc_range(int32_t pin, int32_t max_mv) {
     return adc_pin(pin) < 0 ? -1 : s_vdda_mv;
 }
 int32_t mg_adc_capture(int32_t pin, int32_t rate_hz, mg_sl_u16 out) {
+    HAL_GUARD();
     int ch = adc_pin(pin);
     if (ch < 0 || rate_hz <= 0 || out.len <= 0) return -1;
     int64_t t0 = mg_micros(), last = t0, k;
@@ -637,6 +1087,7 @@ int32_t mg_adc_capture(int32_t pin, int32_t rate_hz, mg_sl_u16 out) {
 }
 
 float mg_chip_temp_c(void) {
+    HAL_GUARD();
     int raw = adc3_up() ? adc_convert(ADC3, 18, ADC_SMP_INT) : -1;
     if (raw < 0) return NAN;
     /* ST's __LL_ADC_CALC_TEMPERATURE, in float: the two factory points were
@@ -655,6 +1106,7 @@ static uint8_t s_dac_on;
 static int dac_channel(int32_t pin) { return pin == 4 ? 0 : pin == 5 ? 1 : -1; }
 int32_t mg_dac_bits(void) { return 12; }
 uint8_t mg_dac_write(int32_t pin, int32_t value) {
+    HAL_GUARD();
     int c = dac_channel(pin);
     if (c < 0) return 0;
     value = value < 0 ? 0 : value > 4095 ? 4095 : value;
@@ -671,10 +1123,12 @@ uint8_t mg_dac_write(int32_t pin, int32_t value) {
     return 1;
 }
 uint8_t mg_dac_write_mv(int32_t pin, int32_t mv) {
+    HAL_GUARD();
     adc3_up();                                       /* VDDA, for the scale */
     return mg_dac_write(pin, (int32_t)(((int64_t)mv * 4095 + s_vdda_mv / 2) / s_vdda_mv));
 }
 void mg_dac_off(int32_t pin) {
+    HAL_GUARD();
     int c = dac_channel(pin);
     if (c < 0 || !(s_dac_on & (1u << c))) return;
     DAC1->CR &= c ? ~DAC_CR_EN2 : ~DAC_CR_EN1;
@@ -745,6 +1199,7 @@ static void pwm_ccr(const pwm_pin_t *p, uint32_t ticks) {
 }
 
 int32_t mg_pwm_start(int32_t pin, int32_t freq_hz) {
+    HAL_GUARD();
     const pwm_pin_t *p = pwm_pin(pin);
     if (!p || freq_hz <= 0) return -1;
     int t = p->tim, c = p->ch - 1, others = 0;
@@ -773,6 +1228,7 @@ static const pwm_pin_t *pwm_running(int32_t pin) {
 }
 
 uint8_t mg_pwm_duty(int32_t pin, float duty) {
+    HAL_GUARD();
     const pwm_pin_t *p = pwm_running(pin);
     if (!p) return 0;
     if (!(duty >= 0.0f)) duty = 0.0f;                          /* NaN too */
@@ -782,6 +1238,7 @@ uint8_t mg_pwm_duty(int32_t pin, float duty) {
 }
 
 uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us) {
+    HAL_GUARD();
     const pwm_pin_t *p = pwm_running(pin);
     if (!p || us < 0) return 0;
     uint64_t ticks = ((uint64_t)us * s_tim_tick_hz[p->tim] + 500000) / 1000000;
@@ -790,6 +1247,7 @@ uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us) {
 }
 
 void mg_pwm_stop(int32_t pin) {
+    HAL_GUARD();
     const pwm_pin_t *p = pwm_running(pin);
     if (!p) return;
     int t = p->tim, c = p->ch - 1, others = 0;
@@ -876,6 +1334,7 @@ static void uart_irq(int u) {
         if (next != s->tail) { s->buf[s->head] = b; s->head = next; }    /* full: dropped */
     }
     x->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+    wake_waiters();
 }
 void USART1_IRQHandler(void) { uart_irq(0); }
 void USART2_IRQHandler(void) { uart_irq(1); }
@@ -905,6 +1364,7 @@ static void uart_free(int u) {
 }
 
 int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
+    HAL_GUARD();
     if (baud <= 0 || (tx < 0 && rx < 0)) return -1;
     int one = tx >= 0 && tx == rx;
     for (int u = 0; u < 8; u++)                                /* the same pins again: reopen */
@@ -944,6 +1404,7 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
 static int uart_port(int32_t port) { return port >= 0 && port < 8 && s_uart[port].open; }
 
 int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
+    HAL_GUARD();
     if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
     USART_TypeDef *x = k_uart[port];
     for (int64_t i = 0; i < data.len; i++) {
@@ -964,18 +1425,24 @@ int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
     uint32_t t0 = HAL_GetTick();
     int64_t n = 0;
     while (n < out.len) {
-        if (s->tail != s->head) {
-            out.data[n++] = s->buf[s->tail];
-            s->tail = (uint16_t)((s->tail + 1) % UART_RING);
-            continue;
+        int got = 0;
+        {
+            HAL_GUARD();
+            if (s->tail != s->head) {
+                out.data[n++] = s->buf[s->tail];
+                s->tail = (uint16_t)((s->tail + 1) % UART_RING);
+                got = 1;
+            }
         }
+        if (got) continue;
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) break;
-        __WFI();                                               /* a byte or the 1 ms tick */
+        wait_for_irq();                                        /* a byte or the 1 ms tick */
     }
     return (int32_t)n;
 }
 
 void mg_uart_close(int32_t port) {
+    HAL_GUARD();
     if (uart_port(port)) uart_free(port);
 }
 
@@ -1050,6 +1517,7 @@ static void i2c_free(int b) {
 }
 
 int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
+    HAL_GUARD();
     if (hz <= 0 || sda < 0 || scl < 0 || sda == scl) return -1;
     for (int b = 0; b < 4; b++)
         if (s_i2c_pins[b][0] == sda + 1 && s_i2c_pins[b][1] == scl + 1) i2c_free(b);
@@ -1126,6 +1594,7 @@ static int i2c_phase(I2C_TypeDef *i, int32_t addr, int rd, uint8_t *buf, int64_t
 }
 
 static uint8_t i2c_xfer(int32_t bus, int32_t addr, const uint8_t *wr, int64_t nw, uint8_t *rd, int64_t nr) {
+    HAL_GUARD();
     if (bus < 0 || bus > 3 || !s_i2c_pins[bus][0] || addr < 0 || addr > 0x7F || nw < 0 || nr < 0) return 0;
     I2C_TypeDef *i = k_i2c[bus];
     uint32_t t0 = HAL_GetTick();
@@ -1150,6 +1619,7 @@ uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out
 }
 uint8_t mg_i2c_probe(int32_t bus, int32_t addr) { return i2c_xfer(bus, addr, NULL, 0, NULL, 0); }
 void mg_i2c_close(int32_t bus) {
+    HAL_GUARD();
     if (bus >= 0 && bus < 4 && s_i2c_pins[bus][0]) i2c_free(bus);
 }
 
@@ -1199,6 +1669,7 @@ static void spi_free(int b) {
 }
 
 int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t mode) {
+    HAL_GUARD();
     if (hz <= 0 || mode < 0 || mode > 3 || sck < 0 || (mosi >= 0 && mosi == miso)) return -1;
     for (int b = 0; b < 4; b++)
         if (s_spi_open[b] && s_spi_pins[b][0] == sck + 1 && s_spi_pins[b][1] == mosi + 1
@@ -1238,6 +1709,7 @@ int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t
 
 static uint8_t spi_run(int32_t bus, int32_t cs, const uint8_t *tx, int64_t ntx,
                        uint8_t *rx, int64_t nrx, int64_t rx_at, int64_t n) {
+    HAL_GUARD();
     if (bus < 0 || bus > 3 || !s_spi_open[bus] || ntx < 0 || nrx < 0 || cs >= 80) return 0;
     SPI_TypeDef *s = k_spi[bus];
     volatile uint8_t *txdr = (volatile uint8_t *)&s->TXDR;
@@ -1286,6 +1758,7 @@ uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) 
     return spi_run(bus, cs, data.data, data.len, out.data, out.len, data.len, data.len + out.len);
 }
 void mg_spi_close(int32_t bus) {
+    HAL_GUARD();
     if (bus >= 0 && bus < 4 && s_spi_open[bus]) spi_free(bus);
 }
 
@@ -1355,6 +1828,7 @@ static void exti_lines(uint32_t lo, uint32_t hi) {
         w->count++;
         if (!(w->edges & 4)) ev_push(pin, mg_pin_read(pin), us);
     }
+    wake_waiters();
 }
 void EXTI0_IRQHandler(void) { exti_lines(0, 0); }
 void EXTI1_IRQHandler(void) { exti_lines(1, 1); }
@@ -1370,6 +1844,7 @@ static IRQn_Type exti_irq(int line) {
 }
 
 uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
+    HAL_GUARD();
     if (!port_of(pin) || edges < 0 || edges > 7 || debounce_us < 0) return 0;
     int line = pin % 16;
     uint32_t bit = 1u << line;
@@ -1420,6 +1895,7 @@ static void ev_tim_irq(int k) {
     if (!(t->SR & TIM_SR_UIF)) return;
     t->SR = ~TIM_SR_UIF;
     ev_push(EV_TIMER_BASE + k, 1, now_us());
+    wake_waiters();
 }
 void TIM5_IRQHandler(void) { ev_tim_irq(0); }
 void TIM6_DAC_IRQHandler(void) { ev_tim_irq(1); }
@@ -1427,6 +1903,7 @@ void TIM7_IRQHandler(void) { ev_tim_irq(2); }
 void TIM8_BRK_TIM12_IRQHandler(void) { ev_tim_irq(3); }
 
 int32_t mg_timer_every(int32_t period_us) {
+    HAL_GUARD();
     if (period_us < 100) return -1;                        /* the same floor as the ESP32s */
     uint32_t clk = tim_clock(1);                           /* APB1 timers: 200 MHz */
     uint64_t ticks = (uint64_t)period_us * (clk / 1000000u);
@@ -1456,6 +1933,7 @@ int32_t mg_timer_every(int32_t period_us) {
 }
 
 void mg_timer_stop(int32_t id) {
+    HAL_GUARD();
     int k = id - EV_TIMER_BASE;
     if (k < 0 || k >= EV_TIMERS || !s_ev_tim_on[k]) return;
     TIM_TypeDef *t = k_ev_tim[k];
@@ -1473,13 +1951,16 @@ void mg_timer_stop(int32_t id) {
 int32_t mg_event_wait(int32_t timeout_ms) {
     uint32_t t0 = HAL_GetTick();
     for (;;) {
-        if (s_ev_tail != s_ev_head) {
-            s_ev_last = s_ev[s_ev_tail];
-            s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
-            return s_ev_last.src;
+        {
+            HAL_GUARD();
+            if (s_ev_tail != s_ev_head) {
+                s_ev_last = s_ev[s_ev_tail];
+                s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
+                return s_ev_last.src;
+            }
         }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
-        __WFI();                                           /* an event, or the 1 ms tick */
+        wait_for_irq();                                    /* an event, or the 1 ms tick */
     }
 }
 
@@ -1541,6 +2022,7 @@ static void can_irq(int b) {
         if (!rtr) for (int i = 0; i < f->len; i++) f->data[i] = d[i];
         c->rx_head = next;
     }
+    wake_waiters();
 }
 void FDCAN1_IT0_IRQHandler(void) { can_irq(0); }
 void FDCAN2_IT0_IRQHandler(void) { can_irq(1); }
@@ -1598,6 +2080,7 @@ static void can_accept_all(FDCAN_HandleTypeDef *h) {
 }
 
 int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode) {
+    HAL_GUARD();
     if (bitrate <= 0 || mode < 0 || mode > 2) return -1;
     const af_pin_t *pr = af_find(k_can_rx, NELEM(k_can_rx), rx, -1);
     if (!pr) return -1;
@@ -1669,11 +2152,14 @@ uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32
     if (!(flags & CAN_FLAG_RTR)) memcpy(d, data.data, (size_t)data.len);
     uint32_t t0 = HAL_GetTick();
     for (;;) {
-        if (c->h.Instance->PSR & FDCAN_PSR_BO) return 0;   /* bus off: can_recover first */
-        if (HAL_FDCAN_GetTxFifoFreeLevel(&c->h) > 0)
-            return HAL_FDCAN_AddMessageToTxFifoQ(&c->h, &hd, d) == HAL_OK;
+        {
+            HAL_GUARD();
+            if (c->h.Instance->PSR & FDCAN_PSR_BO) return 0;   /* bus off: can_recover first */
+            if (HAL_FDCAN_GetTxFifoFreeLevel(&c->h) > 0)
+                return HAL_FDCAN_AddMessageToTxFifoQ(&c->h, &hd, d) == HAL_OK;
+        }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return 0;
-        __WFI();
+        wait_for_irq();
     }
 }
 
@@ -1682,15 +2168,18 @@ int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
     if (!c) return -1;
     uint32_t t0 = HAL_GetTick();
     for (;;) {
-        if (c->rx_tail != c->rx_head) {
-            c->last = c->rx[c->rx_tail];
-            c->rx_tail = (c->rx_tail + 1) % (CAN_RXQ + 1);
-            if (!(c->last.flags & CAN_FLAG_RTR))
-                for (int i = 0; i < c->last.len && i < out.len; i++) out.data[i] = c->last.data[i];
-            return c->last.len;
+        {
+            HAL_GUARD();
+            if (c->rx_tail != c->rx_head) {
+                c->last = c->rx[c->rx_tail];
+                c->rx_tail = (c->rx_tail + 1) % (CAN_RXQ + 1);
+                if (!(c->last.flags & CAN_FLAG_RTR))
+                    for (int i = 0; i < c->last.len && i < out.len; i++) out.data[i] = c->last.data[i];
+                return c->last.len;
+            }
         }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
-        __WFI();
+        wait_for_irq();
     }
 }
 
@@ -1709,6 +2198,7 @@ int64_t mg_can_dropped(int32_t bus) {
 }
 
 uint8_t mg_can_filter(int32_t bus, int32_t id, int32_t mask, int32_t flags) {
+    HAL_GUARD();
     can_bus_t *c = can_bus(bus);
     if (!c) return 0;
     int ext = (flags & CAN_FLAG_EXT) != 0;
@@ -1751,6 +2241,7 @@ int32_t mg_can_rx_errors(int32_t bus) {
 
 /* Bus off sets INIT; clearing it rejoins after 129 x 11 recessive bits. */
 uint8_t mg_can_recover(int32_t bus) {
+    HAL_GUARD();
     can_bus_t *c = can_bus(bus);
     if (!c || !(c->h.Instance->PSR & FDCAN_PSR_BO)) return 0;
     c->h.Instance->CCCR &= ~FDCAN_CCCR_INIT;
@@ -1758,6 +2249,7 @@ uint8_t mg_can_recover(int32_t bus) {
 }
 
 void mg_can_close(int32_t bus) {
+    HAL_GUARD();
     can_bus_t *c = can_bus(bus);
     if (!c) return;
     NVIC_DisableIRQ(bus ? FDCAN2_IT0_IRQn : FDCAN1_IT0_IRQn);
@@ -1817,7 +2309,8 @@ static int clock_400mhz(void) {
     return HAL_RCC_ClockConfig(&c, FLASH_LATENCY_2) == HAL_OK;
 }
 
-static void run_goose(void) {
+static void goose_task(void *arg) {
+    (void)arg;
     static char *argv[] = { "goose", NULL };
     int code = goose_main(1, argv);
     report_end("exited", code);
@@ -1847,11 +2340,15 @@ int main(void) {
     rtt_printf("\n[microgoose] starting Goose program on STM32H743 at %lu MHz%s (heap %u KB free)\n",
                SystemCoreClock / 1000000u, fast ? "" : " (PLL failed, HSI)",
                (unsigned)(((&_estack - MSP_RESERVE) - s_brk) / 1024));
-    /* Run the program in thread mode on PSP, on the DTCM stack. */
-    __set_PSP(PSP_STACK_HI);
-    __set_CONTROL(__get_CONTROL() | CONTROL_SPSEL_Msk);
-    __ISB();
-    run_goose();
+    /* The program is a task on the DTCM stack, above its guard. */
+    static StaticSemaphore_t console;
+    s_console = xSemaphoreCreateRecursiveMutexStatic(&console);
+    static StaticSemaphore_t hal;
+    s_hal = xSemaphoreCreateRecursiveMutexStatic(&hal);
+    static StaticTask_t tcb;
+    xTaskCreateStatic(goose_task, "main", (PSP_STACK_HI - PSP_STACK_LO) / sizeof(StackType_t), NULL,
+                      GOOSE_PRIO, (StackType_t *)PSP_STACK_LO, &tcb);
+    vTaskStartScheduler();
     return 0;
 }
 
