@@ -34,8 +34,9 @@ output until the program exits. `build` stops after the firmware.
 `--reserve 32K` changes the size of each data stack (the default is 16K).
 `--data data/` gives the program files to `read_file`, and `--stdin
 input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
-port when there is more than one. With no board, `--target h7 --renode` runs
-the same firmware in the [Renode](https://renode.io) emulator.
+port when there is more than one. With no board, `--emulate` runs the same
+firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
+[Renode](https://renode.io) for the H7.
 
 ## Writing hardware code
 
