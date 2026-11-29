@@ -54,3 +54,31 @@ def test_a_program_with_its_own_esp_module_gets_no_note(tmp_path, monkeypatch, c
         "esp.goose": "fn hello() {}\n"})
     assert (staged.parent / "esp.goose").read_text(encoding="utf-8") == "fn hello() {}\n"
     assert "import mcu" not in capsys.readouterr().err
+
+
+C_TYPE = {"i32": "int32_t", "i64": "int64_t", "u32": "uint32_t", "f32": "float",
+          "bool": "uint8_t", "u16[:]": "mg_sl_u16", "": "void"}
+
+
+def test_every_mcu_extern_has_its_c_on_every_port():
+    """Each extern in lib/mcu.goose is declared in microgoose.h with the C
+    types Goose passes, and defined by the ESP32 HAL and the H7 port. A drift
+    only shows up as a link error, or worse a wrong ABI, in one firmware."""
+    lib = (ROOT / "lib/mcu.goose").read_text(encoding="utf-8")
+    header = (ROOT / "components/microgoose/include/microgoose.h").read_text(encoding="utf-8")
+    ports = {p: (ROOT / p).read_text(encoding="utf-8")
+             for p in ("components/microgoose/mg_hal.c", "ports/stm32h7/src/mg_h7.c")}
+    externs = re.findall(r'^extern fn (\w+)\(([^)]*)\)(?:\s*->\s*([\w\[\]:]+))?\s*=\s*"(\w+)";',
+                         lib, re.M)
+    assert len(externs) == len(re.findall(r"^extern fn ", lib, re.M))
+    protos = {m[1]: (m[0], m[2]) for m in re.findall(r"^(\w+) (mg_\w+)\(([^)]*)\);", header, re.M)}
+    for name, params, ret, c in externs:
+        assert c in protos, f"{name}: no {c} in microgoose.h"
+        c_ret, c_params = protos[c]
+        assert c_ret == C_TYPE[ret or ""], f"{c} returns {c_ret}, Goose says {ret}"
+        g_types = [p.split(":", 1)[1].strip() for p in params.split(",") if p.strip()]
+        c_types = [p.strip().rsplit(" ", 1)[0] for p in c_params.split(",")
+                   if p.strip() and p.strip() != "void"]
+        assert c_types == [C_TYPE[t] for t in g_types], f"{c}: {c_params} vs {params}"
+        for path, src in ports.items():
+            assert re.search(rf"^{re.escape(c_ret)} {c}\(", src, re.M), f"{path} lacks {c}"

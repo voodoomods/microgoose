@@ -37,12 +37,70 @@ Pin numbers are the chip's GPIO numbers on the ESP32s. On the STM32 they are
 | `rgb_init(pin: i32)` | ESP32s: drives a WS2812 through the RMT peripheral. H7: no-op |
 | `rgb(r: i32, g: i32, b: i32)` | 0–255 each |
 
+## ADC
+
+| Function | Returns |
+|---|---|
+| `adc_read_mv(pin: i32)` | the pin's voltage in mV |
+| `adc_read_raw(pin: i32)` | the reading, 0 to 2^`adc_bits()` − 1 |
+| `adc_to_mv(pin: i32, raw: i32)` | a raw reading of that pin in mV |
+| `adc_average_mv(pin: i32, n: i32)` | the mean of `n` readings in mV, steadier than one |
+| `adc_bits()` | 12 on the ESP32s, 16 on the H7 |
+| `adc_range(pin: i32, max_mv: i32)` | sets the narrowest range that reaches `max_mv`; returns its top in mV |
+| `adc_capture(pin: i32, rate_hz: i32, out: u16[:])` | fills `out` with raw readings `rate_hz` apart; returns the rate it kept, in Hz |
+
+Every call returns −1 on a pin without an ADC.
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Pins | GPIO1–10 (ADC1), 11–20 (ADC2) | GPIO32–39 (ADC1); 0, 2, 4, 12–15, 25–27 (ADC2) | PA0–PA7, PB0, PB1, PC0, PC1, PC4, PC5 (pins 0–7, 16, 17, 32, 33, 36, 37) |
+| Ranges (`adc_range`) | 950, 1250, 1750, 3100 mV | 950, 1250, 1750, 2450 mV | 0 to VDDA, measured |
+| mV from | the chip's eFuse calibration | the chip's eFuse calibration | VDDA, measured against the factory-calibrated VREFINT |
+| Fastest capture | about 21 kHz | about 21 kHz | about 230 kHz |
+
+Each pin starts at full range. The classic ESP32 reads nothing below about
+130 mV: lower voltages read as raw 0. Narrowing the range reads small voltages more
+finely: a 1 V signal on the 1250 mV range uses most of the 12 bits.
+
+On the classic ESP32, ADC2 belongs to WiFi while WiFi runs: reads on ADC2
+pins return −1 in a networked program. Use the ADC1 pins (GPIO32–39) there.
+
+`adc_capture` paces its readings with the microsecond clock, polling the
+ADC, so it holds the program until `out` is full. If the ADC can't keep up,
+the readings come back to back and the call returns the rate it reached.
+`adc_to_mv` turns them into millivolts:
+
+```goose
+var wave: u16[>..] = [];
+for i in 500 { wave.push(0); }
+let hz = adc_capture(34, 10000, wave);   // 50 ms of GPIO34 at 10 kHz
+print(hz, " Hz, first ", adc_to_mv(34, wave[0] as i32), " mV");
+```
+
+## DAC
+
+| Function | Notes |
+|---|---|
+| `dac_write(pin: i32, value: i32)` | 0 to 2^`dac_bits()` − 1; `false` on a pin without a DAC |
+| `dac_write_mv(pin: i32, mv: i32)` | the same, in mV |
+| `dac_off(pin: i32)` | stops driving the pin |
+| `dac_bits()` | 8 on the ESP32, 12 on the H7, 0 on the ESP32-S3 |
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Pins | none | GPIO25, GPIO26 | PA4, PA5 (pins 4 and 5) |
+| Output | — | 0 to about 3.3 V | about 20 mV to VDDA; most linear from 0.2 V to VDDA − 0.2 V |
+
+A DAC pin can be read back with the ADC, without a wire: GPIO25 and 26 are
+ADC2 pins on the ESP32, and PA4 and PA5 are ADC1 pins on the H7.
+[`examples/analog.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/analog.goose)
+does this.
+
 ## Sensors and system
 
 | Function | Returns | ESP32-S3 | ESP32 | STM32H7 |
 |---|---|---|---|---|
-| `adc_read_mv(pin: i32)` | `i32` | calibrated mV | calibrated mV | −1 |
-| `chip_temp_c()` | `f32` | °C | −273 (no sensor) | NaN |
+| `chip_temp_c()` | `f32` | °C | −273 (no sensor) | °C, from the factory calibration |
 | `hw_random()` | `u32` | hardware RNG | hardware RNG | xorshift (not secure) |
 | `free_heap()` | `i32` | bytes | bytes | bytes |
 | `cpu_mhz()` | `i32` | 240 | 240 | 400 |

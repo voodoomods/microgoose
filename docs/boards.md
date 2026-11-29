@@ -39,8 +39,13 @@
 - **Memory:** 512 KB AXI SRAM for data stacks. The native stack is in DTCM,
   with an MPU guard below it.
 - **Pins:** `pin_*` numbers are `port × 16 + n` (PA0 = 0, PB5 = 21, PE3 = 67).
+- **Analog:** ADC1 on 14 pins at 16 bits, the DAC on PA4 and PA5, and the
+  temperature sensor, all scaled by VDDA as the chip measures it against its
+  factory-calibrated reference. The ADC runs at 50 MHz, in spec for the rev V
+  chips sold now; rev Y chips (before 2019) are rated for 36 MHz and are
+  untested.
 - **Not available:** threads (no RTOS: `thread_spawn` reports `cannot create
-  thread`), RGB LED, ADC and temperature sensor.
+  thread`) and the RGB LED.
 
 ## No board: emulators
 
@@ -71,7 +76,7 @@ microgoose run hello/main.goose --target s3 --emulate
 - **What it doesn't:** timing. Neither emulator is cycle-accurate, so
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
-  net;`), GPIO, the RGB LED, the ADC or the temperature sensor.
+  net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.
 
 ## Not supported: Arduino Nano (ATmega328P)
 

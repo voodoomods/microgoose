@@ -24,8 +24,43 @@ extern fn pin_read(pin: i32) -> i32 = "mg_pin_read";
 extern fn rgb_init(pin: i32) = "mg_rgb_init";
 extern fn rgb(r: i32, g: i32, b: i32) = "mg_rgb";
 
+// --- ADC ------------------------------------------------------------------
+// Reads fail with -1 on a pin without an ADC (and, on the classic ESP32, on
+// an ADC2 pin while WiFi runs).
+extern fn adc_read_mv(pin: i32) -> i32 = "mg_adc_read_mv";      // calibrated millivolts
+extern fn adc_read_raw(pin: i32) -> i32 = "mg_adc_read_raw";    // 0 .. 2^adc_bits() - 1
+extern fn adc_to_mv(pin: i32, raw: i32) -> i32 = "mg_adc_to_mv";
+extern fn adc_bits() -> i32 = "mg_adc_bits";                    // 12 on the ESP32s, 16 on the H7
+// The narrowest input range that reaches max_mv; returns its top in mV.
+// The ESP32s have 950, 1250, 1750 and full scale; the H7 always reads to VDDA.
+extern fn adc_range(pin: i32, max_mv: i32) -> i32 = "mg_adc_range";
+// Fills `out` with raw readings rate_hz apart and returns the rate it kept,
+// in Hz (lower than asked if the ADC can't keep up), or -1.
+extern fn adc_capture(pin: i32, rate_hz: i32, out: u16[:]) -> i32 = "mg_adc_capture";
+
+// The mean of n readings, in millivolts: steadier than one.
+fn adc_average_mv(pin: i32, n: i32) -> i32 {
+    var sum: i64 = 0;
+    for i: i32 in n {
+        let raw = adc_read_raw(pin);
+        if raw < 0 { return -1; }
+        sum += raw;
+    }
+    if n <= 0 { return -1; }
+    let mean = (sum + n / 2) / n;
+    return adc_to_mv(pin, mean as i32);
+}
+
+// --- DAC ------------------------------------------------------------------
+// The classic ESP32: GPIO25 and GPIO26, 8 bits. The STM32H7: PA4 and PA5
+// (pins 4 and 5), 12 bits. The ESP32-S3 has none: dac_bits() is 0 and
+// writes return false.
+extern fn dac_bits() -> i32 = "mg_dac_bits";
+extern fn dac_write(pin: i32, value: i32) -> bool = "mg_dac_write";   // 0 .. 2^dac_bits() - 1
+extern fn dac_write_mv(pin: i32, mv: i32) -> bool = "mg_dac_write_mv";
+extern fn dac_off(pin: i32) = "mg_dac_off";
+
 // --- sensors and system -------------------------------------------------
-extern fn adc_read_mv(pin: i32) -> i32 = "mg_adc_read_mv";
 extern fn chip_temp_c() -> f32 = "mg_chip_temp_c";
 extern fn hw_random() -> u32 = "mg_random";
 extern fn free_heap() -> i32 = "mg_free_heap";

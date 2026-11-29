@@ -30,6 +30,7 @@
 #include <signal.h>
 
 #include "stm32h7xx_hal.h"
+#include "stm32h7xx_ll_adc.h"   /* the factory-calibration macros */
 
 int goose_main(int argc, char **argv);
 
@@ -486,8 +487,191 @@ int32_t mg_pin_read(int32_t pin) {
 }
 void mg_rgb_init(int32_t pin) { (void)pin; }        /* no WS2812 on this board */
 void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
-int32_t mg_adc_read_mv(int32_t pin) { (void)pin; return -1; }
-float mg_chip_temp_c(void) { return NAN; }
+/* ---- ADC and DAC --------------------------------------------------------
+   ADC1 reads the pins, 16 bits. ADC3 reads the chip's own VREFINT, which
+   with its factory calibration gives VDDA (the reference every reading is
+   relative to), and its temperature sensor.
+
+   Clock: the bus clock (AHB, 200 MHz) / 4, synchronous: 50 MHz, which the
+   rev V chips (REV_ID 0x2003, all current ones) take. Rev Y chips (before
+   2019) are rated for 36 MHz and are untested. per_ck (the HSI) as an
+   asynchronous clock left calibration hanging on a rev V chip.
+
+   Every wait gives up after 10 ms, so a chip (or an emulator) whose ADC
+   never answers reads -1 instead of hanging. Single-threaded: no locks. */
+typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_u16;   /* Goose's sl_u16: see microgoose.h */
+
+#define ADC_SMP_PIN  5u   /* 64.5 cycles: sources up to a few kOhm */
+#define ADC_SMP_INT  7u   /* 810.5 cycles: VREFINT and the sensor need > 9 us */
+#define ADC_FULL     65535
+static int8_t s_adc1, s_adc3;         /* 0 not tried, 1 running, -1 failed */
+static int32_t s_vdda_mv = 3300;      /* until ADC3 has measured it */
+
+static int adc_wait(volatile uint32_t *reg, uint32_t mask, uint32_t want) {
+    uint32_t t0 = HAL_GetTick();
+    while ((*reg & mask) != want)
+        if (HAL_GetTick() - t0 > 10) return 0;
+    return 1;
+}
+
+static int adc_power_up(ADC_TypeDef *a) {
+    int rev_v = HAL_GetREVID() > 0x1003;
+    a->CR &= ~ADC_CR_DEEPPWD;
+    a->CR |= ADC_CR_ADVREGEN;
+    HAL_Delay(1);                                         /* > 10 us start-up */
+    if (rev_v && !adc_wait(&a->ISR, ADC_ISR_LDORDY, ADC_ISR_LDORDY)) return 0;
+    a->CR = (a->CR & ~ADC_CR_BOOST) | (rev_v ? ADC_CR_BOOST : ADC_CR_BOOST_0);   /* 50 MHz in */
+    a->CR = (a->CR & ~ADC_CR_ADCALDIF) | ADC_CR_ADCALLIN;  /* single-ended, with linearity */
+    a->CR |= ADC_CR_ADCAL;
+    if (!adc_wait(&a->CR, ADC_CR_ADCAL, 0)) return 0;
+    a->ISR = ADC_ISR_ADRDY;
+    a->CR |= ADC_CR_ADEN;
+    if (!adc_wait(&a->ISR, ADC_ISR_ADRDY, ADC_ISR_ADRDY)) return 0;
+    a->CFGR = ADC_CFGR_JQDIS | ADC_CFGR_OVRMOD;   /* 16 bits, software start, one at a time */
+    return 1;
+}
+
+static int adc_convert(ADC_TypeDef *a, uint32_t ch, uint32_t smp) {
+    volatile uint32_t *smpr = ch < 10 ? &a->SMPR1 : &a->SMPR2;
+    uint32_t sh = 3 * (ch % 10);
+    a->PCSEL |= 1u << ch;
+    *smpr = (*smpr & ~(7u << sh)) | (smp << sh);
+    a->SQR1 = ch << ADC_SQR1_SQ1_Pos;             /* one conversion */
+    a->ISR = ADC_ISR_EOC;
+    a->CR |= ADC_CR_ADSTART;
+    if (!adc_wait(&a->ISR, ADC_ISR_EOC, ADC_ISR_EOC)) return -1;
+    return (int)(a->DR & 0xFFFFu);
+}
+
+static int adc3_up(void) {
+    if (!s_adc3) {
+        RCC->AHB4ENR |= RCC_AHB4ENR_ADC3EN;
+        (void)RCC->AHB4ENR;
+        ADC3_COMMON->CCR = (ADC3_COMMON->CCR & ~(ADC_CCR_CKMODE | ADC_CCR_PRESC))
+                         | (3u << ADC_CCR_CKMODE_Pos) | ADC_CCR_VREFEN | ADC_CCR_TSEN;
+        s_adc3 = adc_power_up(ADC3) ? 1 : -1;
+        int ref = s_adc3 > 0 ? adc_convert(ADC3, 19, ADC_SMP_INT) : -1;   /* VREFINT */
+        if (ref > 0) {
+            int32_t v = (int32_t)__LL_ADC_CALC_VREFANALOG_VOLTAGE(ref, LL_ADC_RESOLUTION_16B);
+            if (v > 1600 && v < 3700) s_vdda_mv = v;
+        }
+    }
+    return s_adc3 > 0;
+}
+
+/* The ADC1 channel of a pin (port x 16 + n), or -1. PC2 and PC3 are left
+   out: on this package their analog pads sit behind a switch. */
+static int adc_channel(int32_t pin) {
+    switch (pin) {
+    case 0: return 16;  case 1: return 17;  case 2: return 14;  case 3: return 15;   /* PA0-3 */
+    case 4: return 18;  case 5: return 19;  case 6: return 3;   case 7: return 7;    /* PA4-7 */
+    case 16: return 9;  case 17: return 5;                                            /* PB0-1 */
+    case 32: return 10; case 33: return 11; case 36: return 4;  case 37: return 8;   /* PC0,1,4,5 */
+    default: return -1;
+    }
+}
+
+static void pin_analog(int32_t pin) {
+    GPIO_TypeDef *g = port_of(pin);
+    GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_ANALOG, .Pull = GPIO_NOPULL };
+    if (g) HAL_GPIO_Init(g, &c);
+}
+
+/* The pin's channel with ADC1 running and the pin analog, or -1. */
+static int adc_pin(int32_t pin) {
+    int ch = adc_channel(pin);
+    if (ch < 0) return -1;
+    if (!s_adc1) {
+        adc3_up();                                    /* for VDDA */
+        RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
+        (void)RCC->AHB1ENR;
+        ADC12_COMMON->CCR = (ADC12_COMMON->CCR & ~(ADC_CCR_CKMODE | ADC_CCR_PRESC))
+                          | (3u << ADC_CCR_CKMODE_Pos);         /* hclk / 4 */
+        s_adc1 = adc_power_up(ADC1) ? 1 : -1;
+    }
+    if (s_adc1 < 0) return -1;
+    pin_analog(pin);
+    return ch;
+}
+
+int32_t mg_adc_read_raw(int32_t pin) {
+    int ch = adc_pin(pin);
+    return ch < 0 ? -1 : adc_convert(ADC1, (uint32_t)ch, ADC_SMP_PIN);
+}
+int32_t mg_adc_to_mv(int32_t pin, int32_t raw) {
+    if (adc_channel(pin) < 0 || raw < 0 || raw > ADC_FULL) return -1;
+    return (int32_t)(((int64_t)raw * s_vdda_mv + ADC_FULL / 2) / ADC_FULL);
+}
+int32_t mg_adc_read_mv(int32_t pin) {
+    int32_t raw = mg_adc_read_raw(pin);
+    return raw < 0 ? -1 : mg_adc_to_mv(pin, raw);
+}
+int32_t mg_adc_bits(void) { return 16; }
+int32_t mg_adc_range(int32_t pin, int32_t max_mv) {
+    (void)max_mv;                                 /* one range: 0 .. VDDA */
+    return adc_pin(pin) < 0 ? -1 : s_vdda_mv;
+}
+int32_t mg_adc_capture(int32_t pin, int32_t rate_hz, mg_sl_u16 out) {
+    int ch = adc_pin(pin);
+    if (ch < 0 || rate_hz <= 0 || out.len <= 0) return -1;
+    int64_t t0 = mg_micros(), last = t0, k;
+    for (k = 0; k < out.len; k++) {
+        int64_t due = t0 + k * 1000000 / rate_hz, now;
+        while ((now = mg_micros()) < due) {}
+        int raw = adc_convert(ADC1, (uint32_t)ch, ADC_SMP_PIN);
+        if (raw < 0) return -1;
+        out.data[k] = (uint16_t)raw;
+        last = now;
+    }
+    if (k < 2 || last == t0) return rate_hz;
+    return (int32_t)(((k - 1) * 1000000 + (last - t0) / 2) / (last - t0));
+}
+
+float mg_chip_temp_c(void) {
+    int raw = adc3_up() ? adc_convert(ADC3, 18, ADC_SMP_INT) : -1;
+    if (raw < 0) return NAN;
+    /* ST's __LL_ADC_CALC_TEMPERATURE, in float: the two factory points were
+       read at VDDA = TEMPSENSOR_CAL_VREFANALOG. */
+    float at_cal = (float)raw * (float)s_vdda_mv / (float)TEMPSENSOR_CAL_VREFANALOG;
+    float c1 = (float)*TEMPSENSOR_CAL1_ADDR, c2 = (float)*TEMPSENSOR_CAL2_ADDR;
+    if (c2 <= c1) return NAN;
+    return (float)TEMPSENSOR_CAL1_TEMP
+         + (at_cal - c1) * (float)(TEMPSENSOR_CAL2_TEMP - TEMPSENSOR_CAL1_TEMP) / (c2 - c1);
+}
+
+/* DAC1: PA4 (channel 1) and PA5 (channel 2), 12 bits, output buffer on.
+   Measured on a rev V chip: 0 mV gives about 20 mV, 600-3000 mV within
+   2 mV; ST specifies the buffer's linearity from 0.2 V to VDDA - 0.2 V. */
+static uint8_t s_dac_on;
+static int dac_channel(int32_t pin) { return pin == 4 ? 0 : pin == 5 ? 1 : -1; }
+int32_t mg_dac_bits(void) { return 12; }
+uint8_t mg_dac_write(int32_t pin, int32_t value) {
+    int c = dac_channel(pin);
+    if (c < 0) return 0;
+    value = value < 0 ? 0 : value > 4095 ? 4095 : value;
+    if (!(s_dac_on & (1u << c))) {
+        RCC->APB1LENR |= RCC_APB1LENR_DAC12EN;
+        (void)RCC->APB1LENR;
+        pin_analog(pin);
+        DAC1->MCR &= c ? ~DAC_MCR_MODE2 : ~DAC_MCR_MODE1;     /* normal, buffered, to the pin */
+        DAC1->CR |= c ? DAC_CR_EN2 : DAC_CR_EN1;
+        s_dac_on |= (uint8_t)(1u << c);
+    }
+    if (c) DAC1->DHR12R2 = (uint32_t)value;
+    else DAC1->DHR12R1 = (uint32_t)value;
+    return 1;
+}
+uint8_t mg_dac_write_mv(int32_t pin, int32_t mv) {
+    adc3_up();                                       /* VDDA, for the scale */
+    return mg_dac_write(pin, (int32_t)(((int64_t)mv * 4095 + s_vdda_mv / 2) / s_vdda_mv));
+}
+void mg_dac_off(int32_t pin) {
+    int c = dac_channel(pin);
+    if (c < 0 || !(s_dac_on & (1u << c))) return;
+    DAC1->CR &= c ? ~DAC_CR_EN2 : ~DAC_CR_EN1;
+    s_dac_on &= (uint8_t)~(1u << c);
+}
 uint32_t mg_random(void) {
     static uint32_t x;
     if (!x) x = cycles() | 1;
