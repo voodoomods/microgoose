@@ -7,7 +7,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/timers.h"
 #include "hal/gpio_ll.h"
+#include "esp_twai.h"
+#include "esp_twai_onchip.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
 #include "driver/ledc.h"
@@ -939,6 +942,249 @@ int64_t mg_event_dropped(void) {
     int64_t n = s_ev_dropped;
     portEXIT_CRITICAL(&s_ev_mux);
     return n;
+}
+
+/* ---- CAN (TWAI) -----------------------------------------------------------
+   Classic CAN on the chip's one TWAI controller, bus 0. ESP-IDF's driver
+   hands received frames only to an ISR callback, which copies them into a
+   ring here; it also keeps a pointer to each sent frame's data until the
+   frame is done, so sending uses a pool of slots, each freed by the TX-done
+   callback. Loopback is the driver's self test (no ACK needed) with the
+   controller hearing its own frames: with tx == rx it needs no transceiver,
+   as ESP-IDF's own tests do it. tx == rx is open-drain with the pull-up,
+   so boards that each do that can share one wire as a bus, for testing.
+   Listen-only reads error passive (REC 128): ESP-IDF sets that to keep an
+   erratum from sending a dominant error frame. */
+#define CAN_RXQ 64              /* frames the receive ring holds */
+#define CAN_TXS 16              /* frames waiting to go out */
+#define CAN_FLAG_EXT 1
+#define CAN_FLAG_RTR 2
+typedef struct { uint32_t id; uint8_t flags, len, data[8]; } can_frame_t;
+static struct {
+    twai_node_handle_t node;
+    can_frame_t rx[CAN_RXQ + 1];
+    volatile uint32_t rx_head, rx_tail;
+    volatile int64_t dropped;
+    twai_frame_t tx[CAN_TXS];
+    uint8_t txbuf[CAN_TXS][8];
+    volatile uint32_t tx_busy;              /* a bit per slot */
+    SemaphoreHandle_t rx_sem, tx_sem;
+    can_frame_t last;
+    int mode;
+} s_can;
+static portMUX_TYPE s_can_mux = portMUX_INITIALIZER_UNLOCKED;
+static _lock_t s_can_lock;
+
+static IRAM_ATTR bool can_rx_cb(twai_node_handle_t h, const twai_rx_done_event_data_t *e, void *u) {
+    (void)e; (void)u;
+    uint8_t buf[8];
+    twai_frame_t f = { .buffer = buf, .buffer_len = sizeof buf };
+    if (twai_node_receive_from_isr(h, &f) != ESP_OK) return false;
+    BaseType_t woken = pdFALSE;
+    portENTER_CRITICAL_ISR(&s_can_mux);
+    uint32_t next = (s_can.rx_head + 1) % (CAN_RXQ + 1);
+    if (next == s_can.rx_tail) {
+        s_can.dropped++;
+    } else {
+        can_frame_t *c = &s_can.rx[s_can.rx_head];
+        c->id = f.header.id;
+        c->flags = (uint8_t)((f.header.ide ? CAN_FLAG_EXT : 0) | (f.header.rtr ? CAN_FLAG_RTR : 0));
+        c->len = (uint8_t)(f.header.dlc > 8 ? 8 : f.header.dlc);
+        if (!f.header.rtr) for (int i = 0; i < c->len; i++) c->data[i] = buf[i];
+        s_can.rx_head = next;
+    }
+    portEXIT_CRITICAL_ISR(&s_can_mux);
+    xSemaphoreGiveFromISR(s_can.rx_sem, &woken);
+    return woken == pdTRUE;
+}
+
+static IRAM_ATTR bool can_tx_cb(twai_node_handle_t h, const twai_tx_done_event_data_t *e, void *u) {
+    (void)h; (void)u;
+    int k = (int)(e->done_tx_frame - s_can.tx);
+    BaseType_t woken = pdFALSE;
+    if (k >= 0 && k < CAN_TXS) {
+        portENTER_CRITICAL_ISR(&s_can_mux);
+        s_can.tx_busy &= ~(1u << k);
+        portEXIT_CRITICAL_ISR(&s_can_mux);
+        xSemaphoreGiveFromISR(s_can.tx_sem, &woken);
+    }
+    return woken == pdTRUE;
+}
+
+int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode) {
+    if (!GPIO_IS_VALID_GPIO(rx) || bitrate <= 0 || mode < 0 || mode > 2 || !pin_free(rx) || (mode != 2 && !pin_free(tx))) return -1;
+    if (mode != 2 && !GPIO_IS_VALID_OUTPUT_GPIO(tx)) return -1;
+    int32_t got = -1;
+    _lock_acquire(&s_can_lock);
+    if (!s_can.node) {
+        esp_log_level_set("esp_twai", ESP_LOG_NONE);   /* a bitrate it can't make: -1 says so */
+        if (!s_can.rx_sem) s_can.rx_sem = xSemaphoreCreateBinary();
+        if (!s_can.tx_sem) s_can.tx_sem = xSemaphoreCreateBinary();
+        if (mode != 2) gpio_reset_pin((gpio_num_t)tx);
+        if (rx != tx || mode == 2) gpio_reset_pin((gpio_num_t)rx);
+        twai_onchip_node_config_t c = {
+            .io_cfg = { .tx = mode == 2 ? GPIO_NUM_NC : (gpio_num_t)tx, .rx = (gpio_num_t)rx,
+                        .quanta_clk_out = GPIO_NUM_NC, .bus_off_indicator = GPIO_NUM_NC },
+            .bit_timing = { .bitrate = (uint32_t)bitrate },
+            .fail_retry_cnt = -1,                 /* resend until acknowledged, as CAN does */
+            .tx_queue_depth = CAN_TXS,
+            .flags = { .enable_self_test = mode == 1, .enable_loopback = mode == 1,
+                       .enable_listen_only = mode == 2 },
+        };
+        twai_event_callbacks_t cb = { .on_rx_done = can_rx_cb, .on_tx_done = can_tx_cb };
+        twai_node_handle_t n = NULL;
+        if (s_can.rx_sem && s_can.tx_sem && twai_new_node_onchip(&c, &n) == ESP_OK) {
+            s_can.rx_head = s_can.rx_tail = 0;
+            s_can.dropped = 0;
+            s_can.tx_busy = 0;
+            s_can.mode = mode;
+            if (tx == rx && mode != 2) gpio_od_enable((gpio_num_t)tx);  /* a wire boards can share */
+            if (twai_node_register_event_callbacks(n, &cb, NULL) == ESP_OK && twai_node_enable(n) == ESP_OK) {
+                s_can.node = n;
+                got = 0;
+            } else {
+                twai_node_delete(n);
+            }
+        }
+    }
+    _lock_release(&s_can_lock);
+    return got;
+}
+
+uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32_t timeout_ms) {
+    if (bus != 0 || !s_can.node || data.len < 0 || data.len > 8 || id < 0 || flags < 0 || flags > 3) return 0;
+    if ((uint32_t)id > ((flags & CAN_FLAG_EXT) ? 0x1FFFFFFFu : 0x7FFu)) return 0;
+    int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    for (;;) {
+        int k = -1;
+        portENTER_CRITICAL(&s_can_mux);
+        for (int i = 0; i < CAN_TXS; i++)
+            if (!(s_can.tx_busy >> i & 1)) { k = i; s_can.tx_busy |= 1u << i; break; }
+        portEXIT_CRITICAL(&s_can_mux);
+        if (k >= 0) {
+            twai_frame_t *f = &s_can.tx[k];
+            int rtr = flags & CAN_FLAG_RTR;
+            memset(f, 0, sizeof *f);
+            f->header.id = (uint32_t)id;
+            f->header.ide = (flags & CAN_FLAG_EXT) != 0;
+            f->header.rtr = rtr != 0;
+            f->header.dlc = (uint16_t)data.len;
+            if (!rtr) memcpy(s_can.txbuf[k], data.data, (size_t)data.len);
+            f->buffer = s_can.txbuf[k];
+            f->buffer_len = rtr ? 0 : (size_t)data.len;
+            if (twai_node_transmit(s_can.node, f, 0) == ESP_OK) return 1;
+            portENTER_CRITICAL(&s_can_mux);
+            s_can.tx_busy &= ~(1u << k);
+            portEXIT_CRITICAL(&s_can_mux);
+            return 0;                                /* bus off, or listen-only */
+        }
+        int64_t left = until - esp_timer_get_time();
+        if (left <= 0) return 0;
+        TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
+        xSemaphoreTake(s_can.tx_sem, t);
+    }
+}
+
+int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
+    if (bus != 0 || !s_can.node) return -1;
+    int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    for (;;) {
+        int got = 0;
+        portENTER_CRITICAL(&s_can_mux);
+        if (s_can.rx_tail != s_can.rx_head) {
+            s_can.last = s_can.rx[s_can.rx_tail];
+            s_can.rx_tail = (s_can.rx_tail + 1) % (CAN_RXQ + 1);
+            got = 1;
+        }
+        portEXIT_CRITICAL(&s_can_mux);
+        if (got) {
+            if (!(s_can.last.flags & CAN_FLAG_RTR))
+                for (int i = 0; i < s_can.last.len && i < out.len; i++) out.data[i] = s_can.last.data[i];
+            return s_can.last.len;
+        }
+        int64_t left = until - esp_timer_get_time();
+        if (left <= 0) return -1;
+        TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
+        xSemaphoreTake(s_can.rx_sem, t);
+    }
+}
+
+int32_t mg_can_last_id(int32_t bus) { return bus == 0 ? (int32_t)s_can.last.id : -1; }
+int32_t mg_can_last_flags(int32_t bus) { return bus == 0 ? s_can.last.flags : -1; }
+
+int32_t mg_can_available(int32_t bus) {
+    if (bus != 0 || !s_can.node) return 0;
+    portENTER_CRITICAL(&s_can_mux);
+    int32_t n = (int32_t)((s_can.rx_head + CAN_RXQ + 1 - s_can.rx_tail) % (CAN_RXQ + 1));
+    portEXIT_CRITICAL(&s_can_mux);
+    return n;
+}
+
+int64_t mg_can_dropped(int32_t bus) {
+    if (bus != 0) return -1;
+    portENTER_CRITICAL(&s_can_mux);
+    int64_t n = s_can.dropped;
+    portEXIT_CRITICAL(&s_can_mux);
+    return n;
+}
+
+/* One filter: frames of the given kind (CAN_EXT in flags, or not) whose id
+   matches `id` on the bits set in `mask`. All zero accepts everything. */
+uint8_t mg_can_filter(int32_t bus, int32_t id, int32_t mask, int32_t flags) {
+    if (bus != 0 || !s_can.node) return 0;
+    int ext = (flags & CAN_FLAG_EXT) != 0;
+    uint32_t lim = ext ? 0x1FFFFFFFu : 0x7FFu;
+    if ((uint32_t)id & ~lim || (uint32_t)mask & ~lim) return 0;
+    _lock_acquire(&s_can_lock);
+    twai_mask_filter_config_t f = { .id = (uint32_t)id, .mask = (uint32_t)mask, .is_ext = ext };
+    int ok = twai_node_disable(s_can.node) == ESP_OK;
+    ok = ok && twai_node_config_mask_filter(s_can.node, 0, &f) == ESP_OK;
+    ok = twai_node_enable(s_can.node) == ESP_OK && ok;
+    _lock_release(&s_can_lock);
+    return (uint8_t)ok;
+}
+
+static int can_info(int32_t bus, twai_node_status_t *st) {
+    return bus == 0 && s_can.node && twai_node_get_info(s_can.node, st, NULL) == ESP_OK;
+}
+int32_t mg_can_state(int32_t bus) {
+    twai_node_status_t st;
+    return can_info(bus, &st) ? (int32_t)st.state : -1;
+}
+int32_t mg_can_tx_errors(int32_t bus) {
+    twai_node_status_t st;
+    return can_info(bus, &st) ? st.tx_error_count : -1;
+}
+int32_t mg_can_rx_errors(int32_t bus) {
+    twai_node_status_t st;
+    return can_info(bus, &st) ? st.rx_error_count : -1;
+}
+
+uint8_t mg_can_recover(int32_t bus) {
+    if (bus != 0 || !s_can.node) return 0;
+    return twai_node_recover(s_can.node) == ESP_OK;
+}
+
+/* The driver's ISR defers xEventGroupSetBitsFromISR to the timer task, and
+   twai_node_delete frees that event group: closing right after a frame
+   crashed the S3 in the timer task. A function queued behind those calls
+   runs after them, so once it has run, the delete is safe. */
+static void can_barrier(void *sem, uint32_t unused) { (void)unused; xSemaphoreGive((SemaphoreHandle_t)sem); }
+
+void mg_can_close(int32_t bus) {
+    if (bus != 0) return;
+    _lock_acquire(&s_can_lock);
+    if (s_can.node) {
+        twai_node_transmit_wait_all_done(s_can.node, 100);   /* unacknowledged frames: give up */
+        twai_node_disable(s_can.node);                       /* no more interrupts */
+        xSemaphoreTake(s_can.tx_sem, 0);
+        if (xTimerPendFunctionCall(can_barrier, s_can.tx_sem, 0, pdMS_TO_TICKS(100)) == pdPASS)
+            xSemaphoreTake(s_can.tx_sem, pdMS_TO_TICKS(100));
+        twai_node_delete(s_can.node);
+        s_can.node = NULL;
+        s_can.tx_busy = 0;
+    }
+    _lock_release(&s_can_lock);
 }
 
 /* ---- misc ---------------------------------------------------------------- */

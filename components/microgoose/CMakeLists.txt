@@ -8,7 +8,7 @@ idf_component_register(
          "mg_fs_flash.c" "third_party/littlefs/lfs.c" "third_party/littlefs/lfs_util.c"
     INCLUDE_DIRS "include" "compat"
     PRIV_INCLUDE_DIRS "third_party/monocypher" "third_party/littlefs"
-    REQUIRES esp_partition esp_driver_gpio esp_driver_rmt esp_driver_ledc esp_driver_tsens esp_driver_dac esp_driver_uart
+    REQUIRES esp_partition esp_driver_gpio esp_driver_rmt esp_driver_ledc esp_driver_tsens esp_driver_dac esp_driver_uart esp_driver_twai
              esp_driver_i2c esp_driver_spi esp_adc esp_timer
              esp_hw_support esp_system freertos heap pthread vfs
              # networking (mg_net.c, `import net;`); linked only when a program uses it
