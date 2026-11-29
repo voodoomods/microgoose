@@ -12,3 +12,8 @@ compiles programs with it. Goose is not included in this distribution.
 This product includes Monocypher 4.0.2 (https://monocypher.org), by Loup
 Vaillant and its contributors, in components/microgoose/third_party/monocypher,
 used under the 2-clause BSD license (see its LICENCE.md there).
+
+This product includes littlefs 2.11.3 (https://github.com/littlefs-project/littlefs),
+Copyright (c) 2022, The littlefs authors, and Copyright (c) 2017, Arm
+Limited, in components/microgoose/third_party/littlefs, used under the
+3-clause BSD license (see its LICENSE.md there).

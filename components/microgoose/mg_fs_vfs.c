@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
-/* MicroGoose on ESP-IDF: mounts the RAM filesystem (mg_fs.c) at /mg, and
+/* MicroGoose on ESP-IDF: mounts the RAM filesystem (mg_fs.c) at /mg, with
+   the "storage" partition as its flash/ folder (mg_fs_flash.c), and
    gives stderr its own console device that shows its text in red, so a
    program's diagnostics and timings can be told from its output. */
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "esp_partition.h"
 #include "esp_vfs.h"
 
 #include "mg_fs.h"
@@ -30,7 +32,7 @@ static int v_unlink(void *c, const char *p) { (void)c; return mgfs_unlink(p); }
 static int v_rename(void *c, const char *a, const char *b) { (void)c; return mgfs_rename(a, b); }
 static int v_mkdir(void *c, const char *p, mode_t m) { (void)c; (void)m; return mgfs_mkdir(p); }
 static int v_rmdir(void *c, const char *p) { (void)c; return mgfs_rmdir(p); }
-static int v_fsync(void *c, int fd) { (void)c; (void)fd; return 0; }
+static int v_fsync(void *c, int fd) { (void)c; return mgfs_fsync(fd); }
 
 /* ESP-IDF's DIR must come first: the VFS keeps its own fields in it. */
 typedef struct { DIR vfs; mgfs_dir_t *d; } v_dir_t;
@@ -92,6 +94,32 @@ static ssize_t e_write(void *c, int fd, const void *d, size_t n) {
     return (ssize_t)n;
 }
 
+/* ---- flash/: the storage partition ---- */
+static int p_read(void *c, uint32_t off, void *dst, size_t n) {
+    return esp_partition_read(c, off, dst, n) == ESP_OK ? 0 : -1;
+}
+static int p_prog(void *c, uint32_t off, const void *src, size_t n) {
+    return esp_partition_write(c, off, src, n) == ESP_OK ? 0 : -1;
+}
+static int p_erase(void *c, uint32_t off, size_t n) {
+    return esp_partition_erase_range(c, off, n) == ESP_OK ? 0 : -1;
+}
+
+static void mount_flash(void) {
+    const esp_partition_t *part = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS, "storage");
+    if (!part) return;                   /* an older partition table: no flash/ */
+    mgfs_flash_dev_t dev = { (void *)part, p_read, p_prog, p_erase, 4096,
+                             (uint32_t)(part->size / 4096) };
+    int r = mgfs_flash_mount(&dev);
+    size_t used = 0, total = 0;
+    if (!r)
+        printf("[microgoose] flash/ could not be mounted; files there will not keep\n");
+    else if (r == 2 && mgfs_flash_usage(&used, &total))
+        printf("[microgoose] flash/ is new: %u KB for files that survive a reset\n",
+               (unsigned)(total / 1024));
+}
+
 void mg_fs_mount(void) {
     static const esp_vfs_t fs = {
         .flags = ESP_VFS_FLAG_CONTEXT_PTR,
@@ -105,6 +133,7 @@ void mg_fs_mount(void) {
         .open_p = e_open, .close_p = e_close, .write_p = e_write, .fstat_p = e_fstat,
     };
     mgfs_init();
+    mount_flash();
     if (esp_vfs_register("/mg", &fs, NULL) != ESP_OK)
         printf("[microgoose] could not mount the file tree at /mg\n");
     mgfs_attach_stdin();

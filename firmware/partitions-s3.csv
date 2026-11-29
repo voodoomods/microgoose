@@ -1,0 +1,12 @@
+# MicroGoose flash layout for the 16 MB ESP32-S3: two 1.9 MB app slots (an
+# update over WiFi goes to the one not running; a failed one falls back),
+# and the other 12 MB as storage for flash/, the files that survive a
+# reset (LittleFS). A USB flash always writes ota_0 and boots it, and
+# leaves storage alone.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x4000
+otadata,  data, ota,      0xd000,   0x2000
+phy_init, data, phy,      0xf000,   0x1000
+ota_0,    app,  ota_0,    0x10000,  0x1F0000
+ota_1,    app,  ota_1,    0x200000, 0x1F0000
+storage,  data, littlefs, 0x3F0000, 0xC10000

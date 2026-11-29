@@ -13,6 +13,7 @@
    (a 16 KB window: about 60 KB each, in PSRAM but the task's stack). One
    without, such as a WROOM-32, serves one with a 4 KB window (about 20 KB,
    plus the task's stack): SFTP moves 2 KB per request there. */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -86,6 +87,12 @@ static void info(void (*line)(void *, const char *), void *ctx) {
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         line(ctx, b);
     }
+    size_t used, total;
+    if (mgfs_flash_usage(&used, &total)) {
+        snprintf(b, sizeof b, "flash/:   %u KB used of %u KB", (unsigned)(used / 1024),
+                 (unsigned)(total / 1024));
+        line(ctx, b);
+    }
     if (mg_net_wifi_ip(ip, sizeof ip) > 0) {
         snprintf(b, sizeof b, "address:  %s (%s.local), %d dBm", ip, mg_net_hostname(),
                  mg_net_wifi_rssi());
@@ -116,13 +123,31 @@ static int io_read(void *ctx, void *buf, size_t n, int timeout_ms) {
     int got = recv(s, buf, n, 0);
     return got < 0 ? -1 : got;
 }
+/* lwIP fails a send with ENOMEM when WiFi has no RAM left for the packet,
+   which on a board without PSRAM happens while the program uses most of
+   it. That passes as the client acknowledges what was sent: wait for it. */
+#define SEND_PATIENCE_US (10 * 1000000LL)
 static int io_write(void *ctx, const void *buf, size_t n) {
     int s = (int)(intptr_t)ctx;
     size_t at = 0;
+    int64_t give_up = 0;
     while (at < n) {                                  /* SO_SNDTIMEO ends a stuck one */
         int k = send(s, (const char *)buf + at, n - at, 0);
-        if (k <= 0) return -1;
-        at += (size_t)k;
+        if (k > 0) {
+            at += (size_t)k;
+            give_up = 0;
+            continue;
+        }
+        if (k < 0 && (errno == ENOMEM || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            int64_t now = esp_timer_get_time();
+            if (!give_up) give_up = now + SEND_PATIENCE_US;
+            if (now < give_up) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
+            ESP_LOGW(TAG, "ssh: dropped a connection: no RAM to send in for 10 s");
+        }
+        return -1;
     }
     return (int)n;
 }
@@ -243,7 +268,7 @@ int mg_ssh_start(void) {
         s_cfg.window = SMALL_WINDOW;
         s_cfg.max_packet = SMALL_PACKET;
         s_max_conns = 1;
-        s_need = 5 * SMALL_WINDOW + CONN_STACK;
+        s_need = 4 * SMALL_WINDOW + CONN_STACK;    /* an SFTP session peaks near this */
     }
 
     int lst = socket(AF_INET, SOCK_STREAM, 0);
