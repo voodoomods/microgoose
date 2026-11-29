@@ -13,6 +13,19 @@
   how many data stacks waited.
   The benchmark findings now cover the correctness issues the baseline
   turned up, and `bench/run.py --dir` keeps runs out of the report.
+- Velxio: `microgoose velxio FILE` builds a program for the classic ESP32
+  and writes the two files [Velxio](https://velxio.dev) loads, the flash
+  image and the circuit beside the program (`diagram.json`), so it runs in
+  the browser wired to LEDs, buttons, knobs and servos. Three examples come
+  with circuits: `velxio/traffic` (GPIO and pin interrupts),
+  `velxio/dimmer` (ADC, PWM to an LED and a servo) and `velxio/rainbow`
+  (a NeoPixel over RMT). `microgoose new NAME --example velxio/traffic`
+  copies the whole example folder.
+- PWM on the ESP32s: `pwm_pulse_us` no longer trusts a frequency readback
+  more than an eighth off what was asked. QEMU's LEDC, as in Velxio, reads
+  back a tenth of the real frequency, so servo pulses came out a tenth as
+  long and a servo never moved. On a chip the readback is within rounding,
+  and is used as before.
 - Benchmarks (`bench/`, docs under Benchmarks): MicroGoose against native
   C on all three boards, with the same clocks, RTOS settings, priorities
   and stacks. They measure compute, the clock, typed queues, round trips,

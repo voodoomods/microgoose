@@ -86,6 +86,33 @@ microgoose run hello/main.goose --target s3 --emulate
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
   net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.
 
+## In a browser: Velxio
+
+[Velxio](https://velxio.dev) simulates an ESP32 in the browser, wired to
+LEDs, buttons, knobs, servos, NeoPixels and displays on a canvas, so you
+can see a program's pins as well as its output. `microgoose velxio` builds
+a program for the classic ESP32 and writes what Velxio loads:
+
+```bash
+microgoose new lights --example velxio/traffic
+microgoose velxio lights/main.goose
+```
+
+- **`lights-esp32.bin`**: the whole flash chip, as for `--emulate`, without
+  its erased tail (Velxio fills that back in). Load it with **File > Upload
+  firmware**.
+- **`lights-circuit.zip`**: the `diagram.json` beside the program, as a
+  project for **File > Import project**. Without one, add an *ESP32 DevKit
+  V1* board by hand.
+
+The `velxio/` examples (`traffic`, `dimmer`, `rainbow`) come with their
+circuits; see `examples/velxio/README.md`. They have run in Velxio's
+open-source build (its container image, November 2026), with GPIO, pin
+interrupts, the ADC, PWM to an LED and a servo, and a WS2812 through RMT
+all showing on the canvas. Velxio runs the firmware in its own QEMU, so
+timing is approximate, and a PWM pin at 100% duty (held high, its wave
+stopped) shows as off.
+
 ## Not supported: Arduino Nano (ATmega328P)
 
 Stock Goose needs 64-bit `double`, assumes 8-byte pointers, and needs more

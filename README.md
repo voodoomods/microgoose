@@ -36,7 +36,10 @@ output until the program exits. `build` stops after the firmware.
 input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same
 firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
-[Renode](https://renode.io) for the H7.
+[Renode](https://renode.io) for the H7. To watch the pins as well,
+`microgoose velxio` builds for [Velxio](https://velxio.dev), which runs an
+ESP32 in the browser wired to LEDs, buttons, knobs and servos; the
+`velxio/` examples come with their circuits.
 
 ## Writing hardware code
 

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "author": "MicroGoose",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-velxio-esp32", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-resistor", "id": "r1", "top": 110, "left": -150, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 140, "left": -150, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r3", "top": 170, "left": -150, "rotate": 0, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "red", "top": 20, "left": -260, "attrs": { "color": "red" } },
+    { "type": "wokwi-led", "id": "yellow", "top": 90, "left": -260, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-led", "id": "green", "top": 160, "left": -260, "attrs": { "color": "green" } },
+    { "type": "wokwi-pushbutton", "id": "btn", "top": 250, "left": -190, "attrs": { "color": "blue", "label": "cross" } }
+  ],
+  "connections": [
+    [ "esp32:25", "r1:2", "red", [] ],
+    [ "r1:1", "red:A", "red", [] ],
+    [ "esp32:26", "r2:2", "orange", [] ],
+    [ "r2:1", "yellow:A", "orange", [] ],
+    [ "esp32:27", "r3:2", "green", [] ],
+    [ "r3:1", "green:A", "green", [] ],
+    [ "red:C", "esp32:GND", "black", [] ],
+    [ "yellow:C", "esp32:GND", "black", [] ],
+    [ "green:C", "esp32:GND", "black", [] ],
+    [ "btn:1.r", "esp32:14", "blue", [] ],
+    [ "btn:2.r", "esp32:GND", "black", [] ]
+  ]
+}

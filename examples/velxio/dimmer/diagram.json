@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "author": "MicroGoose",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-velxio-esp32", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "knob", "top": 40, "left": -170, "attrs": { "value": "0" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 110, "left": 220, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "led", "top": 30, "left": 330, "attrs": { "color": "red" } },
+    { "type": "wokwi-servo", "id": "servo", "top": 170, "left": 230, "attrs": {} }
+  ],
+  "connections": [
+    [ "knob:VCC", "esp32:3V3", "red", [] ],
+    [ "knob:GND", "esp32:GND", "black", [] ],
+    [ "knob:SIG", "esp32:34", "orange", [] ],
+    [ "esp32:18", "r1:1", "green", [] ],
+    [ "r1:2", "led:A", "green", [] ],
+    [ "led:C", "esp32:GND2", "black", [] ],
+    [ "servo:PWM", "esp32:19", "blue", [] ],
+    [ "servo:V+", "esp32:VIN", "red", [] ],
+    [ "servo:GND", "esp32:GND2", "black", [] ]
+  ]
+}
