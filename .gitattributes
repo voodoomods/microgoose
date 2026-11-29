@@ -1,0 +1,2 @@
+# Benchmark results are kept byte for byte: raw console captures included.
+bench/results/** -text
