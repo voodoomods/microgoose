@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+#
+# The Rust benchmarks on the STM32H743 (DevEBox): Embassy, the async
+# executor most embedded Rust is written on, with the chip set up as
+# MicroGoose's port sets it up (bench/rust/h7/src/main.rs).
+[package]
+name = "bench-h7"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+bench-common = { path = "../common" }
+embassy-stm32 = { version = "0.6.0", features = ["stm32h743vi", "time-driver-tim2", "rt", "unstable-pac"] }
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = { version = "0.5.1", features = ["tick-hz-1_000_000"] }
+embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core", "inline-asm"] }
+cortex-m-rt = "0.7.7"
+static_cell = "2.1.1"
+
+# Rust's release profile, with whole-program optimization as embedded
+# projects usually set it; debug info stays out of the flash image.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"
+
+[profile.dev]
+panic = "abort"

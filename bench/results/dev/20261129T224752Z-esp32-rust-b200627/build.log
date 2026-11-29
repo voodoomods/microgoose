@@ -1,0 +1,10 @@
+rustc 1.97.0-nightly (8ea53bcd7 2026-07-08) (1.97.0.0)
+espflash 4.7.0
+Chip type:         esp32
+Merge:             true
+Skip padding:      false
+App/part. size:    129,552/4,128,768 bytes, 3.14%
+   Compiling esp-backtrace v0.20.0
+   Compiling bench-esp v0.1.0 (/mnt/c/Users/nicol/Projects/microgoose/bench/rust/esp)
+    Finished `release` profile [optimized + debuginfo] target(s) in 14.12s
+[2026-11-29T22:48:09Z INFO ] Image successfully saved!

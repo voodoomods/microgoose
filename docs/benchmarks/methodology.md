@@ -21,7 +21,8 @@ arithmetic, and all four are in this repository.
    conformance tests (`tests/conformance.py`) and the stress tests. Each
    change's measured effect is reported, regressions included.
 4. **Other languages.** Rust, TinyGo and MicroPython run the same workloads
-   on the same boards.
+   on the same boards. Rust is in ([below](#rust-benchrust)). TinyGo and
+   MicroPython come next.
 
 [Results](results.md) holds the tables. [Findings](findings.md) holds what
 they mean and the opportunities they point to.
@@ -105,6 +106,52 @@ code built for the hardware double-precision FPU (`-mfpu=fpv5-d16
 -mfloat-abi=hard`). MicroGoose's H7 build, like PlatformIO's default for
 the board, uses software floating point. The `c-fpu` column shows what
 that costs.
+
+### Rust (`bench/rust/`)
+
+The Rust suite is written the way most embedded Rust is written today:
+`no_std`, on [Embassy](https://embassy.dev)'s async executor, with no
+RTOS underneath.
+
+- **Shared code.** `common/` holds the workloads and the whole suite
+  (`suite.rs`), so every board runs the same Rust.
+- **`h7/`.** It uses `embassy-stm32` on one executor. The chip is set up
+  as the C reference sets it up: the clock, the caches, the DTCM stack,
+  RTT at the same address and TIM5 at interrupt priority 3.
+- **`esp/`.** It uses `esp-hal` with `esp-rtos`, running one Embassy
+  executor on each core, at 240 MHz.
+- **Toolchains.** `rustc` 1.100.1 for the H7, and espup's Xtensa build of
+  Rust 1.97 for the ESP32s. Each crate's version is pinned in
+  `Cargo.lock`, and the run's `env.json` lists them.
+- **Profile.** Cargo's release profile: `opt-level = 3`, with fat LTO and
+  one codegen unit, as embedded projects usually set it.
+
+The rest differs from C as Rust's habits differ:
+
+| | C | Rust |
+|---|---|---|
+| Worker | FreeRTOS task, preempted at the end of a 1 ms slice | Embassy task: cooperative, runs until it awaits |
+| Where workers run | no core affinity (ESP32s) | the program's own executor on core 0. In `scale_*`, worker j runs on core j % 2 (ESP32s) |
+| Queue | FreeRTOS queue | `embassy-sync` channel with the same capacity |
+| Ending a worker | the joiner deletes the task | the task signals, and its slot in a static pool is reused |
+| Busy worker in `timer_busy` | preempted | yields every 4,096 iterations, where it checks whether to stop, as the C worker checks its queue |
+| Floating point on the H7 | software (`c`) or hardware (`c-fpu`) | hardware: Rust's default for `thumbv7em-none-eabihf` |
+| Array access | unchecked | bounds-checked, unless the compiler proves an index in range |
+| Main program | core 1 (ESP32s) | core 0 (ESP32s), where `esp-rtos` starts it |
+| Heap | `malloc` | none: everything is static, so there is no `@heap` line |
+
+The timed inputs go through `core::hint::black_box`, which tells the
+compiler nothing about them. Without it, LLVM computed `mandel_f64` once
+for all 15 repetitions, because its inputs are constants. GCC didn't do
+that for the C build, whose inputs are globals.
+
+Building:
+
+- **cargo.** `bench/run.py --impl rust` runs cargo. On Windows with Smart
+  App Control on, the policy won't run the build scripts cargo compiles,
+  so `BENCH_CARGO=wsl:<distro>` runs cargo in WSL instead.
+- **ESP32 flash image.** `espflash save-image --merge` writes it, and
+  PlatformIO's `esptool` flashes it.
 
 ## Benchmarks
 

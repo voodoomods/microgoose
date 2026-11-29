@@ -27,8 +27,10 @@ import argparse
 import datetime
 import hashlib
 import json
+import os
 import platform
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -53,6 +55,14 @@ IMPLS = {
           "env": {"s3": "esp32s3", "esp32": "esp32", "h7": "h743"}},
     # the H7 C build with the hardware FPU, which MicroGoose's H7 build doesn't use
     "c-fpu": {"project": {"h7": BENCH / "c/h7"}, "env": {"h7": "h743_fpu"}},
+    # Rust on Embassy, built with cargo (see cargo_build)
+    "rust": {"project": {"h7": BENCH / "rust/h7", "s3": BENCH / "rust/esp", "esp32": BENCH / "rust/esp"},
+             "cargo": {"h7": [], "s3": ["--features", "esp32s3", "--target", "xtensa-esp32s3-none-elf"],
+                       "esp32": ["--features", "esp32", "--target", "xtensa-esp32-none-elf"]},
+             "chip": {"s3": "esp32s3", "esp32": "esp32"},
+             "elf": {"h7": "target/thumbv7em-none-eabihf/release/bench-h7",
+                     "s3": "target/xtensa-esp32s3-none-elf/release/bench-esp",
+                     "esp32": "target/xtensa-esp32-none-elf/release/bench-esp"}},
 }
 
 # The files that decide how a build runs, kept with its results.
@@ -71,6 +81,14 @@ CONFIG_FILES = {
                  "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
     "c-fpu": {"h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
                      "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
+    "rust": {"h7": ["bench/rust/h7/Cargo.toml", "bench/rust/h7/Cargo.lock",
+                    "bench/rust/h7/.cargo/config.toml", "bench/rust/h7/memory.x",
+                    "bench/rust/h7/src/main.rs", "bench/rust/common/src/lib.rs",
+                    "bench/rust/common/src/suite.rs"],
+             **{t: ["bench/rust/esp/Cargo.toml", "bench/rust/esp/Cargo.lock",
+                    "bench/rust/esp/.cargo/config.toml", "bench/rust/esp/rust-toolchain.toml",
+                    "bench/rust/esp/src/main.rs", "bench/rust/common/src/lib.rs",
+                    "bench/rust/common/src/suite.rs"] for t in ("s3", "esp32")}},
 }
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
@@ -92,7 +110,7 @@ SIZE = re.compile(r"(RAM|Flash):\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d
 
 def git(*args) -> str:
     r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
-    return r.stdout.strip()
+    return r.stdout.rstrip()   # not strip(): a status line can start with a space
 
 
 def toolchain_strings(elf: Path) -> list[str]:
@@ -101,6 +119,38 @@ def toolchain_strings(elf: Path) -> list[str]:
     data = elf.read_bytes()
     found = re.findall(rb"(?:GCC: |rustc version |clang version |Linker: |TinyGo )[ -~]{4,120}", data)
     return sorted({f.decode("ascii", "replace") for f in found})
+
+
+def elf_sizes(elf: Path) -> dict:
+    """Flash and static RAM from a 32-bit little-endian ELF's sections, as
+    `size` and PlatformIO count them: flash is what's stored (code,
+    constants, initial data), static RAM what's writable (data, bss). Not
+    counted as RAM: esp-hal's *_dummy sections, which only reserve address
+    space, and .stack, the rest of RAM given to the stack."""
+    d = elf.read_bytes()
+    shoff, = struct.unpack_from("<I", d, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x2E)
+    secs = [struct.unpack_from("<IIIIII", d, shoff + i * shentsize) for i in range(shnum)]
+    names = secs[shstrndx][4]
+    flash = ram = 0
+    for name_off, typ, flags, _, _, size in secs:
+        name = d[names + name_off:d.index(b"\0", names + name_off)].decode("ascii", "replace")
+        if not flags & 0x2 or name.endswith("_dummy"):     # SHF_ALLOC
+            continue
+        if typ != 8:                 # SHT_NOBITS takes no flash
+            flash += size
+        if flags & 0x1 and name != ".stack":               # SHF_WRITE
+            ram += size
+    return {"flash": {"used": flash, "of": None}, "ram": {"used": ram, "of": None}}
+
+
+def cargo_crates(proj: Path) -> dict:
+    """The crate versions Cargo.lock pinned."""
+    lock = proj / "Cargo.lock"
+    if not lock.exists():
+        return {}
+    pairs = re.findall(r'name = "([^"]+)"\s+version = "([^"]+)"', lock.read_text(encoding="utf-8"))
+    return dict(sorted(pairs))
 
 
 def package_versions() -> dict:
@@ -137,10 +187,45 @@ def goose_source(out: Path, only: str) -> Path:
     return dst
 
 
+def cargo_run(proj: Path, script: str) -> subprocess.CompletedProcess:
+    """A shell script run in proj with cargo and espup's environment.
+    BENCH_CARGO=wsl:<distro> runs it in WSL instead, with that distro's
+    ~/.cargo: on Windows with Smart App Control on, the build scripts cargo
+    compiles are unsigned programs the policy won't run."""
+    how = os.environ.get("BENCH_CARGO", "")
+    setup = ('[ -f ~/export-esp.sh ] && . ~/export-esp.sh; '
+             'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"; ')
+    if how.startswith("wsl:"):
+        # on stdin: wsl.exe mangles a $ in its command line
+        drive, rest = proj.resolve().drive, proj.resolve().as_posix()[2:]
+        cmd = ["wsl.exe", "-d", how[4:], "--", "bash", "-ls"]
+        script = f"cd '/mnt/{drive[0].lower()}{rest}' && {setup}{script}"
+    else:
+        cmd = ["bash", "-ls"]
+        script = setup + script
+    return subprocess.run(cmd, cwd=proj, input=script, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def cargo_build(target: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """Builds the Rust suite for target; for an ESP32, also its merged flash
+    image (bootloader, partition table, app) beside the ELF."""
+    impl = IMPLS["rust"]
+    proj, elf = impl["project"][target], impl["elf"][target]
+    script = "rustc --version && cargo build --release " + " ".join(impl["cargo"][target])
+    if target in impl["chip"]:
+        script += (f" && espflash --version && espflash save-image --chip {impl['chip'][target]}"
+                   f" --merge --flash-size 4mb {elf} {elf}.merged.bin")
+    return cargo_run(proj, script), proj / elf
+
+
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
           out: Path | None = None) -> tuple[Path, str, Path]:
     """Builds; returns the ELF, the build log and the project directory."""
-    if impl == "goose":
+    if impl == "rust":
+        proj = IMPLS[impl]["project"][target]
+        r, elf = cargo_build(target)
+    elif impl == "goose":
         mg.ensure_goose()
         mg.emit(src, reserve, False, target)
         r = mg.pio(target, capture=True)
@@ -164,7 +249,12 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
     """ESP32s: flash over USB now. The H7 flashes inside its first RTT session."""
     if mg.TARGETS[target]["console"] != "serial":
         return
-    if impl == "goose":
+    if impl == "rust":
+        tool = PIO_PKGS / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
+        r = subprocess.run([str(tool), "--chip", IMPLS[impl]["chip"][target], "--port", mg.find_port(),
+                            "--baud", "921600", "write-flash", "0x0", f"{elf}.merged.bin"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    elif impl == "goose":
         r = mg.pio(target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
                    env={"MG_UPLOAD_AFTER": "no-reset"})
     else:
@@ -244,11 +334,14 @@ def main():
         proj = IMPLS[a.impl].get("project", {}).get(a.target) or mg.TARGETS[a.target]["project"]
         env = IMPLS[a.impl].get("env", {}).get(a.target) or mg.TARGETS[a.target]["env"]
         elf, log = proj / ".pio/build" / env / "firmware.elf", ""
+        if a.impl == "rust":
+            elf = proj / IMPLS["rust"]["elf"][a.target]
     else:
         src = goose_source(out, a.only) if a.impl == "goose" else None
         elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out)
     (out / "build.log").write_text(scrub(log), encoding="utf-8")
     sizes = {k.lower(): {"used": int(u), "of": int(t)} for k, u, t in SIZE.findall(log)}
+
     binf = elf.with_suffix(".bin")
     env_info = {
         "run_id": run_id, "utc": stamp, "target": a.target, "impl": a.impl,
@@ -260,8 +353,10 @@ def main():
         "elf": {"path": elf.relative_to(ROOT).as_posix(),
                 "sha256": hashlib.sha256(elf.read_bytes()).hexdigest(),
                 "toolchain": toolchain_strings(elf)},
-        "image": {"pio": sizes, "bin_bytes": binf.stat().st_size if binf.exists() else None},
+        "image": {"pio": sizes, "bin_bytes": binf.stat().st_size if binf.exists() else None,
+                  "elf_sections": elf_sizes(elf) if a.impl == "rust" else None},
         "packages": package_versions(),
+        "crates": cargo_crates(proj) if a.impl == "rust" else None,
         "host": {"os": platform.platform(), "python": platform.python_version()},
         "board": board_usb(a.target),
         "boots": a.boots,
