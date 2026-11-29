@@ -15,6 +15,7 @@ marked.
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -52,9 +53,31 @@ def runs() -> list[dict]:
 
 
 def key(r) -> str:
-    """One column per implementation and variant (label) on a board."""
-    lab = r["dir"].split("-", 4)[4] if r["dir"].count("-") >= 4 else ""
-    return r["env"]["impl"] + (f" ({lab})" if lab else "")
+    """One column per implementation and variant (label) on a board. A run
+    of one group (--only) belongs to its implementation's column."""
+    if r["env"].get("only"):
+        return r["env"]["impl"]
+    e = r["env"]
+    prefix = f"{e['utc']}-{e['target']}-{e['impl']}-{e['source']['rev'][:7]}"
+    lab = r["dir"][len(prefix) + 1:] if r["dir"].startswith(prefix) else ""
+    return e["impl"] + (f" ({lab})" if lab else "")
+
+
+def toolchain(strings: list[str]) -> str:
+    """The compilers named in the ELF, newest first: "GCC 15.2.0 (esp-15.2.0_20251204)".
+    Older ones come from prebuilt libraries linked in (ESP-IDF's WiFi and ROM
+    support, for instance)."""
+    found = {}
+    for t in strings:
+        m = re.match(r"GCC: \(([^)]*)\) (\d+\.\d+\.\d+)", t)
+        if m:
+            found[m.group(2)] = m.group(1)
+        m = re.match(r"(rustc|clang) version (\S+)", t)
+        if m:
+            found[m.group(2)] = m.group(1)
+    vers = sorted(found, key=lambda v: [int(x) for x in re.findall(r"\d+", v)[:3]], reverse=True)
+    return ", ".join(f"{'GCC' if found[v] not in ('rustc', 'clang') else found[v]} {v}"
+                     + (f" ({found[v]})" if found[v] not in ("rustc", "clang") else "") for v in vers)
 
 
 def fmt(v) -> str:
@@ -66,13 +89,27 @@ def fmt(v) -> str:
 
 
 def board_table(target: str, rs: list[dict]) -> list[str]:
-    latest = {}
+    latest, parts = {}, {}
     for r in rs:                       # sorted by time: the last one of each key wins
-        latest[key(r)] = r
+        if r["env"].get("only"):
+            parts.setdefault(key(r), {})[r["env"]["only"]] = r
+        else:
+            latest[key(r)] = r
+    # A group run on its own boots fills in what the full run didn't get to.
+    borrowed = {}
+    for k, groups in parts.items():
+        if k not in latest:
+            continue
+        base = latest[k] = {**latest[k], "summary": dict(latest[k]["summary"])}
+        for r in groups.values():
+            for n, v in r["summary"].items():
+                if not n.startswith("_") and n not in base["summary"]:
+                    base["summary"][n] = v
+                    borrowed[(k, n)] = r
     cols = sorted(latest, key=lambda k: (not k.startswith("goose"), not k.startswith("c"), k))
     ref = next((latest[k] for k in cols if k == "c"), None)
     lines = [f"### {BOARDS[target]}", ""]
-    lines.append("| run | revision | boots | complete | image (flash / static RAM) | toolchain |")
+    lines.append("| run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |")
     lines.append("|---|---|---|---|---|---|")
     for k in cols:
         r = latest[k]
@@ -80,12 +117,20 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
         img = e["image"]["pio"]
         size = (f"{img['flash']['used']:,} / {img['ram']['used']:,} B"
                 if "flash" in img and "ram" in img else "—")
-        tc = "; ".join(t for t in e["elf"]["toolchain"] if t.startswith(("GCC", "rustc", "clang")))[:90]
+        tc = toolchain(e["elf"]["toolchain"])
         dirty = " (dirty)" if e["source"]["dirty_files"] else ""
         lines.append(f"| `{k}` [{r['dir']}]({TREE}/{r['dir']}) | "
                      f"`{e['source']['rev'][:7]}`{dirty} | {r['boots']} | "
                      f"{'yes' if r['complete'] else '**no**'} | {size} | {tc} |")
+        for g, pr in sorted(parts.get(k, {}).items()):
+            lines.append(f"| `{k}`, only {g} † [{pr['dir']}]({TREE}/{pr['dir']}) | "
+                         f"`{pr['env']['source']['rev'][:7]}` | {pr['boots']} | "
+                         f"{'yes' if pr['complete'] else '**no**'} | — | — |")
     lines.append("")
+    if borrowed:
+        lines.append("† measured in a run of that group alone, on fresh boots, because the full run "
+                     "didn't get that far on this board.")
+        lines.append("")
     head = "| benchmark | unit |" + "".join(f" {k} median |" for k in cols)
     if ref:
         head += "".join(f" {k} ÷ c |" for k in cols if k != "c")
@@ -106,6 +151,8 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
             cell = fmt(a["median"])
             if n in TAILS:
                 cell += f" (p99 {fmt(a['p99'])}, max {fmt(a['max'])})"
+            if (k, n) in borrowed:
+                cell += " †"
             if not s["check_consistent"]:
                 cell += " ⚠ results differ between boots"
             elif ref and n in ref["summary"] and ref["summary"][n]["check"] != s["check"] and k != "c":

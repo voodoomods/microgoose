@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Benchmarks (`bench/`, docs under Benchmarks): MicroGoose against native
+  C on all three boards, with the same clocks, RTOS settings, priorities
+  and stacks. They measure compute, the clock, typed queues, round trips,
+  spawning, multicore scaling, timer jitter and wake-up, and contained
+  faults. `bench/run.py` keeps every boot's raw console, every sample, the
+  build log and configuration, and the compilers found in the ELF.
+  `bench/report.py` writes the tables. The baseline is the
+  `perf-baseline` tag, before any performance work, and its findings
+  include where Goose is behind.
 - Threads on the STM32H7: the port now runs on the FreeRTOS kernel that
   STM32Cube ships, and `thread_spawn` and the typed queues work, so the H7
   passes 23_mandelbrot_threads and 32_pool_worker_snapshots (22 of 22
