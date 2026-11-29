@@ -5,7 +5,7 @@
 - ADC and DAC in `import mcu;`: raw reads (`adc_read_raw`, `adc_bits`),
   input ranges (`adc_range`), averaging (`adc_average_mv`) and captures at a
   fixed rate into an array (`adc_capture`, about 21 kHz at most on the
-  ESP32s); `dac_write`, `dac_write_mv` and `dac_off` on the ESP32's GPIO25
+  ESP32s, 230 kHz on the H7); `dac_write`, `dac_write_mv` and `dac_off` on the ESP32's GPIO25
   and 26 and the H7's PA4 and PA5. The STM32H7 gets its ADC, DAC and
   temperature sensor, all scaled by the VDDA it measures. `adc_read_mv`
   reports millivolts on a chip without eFuse calibration too, rather than a

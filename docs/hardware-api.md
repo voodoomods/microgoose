@@ -56,7 +56,7 @@ Every call returns −1 on a pin without an ADC.
 | Pins | GPIO1–10 (ADC1), 11–20 (ADC2) | GPIO32–39 (ADC1); 0, 2, 4, 12–15, 25–27 (ADC2) | PA0–PA7, PB0, PB1, PC0, PC1, PC4, PC5 (pins 0–7, 16, 17, 32, 33, 36, 37) |
 | Ranges (`adc_range`) | 950, 1250, 1750, 3100 mV | 950, 1250, 1750, 2450 mV | 0 to VDDA, measured |
 | mV from | the chip's eFuse calibration | the chip's eFuse calibration | VDDA, measured against the factory-calibrated VREFINT |
-| Fastest capture | about 21 kHz | about 21 kHz | not measured yet |
+| Fastest capture | about 21 kHz | about 21 kHz | about 230 kHz |
 
 Each pin starts at full range. The classic ESP32 reads nothing below about
 130 mV: lower voltages read as raw 0. Narrowing the range reads small voltages more
@@ -89,7 +89,7 @@ print(hz, " Hz, first ", adc_to_mv(34, wave[0] as i32), " mV");
 | | ESP32-S3 | ESP32 | STM32H7 |
 |---|---|---|---|
 | Pins | none | GPIO25, GPIO26 | PA4, PA5 (pins 4 and 5) |
-| Output | — | 0 to about 3.3 V | about 0.2 V to VDDA − 0.2 V (output buffer on) |
+| Output | — | 0 to about 3.3 V | about 20 mV to VDDA; most linear from 0.2 V to VDDA − 0.2 V |
 
 A DAC pin can be read back with the ADC, without a wire: GPIO25 and 26 are
 ADC2 pins on the ESP32, and PA4 and PA5 are ADC1 pins on the H7.

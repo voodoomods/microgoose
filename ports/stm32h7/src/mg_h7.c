@@ -490,10 +490,15 @@ void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
 /* ---- ADC and DAC --------------------------------------------------------
    ADC1 reads the pins, 16 bits. ADC3 reads the chip's own VREFINT, which
    with its factory calibration gives VDDA (the reference every reading is
-   relative to), and its temperature sensor. Kernel clock: per_ck (HSI,
-   64 MHz) / 4. Every wait gives up after 10 ms, so a chip (or an emulator)
-   whose ADC never answers reads -1 instead of hanging. Single-threaded: no
-   locks. */
+   relative to), and its temperature sensor.
+
+   Clock: the bus clock (AHB, 200 MHz) / 4, synchronous: 50 MHz, which the
+   rev V chips (REV_ID 0x2003, all current ones) take. Rev Y chips (before
+   2019) are rated for 36 MHz and are untested. per_ck (the HSI) as an
+   asynchronous clock left calibration hanging on a rev V chip.
+
+   Every wait gives up after 10 ms, so a chip (or an emulator) whose ADC
+   never answers reads -1 instead of hanging. Single-threaded: no locks. */
 typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; }
     __attribute__((packed)) mg_sl_u16;   /* Goose's sl_u16: see microgoose.h */
 
@@ -516,7 +521,7 @@ static int adc_power_up(ADC_TypeDef *a) {
     a->CR |= ADC_CR_ADVREGEN;
     HAL_Delay(1);                                         /* > 10 us start-up */
     if (rev_v && !adc_wait(&a->ISR, ADC_ISR_LDORDY, ADC_ISR_LDORDY)) return 0;
-    a->CR = (a->CR & ~ADC_CR_BOOST) | (rev_v ? ADC_CR_BOOST_1 : 0);   /* ADC clock <= 25 MHz */
+    a->CR = (a->CR & ~ADC_CR_BOOST) | (rev_v ? ADC_CR_BOOST : ADC_CR_BOOST_0);   /* 50 MHz in */
     a->CR = (a->CR & ~ADC_CR_ADCALDIF) | ADC_CR_ADCALLIN;  /* single-ended, with linearity */
     a->CR |= ADC_CR_ADCAL;
     if (!adc_wait(&a->CR, ADC_CR_ADCAL, 0)) return 0;
@@ -539,17 +544,12 @@ static int adc_convert(ADC_TypeDef *a, uint32_t ch, uint32_t smp) {
     return (int)(a->DR & 0xFFFFu);
 }
 
-static void adc_clock(void) {
-    RCC->D3CCIPR = (RCC->D3CCIPR & ~RCC_D3CCIPR_ADCSEL) | (2u << RCC_D3CCIPR_ADCSEL_Pos);  /* per_ck */
-}
-
 static int adc3_up(void) {
     if (!s_adc3) {
-        adc_clock();
         RCC->AHB4ENR |= RCC_AHB4ENR_ADC3EN;
         (void)RCC->AHB4ENR;
         ADC3_COMMON->CCR = (ADC3_COMMON->CCR & ~(ADC_CCR_CKMODE | ADC_CCR_PRESC))
-                         | (2u << ADC_CCR_PRESC_Pos) | ADC_CCR_VREFEN | ADC_CCR_TSEN;
+                         | (3u << ADC_CCR_CKMODE_Pos) | ADC_CCR_VREFEN | ADC_CCR_TSEN;
         s_adc3 = adc_power_up(ADC3) ? 1 : -1;
         int ref = s_adc3 > 0 ? adc_convert(ADC3, 19, ADC_SMP_INT) : -1;   /* VREFINT */
         if (ref > 0) {
@@ -584,11 +584,10 @@ static int adc_pin(int32_t pin) {
     if (ch < 0) return -1;
     if (!s_adc1) {
         adc3_up();                                    /* for VDDA */
-        adc_clock();
         RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
         (void)RCC->AHB1ENR;
         ADC12_COMMON->CCR = (ADC12_COMMON->CCR & ~(ADC_CCR_CKMODE | ADC_CCR_PRESC))
-                          | (2u << ADC_CCR_PRESC_Pos);
+                          | (3u << ADC_CCR_CKMODE_Pos);         /* hclk / 4 */
         s_adc1 = adc_power_up(ADC1) ? 1 : -1;
     }
     if (s_adc1 < 0) return -1;
@@ -641,8 +640,9 @@ float mg_chip_temp_c(void) {
          + (at_cal - c1) * (float)(TEMPSENSOR_CAL2_TEMP - TEMPSENSOR_CAL1_TEMP) / (c2 - c1);
 }
 
-/* DAC1: PA4 (channel 1) and PA5 (channel 2), 12 bits, output buffer on, so
-   the pin swings from about 0.2 V to VDDA - 0.2 V. */
+/* DAC1: PA4 (channel 1) and PA5 (channel 2), 12 bits, output buffer on.
+   Measured on a rev V chip: 0 mV gives about 20 mV, 600-3000 mV within
+   2 mV; ST specifies the buffer's linearity from 0.2 V to VDDA - 0.2 V. */
 static uint8_t s_dac_on;
 static int dac_channel(int32_t pin) { return pin == 4 ? 0 : pin == 5 ? 1 : -1; }
 int32_t mg_dac_bits(void) { return 12; }
