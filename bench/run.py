@@ -221,7 +221,9 @@ def main():
         a.label = a.only
 
     rev = git("rev-parse", "HEAD")
-    dirty = [line[3:] for line in git("status", "--porcelain").splitlines()]
+    # Changed sources make a run dirty; results from earlier runs don't.
+    dirty = [line[3:] for line in git("status", "--porcelain", "-uall").splitlines()
+             if not line[3:].startswith("bench/results/")]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"{stamp}-{a.target}-{a.impl}-{rev[:7]}{'-' + a.label if a.label else ''}"
     out = RESULTS / run_id
