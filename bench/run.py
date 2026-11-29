@@ -137,7 +137,8 @@ def goose_source(out: Path, only: str) -> Path:
     return dst
 
 
-def build(impl: str, target: str, reserve: int, src: Path | None = None) -> tuple[Path, str, Path]:
+def build(impl: str, target: str, reserve: int, src: Path | None = None,
+          out: Path | None = None) -> tuple[Path, str, Path]:
     """Builds; returns the ELF, the build log and the project directory."""
     if impl == "goose":
         mg.ensure_goose()
@@ -152,6 +153,8 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None) -> tupl
         elf = proj / ".pio/build" / env / "firmware.elf"
     log = r.stdout + r.stderr
     if r.returncode:
+        if out:
+            (out / "build.log").write_text(scrub(log), encoding="utf-8")
         sys.stdout.write(log[-3000:])
         sys.exit(f"{impl} build for {target} failed")
     return elf, log, proj
@@ -218,6 +221,8 @@ def main():
     ap.add_argument("--only", choices=ONLY, default="",
                     help="one group of benchmarks (Goose only): for boards short of memory")
     ap.add_argument("--no-build", action="store_true", help="reuse the last build")
+    ap.add_argument("--dir", default="", help="a folder under bench/results for runs that aren't "
+                    "part of the published tables (experiments); the report reads only the top level")
     a = ap.parse_args()
     if a.impl != "goose" and a.target not in IMPLS[a.impl]["project"]:
         sys.exit(f"--impl {a.impl} has no build for --target {a.target}")
@@ -232,7 +237,7 @@ def main():
              if not line[3:].startswith("bench/results/")]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"{stamp}-{a.target}-{a.impl}-{rev[:7]}{'-' + a.label if a.label else ''}"
-    out = RESULTS / run_id
+    out = RESULTS / a.dir / run_id
     (out / "config").mkdir(parents=True)
 
     if a.no_build:
@@ -241,7 +246,7 @@ def main():
         elf, log = proj / ".pio/build" / env / "firmware.elf", ""
     else:
         src = goose_source(out, a.only) if a.impl == "goose" else None
-        elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src)
+        elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out)
     (out / "build.log").write_text(scrub(log), encoding="utf-8")
     sizes = {k.lower(): {"used": int(u), "of": int(t)} for k, u, t in SIZE.findall(log)}
     binf = elf.with_suffix(".bin")

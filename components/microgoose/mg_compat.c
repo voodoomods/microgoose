@@ -71,6 +71,19 @@ static int in_pool(const void *p) {
     return s_pool && (const uint8_t *)p >= s_pool && (const uint8_t *)p < s_pool + s_pool_size;
 }
 
+static uint8_t *mg_alloc_internal(size_t want) {
+#if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
+        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + MG_INTERNAL_KEEP)
+        return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+    (void)want;
+    return NULL;
+}
+
+/* Ticks to let the idle tasks run before a data stack is refused. */
+#define MG_REFUSE_RETRIES 5
+
 static uint8_t *mg_alloc(size_t want) {
     size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
     if (s_pool && s_pool_used + rounded <= s_pool_size) {
@@ -78,18 +91,24 @@ static uint8_t *mg_alloc(size_t want) {
         s_pool_used += rounded;
         return p;
     }
-#if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + MG_INTERNAL_KEEP) {
-        uint8_t *p = heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (p) return p;
-    }
-#endif
+    uint8_t *p = mg_alloc_internal(want);
+    if (p) return p;
 #if CONFIG_SPIRAM
-    return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-#else
-    return NULL;
+    p = heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p) return p;
 #endif
+    /* Refused, and a refused data stack ends the program. The workers that
+       have just finished may still hold their native stacks: thread_wait
+       returns once a worker is done, and ESP-IDF frees a task that deleted
+       itself only when an idle task next runs. A program that spawns and
+       waits in a loop can find one or two of them still held (about 16.5 KB
+       each). So let the idle tasks run, a tick at a time, before refusing. */
+    if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return NULL;
+    for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
+        vTaskDelay(1);
+        p = mg_alloc_internal(want);
+    }
+    return p;
 }
 
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {

@@ -660,8 +660,9 @@ static int native_guard_hit(uint32_t addr) {
 
 /* A worker's task, stack and TCB are ours (static allocation), so they're
    freed here rather than by the idle task, which never runs while some task
-   computes. A worker that has finished suspends itself; the next spawn, or
-   the idle task, deletes it and frees its memory. */
+   computes. A worker that has finished suspends itself; the next wait that
+   wakes (thread_wait's, a queue's), the next spawn or the idle task deletes
+   it and frees its memory. */
 typedef struct worker {
     struct worker *next;
     TaskHandle_t task;
@@ -672,6 +673,7 @@ typedef struct worker {
     volatile int done;
 } worker_t;
 static worker_t *s_worker_list;
+static volatile int s_finished;     /* workers done but not yet reaped */
 
 static void reap_workers(void) {
     worker_t *dead = NULL;
@@ -682,6 +684,7 @@ static void reap_workers(void) {
             *p = w->next;
             w->next = dead;
             dead = w;
+            s_finished--;
         } else {
             p = &w->next;
         }
@@ -702,7 +705,10 @@ static void worker_main(void *p) {
     emutls_free();
     native_guard_drop(w);
     __atomic_sub_fetch(&s_workers, 1, __ATOMIC_SEQ_CST);
+    taskENTER_CRITICAL();
     w->done = 1;
+    s_finished++;
+    taskEXIT_CRITICAL();
     vTaskSuspend(NULL);         /* until reap_workers deletes the task */
 }
 
@@ -822,6 +828,10 @@ static int cv_wait(pthread_cond_t *c, pthread_mutex_t *m, TickType_t ticks, int 
         for (cv_waiter_t **p = &v->head; *p; p = &(*p)->next)
             if (*p == &me) { *p = me.next; break; }
     taskEXIT_CRITICAL();
+    /* thread_wait wakes here once a worker has finished: free what has
+       finished now, rather than at the next spawn or when the idle task
+       gets to run, so a burst of workers isn't held after it's waited for. */
+    if (s_finished) reap_workers();
     pthread_mutex_lock(m);
     return woken ? 0 : ETIMEDOUT;
 }
