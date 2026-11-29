@@ -742,6 +742,7 @@ def monitor_serial(seconds, until_end, echo, reset=True):
 
 OPENOCD = PIO_HOME / "packages/tool-openocd"
 RTT_PORT = 19021
+RTT_AT = 0x20000000     # where OpenOCD looks for the RTT control block (64 bytes from here)
 
 
 def openocd_rtt(target, seconds, until_end, echo, program: bool):
@@ -753,7 +754,7 @@ def openocd_rtt(target, seconds, until_end, echo, program: bool):
     if program:
         cmds.append(f"program {{{elf(target).as_posix()}}} verify")
     cmds += ["reset run", "sleep 300",
-             'rtt setup 0x20000000 64 "SEGGER RTT"', "rtt start",
+             f'rtt setup {RTT_AT:#x} 64 "SEGGER RTT"', "rtt start",
              f"rtt server start {RTT_PORT} 0"]
     p = subprocess.Popen([str(exe), "-s", str(OPENOCD / "openocd/scripts"),
                           "-f", "interface/stlink.cfg", "-c", "transport select dapdirect_swd",
