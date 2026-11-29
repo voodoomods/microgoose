@@ -64,7 +64,8 @@ and UDP sockets. Save your network once with `microgoose wifi YOUR-SSID`; after 
 USB flash, `microgoose run main.goose --ota` updates the board over WiFi and
 shows its output from there. `microgoose ssh` logs in to the board (a small
 shell: `ls`, `cat`, `log`, `info`, `restart`) and `microgoose sftp` moves
-files in and out of it, with a key the PC makes for itself.
+files in and out of it, with a key the PC makes for itself. Files a program
+or SFTP writes under `flash/` survive resets and new firmware.
 
 ## How it works
 

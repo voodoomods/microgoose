@@ -217,7 +217,8 @@ by its `.local` name; `--host` takes a name or an address instead.
 
 How it works:
 
-- **Two app slots.** The flash holds two 1.9 MB slots. An update is written
+- **Two app slots.** The flash holds two app slots (1.9 MB each on the S3,
+  1.75 MB on the WROOM-32, beside the storage for `flash/`). An update is written
   to the slot the board is not running, checked, and only then made the one
   it boots.
 - **Signed.** Each update carries an HMAC-SHA256 signature made with the key
@@ -323,9 +324,13 @@ runs in, so a file put at `/data/x.txt` is `read_file("data/x.txt")` to the
 program. `put`, `get`, `ls`, `rm`, `mkdir`, `rmdir` and `rename` work.
 OpenSSH's `scp` goes over SFTP too, with the same options as `ssh`.
 
-The file tree lives in RAM: files sent over SFTP last until the board
-restarts, and they take heap. A board without PSRAM has little to spare
-while the program runs (see [Memory](#memory)).
+Put files in `/flash` to keep them: that folder is on the board's flash chip
+and survives restarts and updates (see
+[Files that survive a reset](getting-started.md#files-that-survive-a-reset)).
+Everywhere else the tree lives in RAM, so files sent there last until the
+board restarts, and they take heap, which a board without PSRAM has little
+of while the program runs (see [Memory](#memory)). Files in `/flash` take no
+heap. `mv` and `rename` between `/flash` and the rest copy the file across.
 
 ### Security
 
@@ -368,7 +373,10 @@ the WROOM-32 that end with the heap where it started. SSH and SFTP: OpenSSH
 10.2's `ssh` and `sftp` against both boards, the shell with and without a
 terminal, a 300 KB file up and back (2.7 s on the S3, beside a second
 session following the log), the host key kept across an update over WiFi,
-and a login on the WROOM-32 while `examples/web.goose` serves pages.
+and a login on the WROOM-32 while `examples/web.goose` serves pages. On the
+WROOM-32 that program leaves about 34 KB free, and a download over SFTP
+takes nearly all of it while WiFi sends; the board waits for memory to come
+back rather than drop the connection, and the program goes on serving.
 
 `chip_temp_c()` reads −273 on the classic ESP32, which has no temperature
 sensor (see [Hardware API](hardware-api.md#sensors-and-system)).

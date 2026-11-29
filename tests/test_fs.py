@@ -52,6 +52,17 @@ def test_data_named_relative_to_the_program(tmp_path):
     assert files == {"data/a.txt": b"A", "data/sub/b.bin": b"\0\1"}
 
 
+def test_data_cannot_go_into_flash(tmp_path):
+    """flash/ is the board's storage, kept across resets: an image can't fill it."""
+    (tmp_path / "flash").mkdir()
+    (tmp_path / "flash/a.txt").write_bytes(b"A")
+    with pytest.raises(SystemExit, match="board's own storage"):
+        mg.collect_data(tmp_path, [tmp_path / "flash"])
+    (tmp_path / "flashy").mkdir()
+    (tmp_path / "flashy/b.txt").write_bytes(b"B")
+    assert mg.collect_data(tmp_path, [tmp_path / "flashy"]) == {"flashy/b.txt": b"B"}
+
+
 def test_data_outside_the_program_keeps_its_folder(tmp_path):
     (tmp_path / "prog").mkdir()
     (tmp_path / "assets").mkdir()
@@ -82,6 +93,7 @@ def test_image_without_files(tmp_path):
 
 # ---- mg_fs.c on the PC ---------------------------------------------------------
 FS_TEST = r"""
+#undef NDEBUG                /* the checks below are asserts: keep them */
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>

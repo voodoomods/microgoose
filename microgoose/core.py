@@ -271,6 +271,9 @@ def generate_runtime(dst: Path, version: str | None = None) -> None:
     dst.write_text(small_stack_io(fix32(dst.read_text(encoding="utf-8"))), encoding="utf-8")
 
 
+FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
+
+
 def collect_data(base: Path, paths) -> dict[str, bytes]:
     """The files for the board's file tree: each --data path (a file or a
     whole folder), named by its path relative to the program's folder
@@ -289,6 +292,10 @@ def collect_data(base: Path, paths) -> dict[str, bytes]:
                 name = f.relative_to(p.parent).as_posix()
             if len(name.encode()) + 5 > 255:
                 sys.exit(f"--data {f}: the path {name!r} is too long for the board")
+            if name == FLASH_DIR or name.startswith(FLASH_DIR + "/"):
+                sys.exit(f"--data {f}: {FLASH_DIR}/ is the board's own storage, kept across "
+                         "resets; an image can't bring files into it. Copy them in with "
+                         "`microgoose sftp`, or name the folder something else.")
             files[name] = f.read_bytes()
     return files
 

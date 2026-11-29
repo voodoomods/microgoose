@@ -30,7 +30,7 @@ microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 ```
 
 `microgoose new NAME --example blink` starts from one of the bundled examples
-instead: `hello`, `blink`, `sieve`, `threads` or `overflow`, or for the
+instead: `hello`, `blink`, `sieve`, `threads`, `boots` or `overflow`, or for the
 ESP32s, `web` and `mqtt` (see [Networking](networking.md)).
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
@@ -84,7 +84,37 @@ microgoose run calc/main.goose --stdin calc/input.txt  # read_line() reads it
 
 The `--data` files are built into the firmware and stay in flash until
 something writes to them. Whatever the program writes lives in RAM and is
-gone after a reset. A program can also spell paths `/mg/data/alice.txt`.
+gone after a reset, except in the `flash/` folder. A program can also spell
+paths `/mg/data/alice.txt`.
+
+### Files that survive a reset
+
+On the ESP32s, the `flash/` folder of the tree is kept in the board's flash
+chip, in LittleFS. What a program writes there is still there after a reset,
+a power cut or new firmware:
+
+```goose
+write_file("flash/settings.json", text);   // kept
+write_file("cache.txt", text);             // in RAM, gone at the next reset
+```
+
+[`examples/boots.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/boots.goose)
+counts the board's boots this way. A file's new contents are on flash once
+the program closes it, as `write_file` does; a power cut while one is being
+written leaves the old version, whole. Moving a file between `flash/` and
+the rest of the tree copies it.
+
+| Board | `flash/` holds |
+|---|---|
+| ESP32-S3 (16 MB flash) | 12 MB |
+| ESP32 WROOM-32 (4 MB flash) | 448 KB |
+| STM32H7 | no `flash/` yet: every file is in RAM |
+
+An image can't bring files into `flash/` (`--data` refuses it); copy them in
+over the network with [`microgoose sftp`](networking.md#sftp), or have the
+program write them. A USB flash leaves `flash/` as it is. A board flashed
+with MicroGoose 0.1 gets the storage area at its next USB flash; an update
+over WiFi can't change the partition table.
 
 What a program prints on stderr (its warnings, and the timings Goose's
 samples print) shows in red, so it stands apart from its output.

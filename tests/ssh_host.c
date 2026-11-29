@@ -8,7 +8,8 @@
      ssh_host --sha256       (the core's SHA-256 of 0..299 bytes, one per line)
 
    SSH_WINDOW and SSH_MAX_PACKET in the environment set the channel sizes
-   (as a board without PSRAM has them). Prints "ready" once listening, then the server's log, one line each, and
+   (as a board without PSRAM has them). SSH_FLASH names a file that stands
+   in for the board's storage: the tree gets a flash/ folder kept in it. Prints "ready" once listening, then the server's log, one line each, and
    serves connections one after another until killed. */
 #ifdef _WIN32
 #define _CRT_RAND_S             /* rand_s, from stdlib.h */
@@ -36,6 +37,7 @@ typedef int sock_t;
 
 #include "mg_fs.h"
 #include "mg_ssh.h"
+#undef fopen                    /* the chip file is on the PC, not in the tree */
 
 /* The file tree starts with one file, as if built with --data. */
 static const uint8_t hello[] = "hello from the board's files\n";
@@ -72,6 +74,25 @@ static uint32_t millis(void) {
 static void say(const char *msg) {
     printf("%s\n", msg);
     fflush(stdout);
+}
+
+/* ---- the board's storage, in a file ---- */
+static FILE *s_chip;
+static int c_read(void *c, uint32_t off, void *dst, size_t n) {
+    (void)c;
+    return fseek(s_chip, (long)off, SEEK_SET) || fread(dst, 1, n, s_chip) != n ? -1 : 0;
+}
+static int c_prog(void *c, uint32_t off, const void *src, size_t n) {
+    (void)c;
+    if (fseek(s_chip, (long)off, SEEK_SET) || fwrite(src, 1, n, s_chip) != n) return -1;
+    return fflush(s_chip) ? -1 : 0;
+}
+static int c_erase(void *c, uint32_t off, size_t n) {
+    static unsigned char ff[4096];
+    memset(ff, 0xff, sizeof ff);
+    for (size_t at = 0; at < n; at += sizeof ff)
+        if (c_prog(c, off + (uint32_t)at, ff, sizeof ff)) return -1;
+    return 0;
 }
 
 /* ---- the board's services, pretend ---- */
@@ -169,6 +190,17 @@ int main(int argc, char **argv) {
                                           sizeof s_console - s_console_len,
                                           "console line %d\n", i);
     mgfs_init();
+    if (getenv("SSH_FLASH")) {
+        s_chip = fopen(getenv("SSH_FLASH"), "r+b");
+        if (!s_chip) return 1;
+        fseek(s_chip, 0, SEEK_END);
+        mgfs_flash_dev_t dev = { NULL, c_read, c_prog, c_erase, 4096,
+                                 (uint32_t)(ftell(s_chip) / 4096) };
+        if (!mgfs_flash_mount(&dev)) {
+            fprintf(stderr, "no flash/\n");
+            return 1;
+        }
+    }
 
     sock_t l = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;

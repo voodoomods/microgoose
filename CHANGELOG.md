@@ -24,6 +24,17 @@
   `mqtt_next` for incoming messages. The board reconnects and subscribes
   again by itself. `examples/mqtt.goose` reports its temperature and answers
   commands.
+- Files that survive a reset: on the ESP32s, the `flash/` folder of the
+  board's file tree is kept in flash with LittleFS (12 MB on the S3, 448 KB
+  on the WROOM-32). Files there outlive resets, power cuts and new firmware;
+  everything else stays in RAM as before. `microgoose sftp` and the SSH
+  shell reach it as `/flash`, and moves between it and RAM copy the file.
+  `examples/boots.goose` counts the board's boots in it.
+- The WROOM-32's app slots shrink from 1.9 MB to 1.75 MB to make room for
+  `flash/`; the S3 gets a partition table of its own. Boards flashed before
+  pick up the new table at their next USB flash.
+- SSH on a board without PSRAM waits for memory to send in, rather than
+  drop the connection, when the program has taken nearly all of it.
 - SSH and SFTP on networked boards, port 22: `microgoose ssh` opens a small
   shell (`ls`, `cat`, `rm`, `mkdir`, `mv`, `info`, `log`, `restart`) or runs
   one command, and `microgoose sftp` moves files in and out of the board's

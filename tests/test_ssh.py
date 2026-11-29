@@ -51,13 +51,16 @@ def _pubkey(pub_file: Path) -> bytes:
 
 
 class Server:
-    def __init__(self, exe: Path, keys: list[bytes], workdir: Path, window=0, max_packet=0):
+    def __init__(self, exe: Path, keys: list[bytes], workdir: Path, window=0, max_packet=0,
+                 flash: Path | None = None):
         self.port = _free_port()
         self.seed = secrets.token_hex(32)
         self.lines: list[str] = []
         env = dict(os.environ)
         if window:
             env.update(SSH_WINDOW=str(window), SSH_MAX_PACKET=str(max_packet))
+        if flash:
+            env["SSH_FLASH"] = str(flash)
         self.p = subprocess.Popen([str(exe), str(self.port), self.seed, *(k.hex() for k in keys)],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   env=env)
@@ -87,11 +90,14 @@ def built(tmp_path_factory):
     exe = d / f"ssh_host{EXE}"
     srcs = [ROOT / "tests/ssh_host.c", COMP / "mg_ssh.c", COMP / "mg_ssh_shell.c",
             COMP / "mg_sftp.c", COMP / "mg_fs.c", COMP / "third_party/monocypher/monocypher.c",
-            COMP / "third_party/monocypher/monocypher-ed25519.c"]
+            COMP / "third_party/monocypher/monocypher-ed25519.c", COMP / "mg_fs_flash.c",
+            COMP / "third_party/littlefs/lfs.c", COMP / "third_party/littlefs/lfs_util.c"]
     libs = ["-lws2_32"] if sys.platform == "win32" else []
     b = subprocess.run([*_cc(), "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-parameter",
                         "-Werror", "-DMG_BAREMETAL", f"-I{COMP / 'include'}",
                         f"-I{COMP / 'compat'}", f"-I{COMP / 'third_party/monocypher'}",
+                        f"-I{COMP / 'third_party/littlefs'}", "-Wno-unused-function",
+                        "-DLFS_NO_ERROR", "-DLFS_NO_WARN", "-DLFS_NO_DEBUG",
                         *map(str, srcs), *libs, "-o", str(exe)], capture_output=True, text=True)
     assert b.returncode == 0, b.stderr
     for name in ("key", "other"):
@@ -392,5 +398,41 @@ def test_small_window_as_on_a_board_without_psram(built):
         assert len(listed) == 40, r.stdout
         out = ssh(built, s, "cat", "many/file-39-" + long + ".txt")
         assert out.returncode == 0 and out.stdout == b"small\n"
+    finally:
+        s.stop()
+
+
+def test_files_in_flash_outlive_the_server(built, tmp_path):
+    """flash/ keeps what SFTP and the shell put there when the board
+    restarts (here, the server process); the rest of the tree starts over
+    from the image."""
+    d, exe = built
+    chip = tmp_path / "chip.bin"
+    chip.write_bytes(b"\xff" * 256 * 4096)
+    data = os.urandom(150_000)
+    (d / "keep.bin").write_bytes(data)
+    s = Server(exe, [_pubkey(d / "key.pub")], d, flash=chip)
+    try:
+        r = sftp(built, s, "mkdir /flash/logs\nput keep.bin /flash/logs/keep.bin\n"
+                           "put keep.bin /ram.bin\nls /\n")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "flash" in r.stdout
+        assert ssh(built, s, "mv", "hello.txt", "flash/hello.txt").returncode == 0
+    finally:
+        s.stop()
+    for f in ("back.bin", "gone.bin"):
+        (d / f).unlink(missing_ok=True)
+    s = Server(exe, [_pubkey(d / "key.pub")], d, flash=chip)
+    try:
+        r = sftp(built, s, "get /flash/logs/keep.bin back.bin\n")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert (d / "back.bin").read_bytes() == data
+        r = sftp(built, s, "get /ram.bin gone.bin\n")
+        assert r.returncode != 0 and "not found" in r.stdout + r.stderr   # it was in RAM
+        assert ssh(built, s, "cat", "flash/hello.txt").stdout == b"hello from the board's files\n"
+        listing = ssh(built, s, "ls", "flash").stdout.decode()
+        assert "logs/" in listing and "hello.txt" in listing, listing
+        # The image's hello.txt is back in RAM too: it was moved, not deleted for good.
+        assert ssh(built, s, "cat", "hello.txt").stdout == b"hello from the board's files\n"
     finally:
         s.stop()

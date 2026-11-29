@@ -5,9 +5,10 @@ idf_component_register(
          "mg_net.c" "mg_mqtt.c" "mg_ota.c" "mg_console.c"
          "mg_ssh.c" "mg_ssh_shell.c" "mg_sftp.c" "mg_ssh_esp.c"
          "third_party/monocypher/monocypher.c" "third_party/monocypher/monocypher-ed25519.c"
+         "mg_fs_flash.c" "third_party/littlefs/lfs.c" "third_party/littlefs/lfs_util.c"
     INCLUDE_DIRS "include" "compat"
-    PRIV_INCLUDE_DIRS "third_party/monocypher"
-    REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer
+    PRIV_INCLUDE_DIRS "third_party/monocypher" "third_party/littlefs"
+    REQUIRES esp_partition esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer
              esp_hw_support esp_system freertos heap pthread vfs
              # networking (mg_net.c, `import net;`); linked only when a program uses it
              esp_wifi esp_netif esp_event nvs_flash esp_http_client esp_http_server
@@ -26,6 +27,10 @@ target_compile_options(${COMPONENT_LIB} PUBLIC
     -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable)
 set_source_files_properties(goose_runtime.c PROPERTIES COMPILE_OPTIONS
     "-O2;-Wno-error;-w")
+# LittleFS reports through return codes, which mg_fs_flash.c turns into
+# errno; its own log lines (a "corrupted" one for blank flash) stay off.
+set_source_files_properties(third_party/littlefs/lfs.c PROPERTIES COMPILE_DEFINITIONS
+    "LFS_NO_ERROR;LFS_NO_WARN;LFS_NO_DEBUG")
 
 # Park instead of rebooting when a program ends; name data stack overflows;
 # make fflush(NULL) work (see mg_main.c).

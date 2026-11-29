@@ -5,7 +5,9 @@
    read_file, write_file, list_dir and the rest work on a board as they do on
    a PC, against a tree that lives in RAM. It starts out holding the files
    given to `microgoose build --data`, which stay in flash until something
-   writes to them (copy on write). What a program writes is lost on reset.
+   writes to them (copy on write). What a program writes is lost on reset,
+   except under flash/: on a board with storage, mg_fs_flash.c keeps that
+   folder in LittleFS (see mgfs_attach_backend).
 
    Paths are relative to the root of that tree. mg_prefix.h points the
    runtime's fopen/open/stat/... at the mg_* functions below, which hand
@@ -64,7 +66,23 @@ typedef struct node {
 static node *s_nodes;
 
 #define MAX_FDS 16
-static struct { node *n; size_t pos; int flags; } s_fd[MAX_FDS];
+/* ext: a descriptor in flash/, and bh the backend's file (NULL for a
+   folder). Otherwise n is the node (NULL for an implicit folder). */
+static struct { node *n; size_t pos; int flags; void *bh; uint8_t ext; } s_fd[MAX_FDS];
+
+static const mgfs_backend_t *s_be;
+
+void mgfs_attach_backend(const mgfs_backend_t *b) { s_be = b; }
+void mgfs_lock(void) { LOCK(); }
+void mgfs_unlock(void) { UNLOCK(); }
+
+/* The path inside flash/ ("" for flash/ itself), or NULL for one in RAM. */
+static const char *ext_rel(const char *norm) {
+    static const size_t k = sizeof MGFS_FLASH_DIR - 1;
+    if (!s_be || strncmp(norm, MGFS_FLASH_DIR, k) != 0) return NULL;
+    if (norm[k] == 0) return norm + k;
+    return norm[k] == '/' ? norm + k + 1 : NULL;
+}
 
 /* ---- paths ------------------------------------------------------------- */
 
@@ -150,8 +168,29 @@ int mgfs_open(const char *path, int flags) {
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
     int fd = -1;
-    node *n = find(p);
     int acc = flags & O_ACCMODE;
+    const char *rel = ext_rel(p);
+    if (rel) {
+        for (int i = 0; i < MAX_FDS; i++) {
+            if (s_fd[i].flags == 0) { fd = i; break; }
+        }
+        if (fd < 0) { errno = EMFILE; goto out; }
+        void *h = NULL;
+        struct stat st;
+        if (s_be->stat(rel, &st) == 0 && S_ISDIR(st.st_mode)) {
+            if (acc != O_RDONLY) { errno = EISDIR; fd = -1; goto out; }
+        } else if (s_be->open(rel, flags, &h)) {
+            fd = -1;
+            goto out;
+        }
+        s_fd[fd].n = NULL;
+        s_fd[fd].bh = h;
+        s_fd[fd].ext = 1;
+        s_fd[fd].pos = 0;
+        s_fd[fd].flags = flags | 0x40000000;
+        goto out;
+    }
+    node *n = find(p);
     if (!n && is_dir(p)) {
         if (acc != O_RDONLY) { errno = EISDIR; goto out; }
     } else if (!n) {
@@ -172,6 +211,8 @@ int mgfs_open(const char *path, int flags) {
         n->len = 0;
     }
     s_fd[fd].n = n;                 /* NULL: an implicit directory */
+    s_fd[fd].bh = NULL;
+    s_fd[fd].ext = 0;
     s_fd[fd].pos = 0;
     s_fd[fd].flags = flags | 0x40000000;    /* never 0 while open */
     if (n) n->refs++;
@@ -186,17 +227,42 @@ int mgfs_close(int fd) {
     LOCK();
     if (!FD_OK(fd)) { UNLOCK(); errno = EBADF; return -1; }
     node *n = s_fd[fd].n;
+    int r = 0;
+    if (s_fd[fd].ext && s_fd[fd].bh && s_be) r = s_be->close(s_fd[fd].bh);
     s_fd[fd].flags = 0;
     s_fd[fd].n = NULL;
+    s_fd[fd].bh = NULL;
+    s_fd[fd].ext = 0;
     if (n && --n->refs == 0 && n->gone) drop(n);
     UNLOCK();
-    return 0;
+    return r;
+}
+
+/* The backend file of a descriptor in flash/; NULL and EISDIR for a folder. */
+static void *ext_file(int fd) {
+    if (!s_fd[fd].bh) { errno = EISDIR; return NULL; }
+    return s_fd[fd].bh;
+}
+
+int mgfs_fsync(int fd) {
+    LOCK();
+    int r = 0;
+    if (!FD_OK(fd)) { errno = EBADF; r = -1; }
+    else if (s_fd[fd].ext && s_fd[fd].bh) r = s_be->sync(s_fd[fd].bh);
+    UNLOCK();
+    return r;
 }
 
 ssize_t mgfs_read(int fd, void *dst, size_t size) {
     LOCK();
     if (!FD_OK(fd) || (s_fd[fd].flags & O_ACCMODE) == O_WRONLY) {
         UNLOCK(); errno = EBADF; return -1;
+    }
+    if (s_fd[fd].ext) {
+        void *f = ext_file(fd);
+        ssize_t r = f ? s_be->read(f, dst, size) : -1;
+        UNLOCK();
+        return r;
     }
     node *n = s_fd[fd].n;
     if (!n || n->dir) { UNLOCK(); errno = EISDIR; return -1; }
@@ -235,6 +301,12 @@ ssize_t mgfs_write(int fd, const void *src, size_t size) {
     if (!FD_OK(fd) || (s_fd[fd].flags & O_ACCMODE) == O_RDONLY) {
         UNLOCK(); errno = EBADF; return -1;
     }
+    if (s_fd[fd].ext) {
+        void *f = ext_file(fd);
+        ssize_t r = f ? s_be->write(f, src, size) : -1;
+        UNLOCK();
+        return r;
+    }
     node *n = s_fd[fd].n;
     size_t pos = (s_fd[fd].flags & O_APPEND) ? n->len : s_fd[fd].pos;
     if (!reserve(n, pos + size)) { UNLOCK(); errno = ENOSPC; return -1; }
@@ -249,6 +321,12 @@ ssize_t mgfs_write(int fd, const void *src, size_t size) {
 off_t mgfs_lseek(int fd, off_t off, int whence) {
     LOCK();
     if (!FD_OK(fd)) { UNLOCK(); errno = EBADF; return -1; }
+    if (s_fd[fd].ext) {
+        off_t r = 0;                      /* a folder: nothing to move through */
+        if (s_fd[fd].bh) r = s_be->lseek(s_fd[fd].bh, off, whence);
+        UNLOCK();
+        return r;
+    }
     node *n = s_fd[fd].n;
     off_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (off_t)s_fd[fd].pos
                : n ? (off_t)n->len : 0;
@@ -273,15 +351,23 @@ static void fill_stat(node *n, struct stat *st) {
 int mgfs_fstat(int fd, struct stat *st) {
     LOCK();
     if (!FD_OK(fd)) { UNLOCK(); errno = EBADF; return -1; }
-    fill_stat(s_fd[fd].n, st);
+    int r = 0;
+    if (s_fd[fd].ext && s_fd[fd].bh) r = s_be->fstat(s_fd[fd].bh, st);
+    else fill_stat(s_fd[fd].n, st);      /* a node, or a folder */
     UNLOCK();
-    return 0;
+    return r;
 }
 
 int mgfs_stat(const char *path, struct stat *st) {
     char p[MG_FS_PATH];
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
+    const char *rel = ext_rel(p);
+    if (rel) {
+        int r = s_be->stat(rel, st);
+        UNLOCK();
+        return r;
+    }
     node *n = find(p);
     int ok = n || is_dir(p);
     if (ok) fill_stat(n, st);
@@ -294,6 +380,12 @@ int mgfs_unlink(const char *path) {
     char p[MG_FS_PATH];
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
+    const char *rel = ext_rel(p);
+    if (rel) {
+        int r = s_be->unlink(rel);
+        UNLOCK();
+        return r;
+    }
     node *n = find(p);
     int r = 0;
     if (!n) { errno = is_dir(p) ? EISDIR : ENOENT; r = -1; }
@@ -303,11 +395,50 @@ int mgfs_unlink(const char *path) {
     return r;
 }
 
+/* A file from RAM into flash/ or back: copied, then the original removed.
+   Folders don't move across. */
+static int move_across(const char *f, const char *t) {
+    struct stat st;
+    if (mgfs_stat(f, &st)) return -1;
+    if (S_ISDIR(st.st_mode)) { errno = EXDEV; return -1; }
+    if (mgfs_stat(t, &st) == 0 && S_ISDIR(st.st_mode)) { errno = EISDIR; return -1; }
+    int in = mgfs_open(f, O_RDONLY);
+    if (in < 0) return -1;
+    int out = mgfs_open(t, O_WRONLY | O_CREAT | O_TRUNC);
+    if (out < 0) { mgfs_close(in); return -1; }
+    char buf[512];
+    ssize_t k;
+    int ok = 1;
+    while ((k = mgfs_read(in, buf, sizeof buf)) > 0)
+        if (mgfs_write(out, buf, (size_t)k) != k) { ok = 0; break; }
+    if (k < 0) ok = 0;
+    mgfs_close(in);
+    if (mgfs_close(out)) ok = 0;
+    if (!ok) {
+        int e = errno;
+        mgfs_unlink(t);
+        errno = e;
+        return -1;
+    }
+    return mgfs_unlink(f);
+}
+
 int mgfs_rename(const char *from, const char *to) {
     char f[MG_FS_PATH], t[MG_FS_PATH];
     if (!normalize(from, f) || !normalize(to, t)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
     int r = -1;
+    const char *fr = ext_rel(f), *tr = ext_rel(t);
+    if (fr && tr) {
+        r = s_be->rename(fr, tr);
+        goto out;
+    }
+    if (fr && !fr[0]) { errno = EBUSY; goto out; }          /* flash/ itself stays */
+    if (tr && !tr[0]) { errno = EEXIST; goto out; }
+    if (fr || tr) {
+        UNLOCK();
+        return move_across(f, t);
+    }
     node *src = find(f);
     if (!src && !is_dir(f)) { errno = ENOENT; goto out; }
     if (!parent_is_dir(t)) { errno = ENOENT; goto out; }
@@ -358,7 +489,9 @@ int mgfs_mkdir(const char *path) {
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
     int r = -1;
-    if (find(p) || is_dir(p)) errno = EEXIST;
+    const char *rel = ext_rel(p);
+    if (rel) r = s_be->mkdir(rel);
+    else if (find(p) || is_dir(p)) errno = EEXIST;
     else if (!parent_is_dir(p)) errno = ENOENT;
     else if (add(p, 1)) r = 0;
     UNLOCK();
@@ -370,6 +503,11 @@ int mgfs_rmdir(const char *path) {
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return -1; }
     LOCK();
     int r = -1;
+    const char *rel = ext_rel(p);
+    if (rel) {
+        r = s_be->rmdir(rel);
+        goto out;
+    }
     node *n = find(p);
     size_t k = strlen(p);
     if (!p[0]) { errno = EBUSY; goto out; }
@@ -391,7 +529,7 @@ out:
 struct mgfs_dir {
     char **names;
     unsigned char *types;    /* 1: a directory */
-    size_t count, next;
+    size_t count, next, cap;            /* cap: for a listing of flash/ */
     struct dirent ent;
 };
 
@@ -401,15 +539,51 @@ static int has_name(mgfs_dir_t *d, const char *s, size_t k) {
     return 0;
 }
 
+/* A name for a listing being made; it grows as needed. */
+static void list_add(void *ctx, const char *name, int dir) {
+    mgfs_dir_t *d = ctx;
+    if (d->count == d->cap) {
+        size_t cap = d->cap ? 2 * d->cap : 16;
+        char **nn = realloc(d->names, cap * sizeof *nn);
+        if (!nn) return;
+        d->names = nn;
+        unsigned char *nt = realloc(d->types, cap);
+        if (!nt) return;
+        d->types = nt;
+        d->cap = cap;
+    }
+    char *copy = strdup(name);
+    if (!copy) return;
+    d->types[d->count] = (unsigned char)(dir != 0);
+    d->names[d->count++] = copy;
+}
+
+static mgfs_dir_t *ext_opendir(const char *rel) {
+    mgfs_dir_t *d = calloc(1, sizeof *d);
+    if (!d) { errno = ENOMEM; return NULL; }
+    if (s_be->list(rel, list_add, d)) {
+        int e = errno;
+        mgfs_closedir(d);
+        errno = e;
+        return NULL;
+    }
+    return d;
+}
+
 mgfs_dir_t *mgfs_opendir(const char *path) {
     char p[MG_FS_PATH];
     if (!normalize(path, p)) { errno = ENAMETOOLONG; return NULL; }
     LOCK();
     mgfs_dir_t *d = NULL;
+    const char *rel = ext_rel(p);
+    if (rel) {
+        d = ext_opendir(rel);
+        goto out;
+    }
     node *self = find(p);
     if (self && !self->dir) { errno = ENOTDIR; goto out; }
     if (!is_dir(p)) { errno = ENOENT; goto out; }
-    size_t total = 0;
+    size_t total = 1;                      /* and flash/, in the root */
     for (node *n = s_nodes; n; n = n->next) total++;
     d = calloc(1, sizeof *d);
     if (!d || !(d->names = calloc(total + 1, sizeof *d->names)) ||
@@ -435,6 +609,12 @@ mgfs_dir_t *mgfs_opendir(const char *path) {
         name[len] = 0;
         d->types[d->count] = (slash || n->dir) ? 1 : 0;
         d->names[d->count++] = name;
+    }
+    char *fl = (!k && s_be && !has_name(d, MGFS_FLASH_DIR, sizeof MGFS_FLASH_DIR - 1))
+               ? strdup(MGFS_FLASH_DIR) : NULL;
+    if (fl) {
+        d->types[d->count] = 1;
+        d->names[d->count++] = fl;
     }
 out:
     UNLOCK();
