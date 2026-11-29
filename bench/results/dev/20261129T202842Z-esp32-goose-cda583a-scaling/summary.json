@@ -1,0 +1,46 @@
+{
+  "scale_1w": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 653155,
+      "p5": 653155,
+      "p25": 653182,
+      "median": 653196,
+      "p75": 653222,
+      "p90": 653226,
+      "p99": 653228,
+      "max": 653228,
+      "mean": 653199.667,
+      "stdev": 23.301,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        653182,
+        653219
+      ]
+    },
+    "boot_medians": [
+      653196
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      129896
+    ]
+  },
+  "_heap": {
+    "start": [
+      130212
+    ],
+    "scale_1w": [
+      129896
+    ]
+  },
+  "_meta": {
+    "impl": "goose",
+    "cpu_mhz": "240",
+    "main_core": "1",
+    "hardware_threads": "2",
+    "only": "scaling"
+  }
+}

@@ -1,0 +1,76 @@
+@meta impl c
+@meta cpu_mhz 400
+@meta main_core 0
+@meta hardware_threads 1
+@heap start 420016
+@v crc32 us 2172 2172 2172 2171 2171 2170 2171 2171 2171 2171 2171 2171 2171 2171 2171
+@check crc32 2263583667
+@heap crc32 420016
+@v heapsort us 820 820 821 820 820 820 820 821 820 820 820 821 820 820 820
+@check heapsort 3556262628
+@heap heapsort 420016
+@v mandel_f64 us 74954 74954 74957 74955 74954 74955 74953 74956 74953 74958 74952 74957 74959 74952 74956
+@check mandel_f64 59272
+@heap mandel_f64 420016
+@v mandel_f32 us 51172 51171 51171 51174 51174 51171 51170 51171 51172 51172 51175 51172 51173 51172 51171
+@check mandel_f32 59272
+@heap mandel_f32 420016
+@v matmul_f32 us 5176 5176 5176 5176 5176 5176 5176 5177 5176 5176 5176 5176 5177 5176 5176
+@check matmul_f32 5
+@heap matmul_f32 420016
+@meta queue_worker_core 0 main_core 0
+@v queue_2000 us 1702 1703 1696 1701 1703 1698 1702 1699 1707 1701 1697 1707 1704 1701 1698
+@check queue_2000 5997000
+@heap queue_2000 139652
+@v pingpong us 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 8 7 7 8 8
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 7 8 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 8 7 7 8 8 8 8 8 7 7 7 8 8 8
+@v pingpong us 8 8 7 7 8 8 8 8 8 8 7 7 8 8 8 8 8 7 7 7
+@v pingpong us 8 8 8 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8
+@v pingpong us 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8
+@v pingpong us 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8
+@v pingpong us 8 8 8 8 7 6 8 8 8 8 7 7 8 8 8 8 8 7 7 8
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 7 7 8 8 7 7 8 8 8 8 8 7 7 8
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8
+@v pingpong us 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 7 8 8 8 8 8 8 7 8 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 8 7 7 8 8 8 8 8 8 8 7 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 7 8 8 8 8 8 7 7 8 8 7 7 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8 7
+@v pingpong us 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 7 8 8
+@v pingpong us 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8
+@v pingpong us 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8
+@v pingpong us 8 8 7 7 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8
+@v pingpong us 8 7 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8
+@v pingpong us 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8
+@v pingpong us 7 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 6 7
+@v pingpong us 7 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7
+@v pingpong us 8 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 7 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 7
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8
+@v pingpong us 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8
+@v pingpong us 8 8 7 8 8 8 8 8 7 7 8 8 8 8 7 7 8 8 8 8
+@v pingpong us 8 7 7 8 8 8 8 7 7 8 8 8 8 8 7 7 8 8 8 8
+@v pingpong us 8 7 8 8 8 8 8 7 7 8 8 8 8 8 7 8 8 8 8 8
+@check pingpong 1000
+@heap pingpong 123160

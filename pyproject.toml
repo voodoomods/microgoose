@@ -47,7 +47,7 @@ microgoose = "microgoose.cli:main"
 path = "microgoose/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/tools", "/build", "/site", "/.claude", "/ports/nano"]
+exclude = ["/tools", "/build", "/site", "/.claude", "/ports/nano", "/bench"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["microgoose"]
@@ -63,7 +63,7 @@ packages = ["microgoose"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-extend-exclude = ["tools", "build", "firmware/.pio", "ports/*/.pio"]
+extend-exclude = ["tools", "build", "firmware/.pio", "ports/*/.pio", "bench/c/*/.pio"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "I"]

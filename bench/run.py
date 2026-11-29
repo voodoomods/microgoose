@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+"""Run the benchmark suite on a board and keep everything it measured.
+
+    python bench/run.py --target s3 --impl goose            # 3 boots
+    python bench/run.py --target h7 --impl c --boots 5
+    python bench/run.py --target esp32 --impl c --env esp32  # MG_PORT picks the board
+
+One run builds the implementation once, flashes it once, then resets the
+board --boots times and captures the whole suite each time, so the results
+show variation within a boot (repetitions) and between boots. Everything
+lands in bench/results/<run id>/:
+
+    env.json      source revision, dirty files, compiler and framework
+                  versions read from the ELF and PlatformIO's packages,
+                  build flags, image sizes, host and board
+    config/       the build configuration files as they were used
+    boot<N>.txt   each boot's console as received (the home directory
+                  shown as ~ here and in every saved file)
+    samples.json  every value each boot printed, per benchmark
+    summary.json  statistics per benchmark (bench/stats.py)
+
+docs/benchmarks/methodology.md says what each benchmark measures.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import platform
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from bench import stats  # noqa: E402
+from microgoose import __version__ as MG_VERSION  # noqa: E402
+from microgoose import core as mg  # noqa: E402
+from microgoose.goose import GOOSE_VERSION  # noqa: E402
+
+BENCH = ROOT / "bench"
+RESULTS = BENCH / "results"
+PIO_PKGS = mg.PIO_HOME / "packages"
+
+# Each implementation: how to build it and where its project is, per target.
+# The C projects copy MicroGoose's clocks, compiler settings and RTOS
+# configuration; methodology.md lists what differs and why.
+IMPLS = {
+    "goose": {"source": BENCH / "goose/bench.goose"},
+    "c": {"project": {"s3": BENCH / "c/esp", "esp32": BENCH / "c/esp", "h7": BENCH / "c/h7"},
+          "env": {"s3": "esp32s3", "esp32": "esp32", "h7": "h743"}},
+}
+
+# The files that decide how a build runs, kept with its results.
+CONFIG_FILES = {
+    "goose": {"s3": ["firmware/platformio.ini", "firmware/sdkconfig.esp32s3",
+                     "components/microgoose/CMakeLists.txt"],
+              "esp32": ["firmware/platformio.ini", "firmware/sdkconfig.esp32",
+                        "components/microgoose/CMakeLists.txt"],
+              "h7": ["ports/stm32h7/platformio.ini", "ports/stm32h7/include/FreeRTOSConfig.h",
+                     "ports/stm32h7/freertos.py"]},
+    "c": {"s3": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32s3",
+                 "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
+          "esp32": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32",
+                    "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
+          "h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
+                 "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
+}
+ONLY = ("compute", "threads", "scaling", "timers", "faults")
+
+_HOMES = sorted({str(Path.home()), Path.home().as_posix(), str(Path.home()).replace("\\", "\\\\")},
+                key=len, reverse=True)
+
+
+def scrub(text: str) -> str:
+    """Saved text with the home directory as ~: logs carry absolute paths,
+    and a user name is nobody else's business."""
+    for h in _HOMES:
+        text = text.replace(h, "~")
+    return text
+
+
+LINE = re.compile(r"^@(meta|v|check|heap|done)\b ?(.*)$")
+SIZE = re.compile(r"(RAM|Flash):\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d+) bytes\)")
+
+
+def git(*args) -> str:
+    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def toolchain_strings(elf: Path) -> list[str]:
+    """The compiler and linker identification strings in the ELF's .comment
+    section and elsewhere: what actually built the image."""
+    data = elf.read_bytes()
+    found = re.findall(rb"(?:GCC: |rustc version |clang version |Linker: |TinyGo )[ -~]{4,120}", data)
+    return sorted({f.decode("ascii", "replace") for f in found})
+
+
+def package_versions() -> dict:
+    out = {}
+    for d in sorted(PIO_PKGS.glob("*")):
+        pj = d / "package.json"
+        if pj.exists():
+            try:
+                out[d.name] = json.loads(pj.read_text(encoding="utf-8")).get("version")
+            except (json.JSONDecodeError, OSError):
+                pass
+    return out
+
+
+def board_usb(target: str) -> dict:
+    if mg.TARGETS[target]["console"] != "serial":
+        return {"probe": "ST-Link (OpenOCD, RTT console)"}
+    from serial.tools import list_ports
+    port = mg.find_port()
+    for p in list_ports.comports():
+        if p.device == port:      # no serial number: it names one physical board
+            return {"port": port, "usb": f"{p.vid:04x}:{p.pid:04x}", "bridge": p.description}
+    return {"port": port}
+
+
+def goose_source(out: Path, only: str) -> Path:
+    """The Goose source as built, kept with the results: bench.goose, with
+    its ONLY line set for --only."""
+    s = IMPLS["goose"]["source"].read_text(encoding="utf-8")
+    line = 'let ONLY = "";'
+    assert s.count(line) == 1, "bench.goose must have exactly one ONLY line"
+    dst = out / "bench.goose"
+    dst.write_text(s.replace(line, f'let ONLY = "{only}";'), encoding="utf-8", newline="")
+    return dst
+
+
+def build(impl: str, target: str, reserve: int, src: Path | None = None) -> tuple[Path, str, Path]:
+    """Builds; returns the ELF, the build log and the project directory."""
+    if impl == "goose":
+        mg.ensure_goose()
+        mg.emit(src, reserve, False, target)
+        r = mg.pio(target, capture=True)
+        proj, elf = mg.TARGETS[target]["project"], mg.elf(target)
+    else:
+        proj = IMPLS[impl]["project"][target]
+        env = IMPLS[impl]["env"][target]
+        r = subprocess.run([sys.executable, "-m", "platformio", "run", "-d", str(proj), "-e", env],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        elf = proj / ".pio/build" / env / "firmware.elf"
+    log = r.stdout + r.stderr
+    if r.returncode:
+        sys.stdout.write(log[-3000:])
+        sys.exit(f"{impl} build for {target} failed")
+    return elf, log, proj
+
+
+def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
+    """ESP32s: flash over USB now. The H7 flashes inside its first RTT session."""
+    if mg.TARGETS[target]["console"] != "serial":
+        return
+    if impl == "goose":
+        r = mg.pio(target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
+                   env={"MG_UPLOAD_AFTER": "no-reset"})
+    else:
+        r = subprocess.run([sys.executable, "-m", "platformio", "run", "-d", str(proj), "-e",
+                            IMPLS[impl]["env"][target], "-t", "upload", "--upload-port", mg.find_port()],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        sys.stdout.write((r.stdout + r.stderr)[-3000:])
+        sys.exit("flashing failed")
+
+
+def capture(target: str, elf: Path, seconds: float, program: bool) -> str:
+    """One boot's console, from reset to @done (or the timeout)."""
+    marks = mg.END_MARKS
+    mg.END_MARKS = (*marks, "\n@done")
+    elf_fn = mg.elf
+    mg.elf = lambda t: elf          # openocd_rtt programs mg.elf(target)
+    try:
+        return mg.monitor(seconds, target, until_end=True, echo=False, program=program)
+    finally:
+        mg.END_MARKS, mg.elf = marks, elf_fn
+
+
+def parse(raw: str) -> dict:
+    """A boot's protocol lines: meta, samples per benchmark, checks, heap."""
+    out = {"meta": {}, "samples": {}, "unit": {}, "check": {}, "heap": {}, "done": False}
+    for line in raw.replace("\r\n", "\n").split("\n"):
+        m = LINE.match(line.strip())
+        if not m:
+            continue
+        kind, rest = m.group(1), m.group(2).split()
+        if kind == "done":
+            out["done"] = True
+        elif kind == "meta" and rest:
+            out["meta"][rest[0]] = " ".join(rest[1:])
+        elif kind == "v" and len(rest) >= 2:
+            out["unit"][rest[0]] = rest[1]
+            out["samples"].setdefault(rest[0], []).extend(int(x) for x in rest[2:])
+        elif kind == "check" and len(rest) >= 2:
+            out["check"][rest[0]] = rest[1]
+        elif kind == "heap" and len(rest) >= 2:
+            out["heap"][rest[0]] = int(rest[1])
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--target", choices=mg.TARGETS, required=True)
+    ap.add_argument("--impl", choices=IMPLS, required=True)
+    ap.add_argument("--boots", type=int, default=3)
+    ap.add_argument("--seconds", type=float, default=180, help="per boot, at most")
+    ap.add_argument("--reserve", default="16K", help="Goose data stacks (as mg build)")
+    ap.add_argument("--label", default="", help="appended to the run id")
+    ap.add_argument("--only", choices=ONLY, default="",
+                    help="one group of benchmarks (Goose only): for boards short of memory")
+    ap.add_argument("--no-build", action="store_true", help="reuse the last build")
+    a = ap.parse_args()
+    if a.only and a.impl != "goose":
+        sys.exit("--only is for the Goose implementation")
+    if a.only and not a.label:
+        a.label = a.only
+
+    rev = git("rev-parse", "HEAD")
+    dirty = [line[3:] for line in git("status", "--porcelain").splitlines()]
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"{stamp}-{a.target}-{a.impl}-{rev[:7]}{'-' + a.label if a.label else ''}"
+    out = RESULTS / run_id
+    (out / "config").mkdir(parents=True)
+
+    if a.no_build:
+        proj = IMPLS[a.impl].get("project", {}).get(a.target) or mg.TARGETS[a.target]["project"]
+        env = IMPLS[a.impl].get("env", {}).get(a.target) or mg.TARGETS[a.target]["env"]
+        elf, log = proj / ".pio/build" / env / "firmware.elf", ""
+    else:
+        src = goose_source(out, a.only) if a.impl == "goose" else None
+        elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src)
+    (out / "build.log").write_text(scrub(log), encoding="utf-8")
+    sizes = {k.lower(): {"used": int(u), "of": int(t)} for k, u, t in SIZE.findall(log)}
+    binf = elf.with_suffix(".bin")
+    env_info = {
+        "run_id": run_id, "utc": stamp, "target": a.target, "impl": a.impl,
+        "source": {"rev": rev, "describe": git("describe", "--tags", "--always", "--dirty"),
+                   "dirty_files": dirty},
+        "microgoose": MG_VERSION, "goose": GOOSE_VERSION if a.impl == "goose" else None,
+        "reserve": a.reserve if a.impl == "goose" else None,
+        "only": a.only or None,
+        "elf": {"path": elf.relative_to(ROOT).as_posix(),
+                "sha256": hashlib.sha256(elf.read_bytes()).hexdigest(),
+                "toolchain": toolchain_strings(elf)},
+        "image": {"pio": sizes, "bin_bytes": binf.stat().st_size if binf.exists() else None},
+        "packages": package_versions(),
+        "host": {"os": platform.platform(), "python": platform.python_version()},
+        "board": board_usb(a.target),
+        "boots": a.boots,
+    }
+    for f in CONFIG_FILES[a.impl][a.target]:
+        src = ROOT / f
+        if src.exists():
+            dst = out / "config" / f.replace("/", "__")
+            dst.write_text(scrub(src.read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
+    (out / "env.json").write_text(json.dumps(env_info, indent=2), encoding="utf-8")
+
+    if not a.no_build:
+        flash(a.impl, a.target, proj, elf)
+    boots = []
+    for b in range(a.boots):
+        program = mg.TARGETS[a.target]["console"] == "rtt" and b == 0 and not a.no_build
+        raw = capture(a.target, elf, a.seconds, program)
+        (out / f"boot{b + 1}.txt").write_text(scrub(raw), encoding="utf-8", newline="")
+        p = parse(raw)
+        boots.append(p)
+        print(f"boot {b + 1}: {len(p['samples'])} benchmarks, "
+              f"{'complete' if p['done'] else 'INCOMPLETE'}", flush=True)
+    (out / "samples.json").write_text(json.dumps(boots, indent=1), encoding="utf-8")
+    summary = stats.summarize(boots)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(stats.table(summary))
+    print(f"\nresults: {out.relative_to(ROOT)}")
+    if not all(p["done"] for p in boots):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
