@@ -653,7 +653,7 @@ def _config_newer_than_build(target: str) -> bool:
     return any(f.stat().st_mtime > built for f in inputs)
 
 
-def pio(target: str, *args, capture: bool = False):
+def pio(target: str, *args, capture: bool = False, env: dict | None = None):
     if _config_newer_than_build(target):
         print(f"[mg] the {target} build configuration changed; rebuilding from clean", flush=True)
         shutil.rmtree(TARGETS[target]["project"] / ".pio/build" / TARGETS[target]["env"])
@@ -661,10 +661,12 @@ def pio(target: str, *args, capture: bool = False):
         sdk.unlink(missing_ok=True)   # generated; regenerated from sdkconfig.defaults*
     cmd = [sys.executable, "-m", "platformio", "run", "-d", TARGETS[target]["project"],
            "-e", TARGETS[target]["env"], *args]
+    if env:
+        env = {**os.environ, **env}
     if capture:
         return subprocess.run([str(c) for c in cmd], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
-    return run(cmd)
+                              encoding="utf-8", errors="replace", env=env)
+    return run(cmd, env=env)
 
 
 def elf(target: str) -> Path:
@@ -878,13 +880,17 @@ def emulate(target, seconds, until_end, echo):
         p.wait()
 
 
-def flash(target):
+def flash(target, start: bool = True):
+    """Write the last build to the board over USB. With start=False the chip
+    stays in its bootloader, for a monitor whose reset starts the program:
+    started here too, it would run twice (`mg run`)."""
     if last_build(target).get("over_wifi"):
         sys.exit("the last build is for sending over WiFi (it holds no WiFi settings): flash it "
                  "with --ota, or build it again without --ota for USB")
     if TARGETS[target]["console"] == "serial":
         # Always name the port: PlatformIO's guess can land on another board.
-        pio(target, "-t", "upload", "--upload-port", find_port())
+        pio(target, "-t", "upload", "--upload-port", find_port(),
+            env=None if start else {"MG_UPLOAD_AFTER": "no-reset"})
     # h7 flashes inside the same OpenOCD session that reads RTT (see monitor)
 
 

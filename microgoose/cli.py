@@ -204,7 +204,7 @@ def main(argv=None) -> None:
             core.monitor(a.seconds, a.target, until_end=True, emulator=True)
             return
         if not rtt:
-            core.flash(a.target)
+            core.flash(a.target, start=False)   # the monitor's reset starts it, once
         core.monitor(a.seconds, a.target, until_end=True, program=rtt)
     if a.cmd == "monitor":
         core.monitor(a.seconds, a.target, until_end=a.emulate, emulator=a.emulate)

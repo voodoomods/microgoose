@@ -12,6 +12,12 @@
   on any pins: there, the same pin as TX and RX is open-drain with the
   pull-up, so ESP32s can share one wire on a bench. The H7 has FDCAN1 and FDCAN2, clocked from the 25 MHz crystal.
   `examples/can.goose` runs in loopback.
+- `mg run` on the ESP32s starts the program once. The upload had reset the
+  board into the program, and the monitor reset it again to show the output
+  from boot, so the first start ran for about a second: long enough to send
+  a CAN frame, publish over MQTT or write to `flash/` twice. The upload now
+  leaves the chip in its bootloader and the monitor's reset is the start.
+  `mg flash` alone still leaves the program running.
 - Interrupts in `import mcu;`, on all three boards: pin edges and timer
   ticks arrive as events, in order, stamped on the `micros()` clock.
   `pin_watch(pin, RISING/FALLING/CHANGE, debounce_us)` watches a pin, and
