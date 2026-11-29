@@ -52,3 +52,26 @@ extern fn udp_send(sock: i32, host: const u8[:], port: i32, data: const u8[:]) -
 extern fn net_send(sock: i32, data: const u8[:]) -> i32 = "mg_g_net_send";
 extern fn net_recv(sock: i32, out: u8[>..]&, max: i32, timeout_ms: i32) -> i32 = "mg_g_net_recv";
 extern fn net_close(sock: i32) = "mg_g_net_close";
+
+// --- MQTT ----------------------------------------------------------------------
+// One broker at a time. url: "mqtt://host", "mqtt://host:1884", "mqtts://host"
+// (TLS, checked like https://), "ws://" or "wss://". client_id "": the
+// board's name and the end of its MAC; user and password "" for none.
+// After a drop the board reconnects by itself and subscribes again.
+extern fn mqtt_connect(url: const u8[:], client_id: const u8[:], user: const u8[:],
+                       password: const u8[:], timeout_ms: i32) -> bool = "mg_g_mqtt_connect";
+// Before mqtt_connect: what the broker publishes for the board when it
+// drops off without mqtt_disconnect. topic "" clears it.
+extern fn mqtt_will(topic: const u8[:], payload: const u8[:], qos: i32, retain: bool)
+    = "mg_g_mqtt_will";
+extern fn mqtt_connected() -> bool = "mg_g_mqtt_connected";
+extern fn mqtt_disconnect() = "mg_g_mqtt_disconnect";       // also forgets the subscriptions
+// qos 0, 1 or 2. Topics take the + and # wildcards; 16 subscriptions at most.
+extern fn mqtt_publish(topic: const u8[:], payload: const u8[:], qos: i32, retain: bool) -> bool
+    = "mg_g_mqtt_publish";
+extern fn mqtt_subscribe(topic: const u8[:], qos: i32) -> bool = "mg_g_mqtt_subscribe";
+extern fn mqtt_unsubscribe(topic: const u8[:]) -> bool = "mg_g_mqtt_unsubscribe";
+// The next message: its topic and payload appended; false when none came
+// in time. Up to 16 wait; messages over 64 KB are dropped.
+extern fn mqtt_next(topic: u8[>..]&, payload: u8[>..]&, timeout_ms: i32) -> bool
+    = "mg_g_mqtt_next";

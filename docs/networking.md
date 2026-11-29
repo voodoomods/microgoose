@@ -1,9 +1,10 @@
 # Networking
 
-`import net;` gives a Goose program WiFi, HTTP and sockets on the ESP32-S3 and
-the classic ESP32. It works the same way as `import esp;`: `lib/net.goose`
-is a list of `extern fn`s, and `components/microgoose/mg_net.c` implements
-them on ESP-IDF's WiFi driver, lwIP and HTTP stacks. The STM32H743 has no
+`import net;` gives a Goose program WiFi, HTTP, MQTT and sockets on the
+ESP32-S3 and the classic ESP32. It works the same way as `import esp;`:
+`lib/net.goose` is a list of `extern fn`s, and `components/microgoose/mg_net.c`
+and `mg_mqtt.c` implement them on ESP-IDF's WiFi driver, lwIP, HTTP and MQTT
+clients. The STM32H743 has no
 radio, so building a networked program for `h7` is an error.
 
 ## Saving your network
@@ -116,6 +117,59 @@ A request the program leaves unanswered for 30 seconds gets a
 | `net_recv(sock, out, max, timeout_ms)` | bytes appended to `out`; `0` when a TCP peer closed, `-1` on an error, `-2` on a timeout |
 | `net_close(sock)` | — |
 
+### MQTT
+
+A program talks to one MQTT broker at a time, on ESP-IDF's MQTT client
+(MQTT 3.1.1). It receives messages as it receives HTTP requests, by asking
+for the next one:
+
+```goose
+mqtt_will("kitchen/status", "offline", 1, true);
+mqtt_connect("mqtt://192.168.1.10", "", "", "", 10000);
+mqtt_publish("kitchen/status", "online", 1, true);
+mqtt_subscribe("kitchen/cmd/#", 1);
+loop {
+    topic.clear(); payload.clear();
+    if !mqtt_next(topic, payload, 1000) { continue; }
+    print(topic, ": ", payload);
+}
+```
+
+| Function | Returns | Notes |
+|---|---|---|
+| `mqtt_connect(url, client_id, user, password, timeout_ms)` | `bool` | true once connected; see below |
+| `mqtt_will(topic, payload, qos, retain)` | — | before `mqtt_connect`: what the broker publishes if the board drops off; topic `""` clears it |
+| `mqtt_connected()` | `bool` | |
+| `mqtt_publish(topic, payload, qos, retain)` | `bool` | qos `0`, `1` or `2` |
+| `mqtt_subscribe(topic, qos)` | `bool` | `+` and `#` wildcards; 16 subscriptions at most |
+| `mqtt_unsubscribe(topic)` | `bool` | |
+| `mqtt_next(topic, payload, timeout_ms)` | `bool` | the next message, appended to `topic` and `payload`; false when none came in time |
+| `mqtt_disconnect()` | — | also forgets the subscriptions |
+
+- **URLs.** `mqtt://host`, `mqtt://host:1884`, `mqtts://host` (TLS, checked
+  against the same root certificates as `https://`), `ws://` and `wss://`.
+- **Client id.** `""` makes one from the board's name and the end of its
+  MAC, `microgoose-51a9b4`.
+- **Login.** `user` and `password` are `""` for a broker without one. A
+  broker that refuses the login makes `mqtt_connect` return false at once,
+  and the log says why.
+- **Reconnecting.** After the broker or WiFi drops, the board reconnects by
+  itself every 10 seconds and subscribes again, so a program that subscribed
+  once keeps getting its messages. `mqtt_connected()` says whether it is
+  connected right now. A QoS 0 publish made while it is disconnected is lost,
+  and `mqtt_publish` returns false.
+- **Messages waiting.** Up to 16 messages wait for `mqtt_next`. If the
+  program falls further behind, newer ones are dropped, with a warning in the
+  log. Messages over 64 KB are dropped too.
+- **Message size and `--reserve`.** A payload is appended to a Goose
+  builder, which lives on the program's data stack, so a message bigger than
+  the data stack stops the program with a data stack overflow. Raise
+  `--reserve` to fit the largest message the program subscribes to; the
+  same goes for HTTP response bodies.
+- **Ending.** `mqtt_disconnect` tells the broker, which then does not
+  publish the last will. A board that resets or loses power gets its will
+  published.
+
 ## What a networked board runs
 
 A networked program is one that imports `net`, or is built with `--net`.
@@ -226,7 +280,11 @@ that budget in mind.
 Tested on the ESP32-S3 and the WROOM-32: joining, `.local` names, NTP, an
 HTTPS GET, the server answering 30 requests sent at once (they queue and
 are answered in turn), updates over WiFi (an 856 KB image in 5 to 7 seconds),
-a wrong key refused, and recovering a board stuck in a crash loop.
+a wrong key refused, and recovering a board stuck in a crash loop. MQTT:
+QoS 0, 1 and 2, retained messages, the last will, wildcards, unsubscribing,
+a refused login, a 20 KB message put back together, a broker restart
+(reconnected and subscribed again), and six connect and disconnect rounds on
+the WROOM-32 that end with the heap where it started.
 
 `chip_temp_c()` reads −273 on the classic ESP32, which has no temperature
 sensor (see [Hardware API](hardware-api.md#sensors-and-system)).

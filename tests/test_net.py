@@ -322,3 +322,21 @@ def test_build_ota_does_not_look_for_the_board(tmp_path, monkeypatch):
         monkeypatch.setattr(mg, f, no_board)
     cli.main(["build", str(src), "--target", "s3", "--ota"])
     assert built == [True]
+
+
+def test_every_net_extern_has_its_c():
+    """lib/net.goose names a glue function for each extern; the glue calls
+    mg_net.h. A name that drifts on either side only shows up as a link
+    error in a firmware build, so check them here."""
+    import re
+    lib = (ROOT / "lib/net.goose").read_text(encoding="utf-8")
+    glue = (ROOT / "components/microgoose/include/mg_net_glue.h").read_text(encoding="utf-8")
+    header = (ROOT / "components/microgoose/include/mg_net.h").read_text(encoding="utf-8")
+    externs = re.findall(r'^extern fn (\w+)\(.*?= "(\w+)";', lib, re.M | re.S)
+    assert len(externs) == lib.count("\nextern fn ")    # each one matched, none merged
+    defined = set(re.findall(r"^static \w+ (mg_g_\w+)\(", glue, re.M))
+    for name, c in externs:
+        assert c in defined, f"{name}: no {c} in mg_net_glue.h"
+    declared = set(re.findall(r"\b(mg_(?:net|mqtt)_\w+)\(", header))
+    for called in set(re.findall(r"\b(mg_(?:net|mqtt)_\w+)\(", glue)):
+        assert called in declared, f"mg_net_glue.h calls {called}, which mg_net.h lacks"

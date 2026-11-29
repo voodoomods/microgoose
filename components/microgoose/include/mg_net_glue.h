@@ -119,3 +119,46 @@ static uint8_t mg_g_http_reply(gs_i32 id, gs_i32 status, sl_u8 content_type, sl_
     free(t);
     return (uint8_t)ok;
 }
+
+/* ---- MQTT ---- */
+static uint8_t mg_g_mqtt_connect(sl_u8 url, sl_u8 client_id, sl_u8 user, sl_u8 password,
+                                 gs_i32 timeout_ms) {
+    char *u = mg_g_cstr(url), *i = mg_g_cstr(client_id), *n = mg_g_cstr(user),
+         *p = mg_g_cstr(password);
+    int ok = u && i && n && p && mg_mqtt_connect(u, i, n, p, (int)timeout_ms);
+    free(u);
+    free(i);
+    free(n);
+    free(p);
+    return (uint8_t)ok;
+}
+static void mg_g_mqtt_will(sl_u8 topic, sl_u8 payload, gs_i32 qos, uint8_t retain) {
+    char *t = mg_g_cstr(topic);
+    if (t) mg_mqtt_will(t, payload.data, (size_t)(payload.len > 0 ? payload.len : 0), (int)qos,
+                        retain);
+    free(t);
+}
+static uint8_t mg_g_mqtt_connected(void) { return (uint8_t)mg_mqtt_connected(); }
+static void mg_g_mqtt_disconnect(void) { mg_mqtt_disconnect(); }
+static uint8_t mg_g_mqtt_publish(sl_u8 topic, sl_u8 payload, gs_i32 qos, uint8_t retain) {
+    char *t = mg_g_cstr(topic);
+    int ok = t && mg_mqtt_publish(t, payload.data, (size_t)(payload.len > 0 ? payload.len : 0),
+                                  (int)qos, retain);
+    free(t);
+    return (uint8_t)ok;
+}
+static uint8_t mg_g_mqtt_subscribe(sl_u8 topic, gs_i32 qos) {
+    char *t = mg_g_cstr(topic);
+    int ok = t && mg_mqtt_subscribe(t, (int)qos);
+    free(t);
+    return (uint8_t)ok;
+}
+static uint8_t mg_g_mqtt_unsubscribe(sl_u8 topic) {
+    char *t = mg_g_cstr(topic);
+    int ok = t && mg_mqtt_unsubscribe(t);
+    free(t);
+    return (uint8_t)ok;
+}
+static uint8_t mg_g_mqtt_next(gs_rref topic, gs_rref payload, gs_i32 timeout_ms) {
+    return (uint8_t)mg_mqtt_next(mg_g_append, mg_g_append, &topic, &payload, (int)timeout_ms);
+}

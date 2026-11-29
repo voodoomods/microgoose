@@ -19,6 +19,11 @@
   with a key `microgoose wifi` makes, go to the app slot not running, and roll
   back if the new app never gets online. Images sent over WiFi carry no WiFi
   password; the board keeps the one a USB flash gave it.
+- MQTT in `import net;`: connect (`mqtt://`, `mqtts://`, `ws://`, `wss://`,
+  with a login and a last will), publish and subscribe at QoS 0 to 2, and
+  `mqtt_next` for incoming messages. The board reconnects and subscribes
+  again by itself. `examples/mqtt.goose` reports its temperature and answers
+  commands.
 - A network console on port 3233 mirrors everything the board prints and
   replays the run from its start. It keeps the run across a crash and notes
   how it ended.

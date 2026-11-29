@@ -61,6 +61,28 @@ int mg_net_http_next(mg_sink_fn method, mg_sink_fn path, mg_sink_fn body, void *
 int mg_net_http_reply(int id, int status, const char *content_type, const void *body,
                       size_t len);
 
+/* ---- MQTT (mg_mqtt.c) ---- */
+/* One broker connection at a time. url: mqtt://, mqtts:// (TLS, checked
+   against the CA bundle), ws:// or wss://, with an optional :port.
+   client_id NULL or "": the hostname and the end of the MAC. user and
+   password NULL or "" for none. esp-mqtt reconnects by itself after a
+   drop, and subscriptions are sent again each time. */
+#define MG_MQTT_MSG_MAX (64 * 1024)   /* larger messages are dropped */
+int mg_mqtt_connect(const char *url, const char *client_id, const char *user,
+                    const char *password, int timeout_ms);   /* 1 once connected */
+/* What the broker publishes for the board if it drops off without
+   mg_mqtt_disconnect; for the next mg_mqtt_connect. topic "" clears it. */
+void mg_mqtt_will(const char *topic, const void *payload, size_t len, int qos, int retain);
+int mg_mqtt_connected(void);
+void mg_mqtt_disconnect(void);                  /* also forgets the subscriptions */
+int mg_mqtt_publish(const char *topic, const void *payload, size_t len, int qos, int retain);
+int mg_mqtt_subscribe(const char *topic, int qos);   /* + and # wildcards */
+int mg_mqtt_unsubscribe(const char *topic);
+/* The next message, its topic and payload to the sinks: 1, or 0 when none
+   came in time. */
+int mg_mqtt_next(mg_sink_fn topic, mg_sink_fn payload, void *topic_ctx, void *payload_ctx,
+                 int timeout_ms);
+
 /* ---- the board's own services (mg_ota.c, mg_console.c) ---- */
 #define MG_OTA_PORT 3232          /* update listener: /info, /nonce, /update, /restart */
 #define MG_CONSOLE_PORT 3233      /* network console: what the board prints, from boot */
