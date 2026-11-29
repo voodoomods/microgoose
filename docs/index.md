@@ -11,7 +11,7 @@ turns it into C, and MicroGoose builds that C into firmware for your board.
 Hardware is reached through one-line `extern fn` bindings.
 
 ```rust
-import esp;
+import mcu;
 
 fn main() {
     rgb_init(48);

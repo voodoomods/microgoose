@@ -1,10 +1,13 @@
 # Hardware API
 
-`import esp;` brings in `lib/esp.goose`. Every function there is an
+`import mcu;` brings in `lib/mcu.goose`. Every function there is an
 `extern fn` bound to a C function in the target's HAL:
 `components/microgoose/mg_hal.c` on the ESP32s and `ports/stm32h7/src/mg_h7.c`
 on the H7. The names are the same on every board. A function a board can't
 support returns a harmless value instead of failing to build.
+
+MicroGoose 0.1 called the module `esp`. `import esp;` still works and brings
+in the same functions, but the build prints a note to switch to `import mcu;`.
 
 ## Time
 
@@ -57,7 +60,7 @@ int32_t mg_hall_read(void) { return /* ... */ 0; }
 and one line of Goose:
 
 ```rust
-// lib/esp.goose
+// lib/mcu.goose
 extern fn hall_read() -> i32 = "mg_hall_read";
 ```
 

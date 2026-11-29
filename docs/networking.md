@@ -1,7 +1,7 @@
 # Networking
 
 `import net;` gives a Goose program WiFi, HTTP, MQTT and sockets on the
-ESP32-S3 and the classic ESP32. It works the same way as `import esp;`:
+ESP32-S3 and the classic ESP32. It works the same way as `import mcu;`:
 `lib/net.goose` is a list of `extern fn`s, and `components/microgoose/mg_net.c`
 and `mg_mqtt.c` implement them on ESP-IDF's WiFi driver, lwIP, HTTP and MQTT
 clients. The STM32H743 has no

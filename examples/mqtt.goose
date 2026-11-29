@@ -10,7 +10,7 @@
 //   mosquitto_sub -h BROKER -t 'microgoose/#' -v
 //   mosquitto_pub -h BROKER -t microgoose/cmd -m ping
 import std;
-import esp;
+import mcu;
 import net;
 
 fn main() {

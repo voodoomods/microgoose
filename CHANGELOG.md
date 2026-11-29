@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `import esp;` is now `import mcu;`: the same functions under a name that
+  fits every board, the STM32H7 too. `import esp;` still works, with a
+  note at build time.
 - `--emulate` runs a target's firmware in an emulator of its chip instead of
   on a board: Espressif's QEMU for `s3` (octal PSRAM) and `esp32` (as a
   WROOM-32), Renode for `h7`. `tests/conformance.py --emulate` runs the

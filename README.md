@@ -41,7 +41,7 @@ firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
 ## Writing hardware code
 
 ```rust
-import esp;
+import mcu;
 
 fn main() {
     rgb_init(48);
@@ -53,7 +53,7 @@ fn main() {
 }
 ```
 
-`import esp;` provides time, GPIO, the RGB LED, the ADC, the chip temperature
+`import mcu;` provides time, GPIO, the RGB LED, the ADC, the chip temperature
 and system information. Each function is a one-line `extern fn` bound
 directly to C, so adding a peripheral means one C function plus one line of
 Goose.
@@ -71,7 +71,7 @@ or SFTP writes under `flash/` survive resets and new firmware.
 
 ```
 app.goose ──goose -o──▶ app.c ──┐
-lib/esp.goose (extern fns)      ├─ fixes ─▶ PlatformIO ─▶ firmware
+lib/mcu.goose (extern fns)      ├─ fixes ─▶ PlatformIO ─▶ firmware
 goose --emit-runtime ─▶ runtime ┘               │
                                   port: POSIX shim, HAL, main
 ```
