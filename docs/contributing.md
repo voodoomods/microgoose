@@ -22,6 +22,7 @@ all of them.
 | unit tests | regressions in `xtensa_abi_fix` and `ptr64_layout`, and compiler/runtime version mismatches |
 | host 32-bit conformance | stock samples built with `gcc -m32` through the full pipeline and diffed against `goose run`; catches layout bugs without hardware |
 | firmware (s3, esp32, h7) | every example builds for every target |
+| emulate (s3, esp32, h7) | each target's firmware runs in [its emulator](boards.md#no-board-emulators) (QEMU for the ESP32s, Renode for the H7): every stock sample its board runs matches the PC, and a data stack overflow hits the hardware guard |
 | package | the sdist and wheel build, and the installed wheel fetches Goose and builds firmware |
 | docs | this site builds with no broken links (`mkdocs build --strict`) |
 
@@ -55,6 +56,13 @@ MG_PORT=COM7 python tests/conformance.py --target esp32
 
 Each sample's PC output and board output are saved to
 `build/conformance/<target>/`. Say in the pull request which boards you ran.
+
+Without the board, the same run works in its emulator (CI does this on every
+pull request). It checks output, not timing:
+
+```bash
+python tests/conformance.py --target s3 --emulate
+```
 
 ## Releasing
 

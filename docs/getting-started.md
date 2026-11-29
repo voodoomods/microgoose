@@ -67,6 +67,7 @@ pushed 100 squares, last 9801
 | `--ota` | build, flash or monitor over WiFi instead of USB (see [Updates over WiFi](networking.md#updates-over-wifi)) |
 | `--host ADDR` | with `--ota`: the board's name or address, instead of `NAME.local` |
 | `--seconds N` | how long `run` and `monitor` wait for output |
+| `--emulate` | `run` in [an emulator](boards.md#no-board-emulators) of the chip instead of on a board: QEMU for `s3` and `esp32`, Renode for `h7` |
 
 ## Files and stdin
 

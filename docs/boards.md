@@ -42,6 +42,37 @@
 - **Not available:** threads (no RTOS: `thread_spawn` reports `cannot create
   thread`), RGB LED, ADC and temperature sensor.
 
+## No board: emulators
+
+`--emulate` runs a target's firmware in an emulator of its chip instead of
+on a board. It is the same image that would be flashed:
+
+```bash
+microgoose run hello/main.goose --target s3 --emulate
+```
+
+| Target | Emulator | Modelled as | Install, then put it on `PATH` or set |
+|---|---|---|---|
+| `s3` | [Espressif's QEMU](https://github.com/espressif/qemu/releases) (`qemu-xtensa-softmmu`) | the N16R8: 16 MB flash, 8 MB octal PSRAM | `MG_QEMU` to `qemu-system-xtensa` |
+| `esp32` | Espressif's QEMU, as above | the WROOM-32: 4 MB flash, no PSRAM | `MG_QEMU` |
+| `h7` | [Renode](https://renode.io) 1.17.1 or later | the STM32H743 | `MG_RENODE` to `renode` |
+
+- **ESP32s:** MicroGoose writes the whole flash chip (bootloader, partition
+  table, app), as flashing would, to `build/emulate/<target>.flash.bin`,
+  boots it in QEMU and reads UART0. QEMU's PSRAM model is quad unless told
+  otherwise; for `s3` MicroGoose switches it to octal, as on the N16R8.
+- **H7:** on a board, OpenOCD reads the RTT console over the ST-Link. In
+  Renode, `ports/stm32h7/renode/mg_rtt.py` does the same job with a
+  watchpoint on the buffer's write offset.
+- **What it shows:** output. Every stock sample a board runs prints the same
+  bytes in its emulator as on the board and the PC. A data stack overflow
+  hits the hardware guard: a watchpoint on the ESP32s, an MPU region on the
+  H7. CI runs both on every pull request, for all three targets.
+- **What it doesn't:** timing. Neither emulator is cycle-accurate, so
+  `micros()` and the samples' timings are not the chip's (the sieve reports
+  49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
+  net;`), GPIO, the RGB LED, the ADC or the temperature sensor.
+
 ## Not supported: Arduino Nano (ATmega328P)
 
 Stock Goose needs 64-bit `double`, assumes 8-byte pointers, and needs more

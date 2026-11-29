@@ -136,9 +136,11 @@ def main():
     ap.add_argument("--reserve", default="16K")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--target", choices=mg.TARGETS, default="s3")
+    ap.add_argument("--emulate", action="store_true",
+                    help="run each sample in the target's emulator instead of on the board")
     a = ap.parse_args()
     global OUT
-    OUT = OUT / a.target
+    OUT = OUT / (a.target + (f"-{mg.TARGETS[a.target]['emulator']['tool']}" if a.emulate else ""))
     OUT.mkdir(parents=True, exist_ok=True)
     names = a.names or DEFAULT
     mg.ensure_goose()
@@ -167,13 +169,14 @@ def main():
             continue
         size = re.search(r"Flash: \[.*?\]\s+[\d.]+% \(used (\d+) bytes", r.stdout)
         rtt = mg.TARGETS[a.target]["console"] == "rtt"
-        if not rtt:
+        if not rtt and not a.emulate:
             r = mg.pio(a.target, "-t", "upload", "--upload-port", mg.find_port(), capture=True)
             if r.returncode:
                 rows.append((name, "FLASH FAIL", "", 0))
                 print(r.stdout[-1500:], r.stderr[-1500:])
                 continue
-        raw = mg.monitor(a.seconds, a.target, until_end=True, echo=False, program=rtt)
+        raw = mg.monitor(a.seconds, a.target, until_end=True, echo=False, program=rtt,
+                         emulator=a.emulate)
         (OUT / f"{name}.board.raw.txt").write_text(raw, encoding="utf-8")
         got, how = board_output(raw)
         (OUT / f"{name}.board.txt").write_text(got, encoding="utf-8")
@@ -185,6 +188,7 @@ def main():
         print(f"{name:16} {verdict:5} {how:40} differing lines: {ndiff:3}  "
               f"app {int(size.group(1)) // 1024 if size else '?'} KB  ({time.time() - t0:.0f}s)", flush=True)
     print("\nsummary:", ", ".join(f"{n}={v}" for n, v, _, _ in rows))
+    sys.exit(0 if rows and all(v == "PASS" for _, v, _, _ in rows) else 1)
 
 
 if __name__ == "__main__":

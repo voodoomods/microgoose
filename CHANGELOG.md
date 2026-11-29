@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `--emulate` runs a target's firmware in an emulator of its chip instead of
+  on a board: Espressif's QEMU for `s3` (octal PSRAM) and `esp32` (as a
+  WROOM-32), Renode for `h7`. `tests/conformance.py --emulate` runs the
+  stock samples there. CI does both on every pull request for all three
+  targets, along with a check that a data stack overflow hits the hardware
+  guard.
+- `tests/conformance.py` exits non-zero unless every sample passes.
 - Networking on the ESP32s: `import net;` brings WiFi, mDNS names
   (`microgoose.local`), NTP time, an HTTP and HTTPS client, an HTTP server
   the program answers itself, and TCP and UDP sockets. `microgoose wifi SSID`

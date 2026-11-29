@@ -44,13 +44,32 @@ STAGE = WS / "build/stage"
 RUNTIME = COMP / "goose_runtime.c"          # the one runtime all targets share
 PIO_HOME = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio"))
 
+# "emulator": what `--emulate` runs the same firmware in instead of a board.
 TARGETS = {
     "s3": {"project": WS / "firmware", "env": "esp32s3", "console": "serial",
-           "about": "ESP32-S3, ESP-IDF + FreeRTOS, UART console, watchpoint guards"},
+           "about": "ESP32-S3, ESP-IDF + FreeRTOS, UART console, watchpoint guards",
+           # the N16R8: 16 MB flash, 8 MB octal PSRAM (QEMU's PSRAM is quad by default)
+           "emulator": {"tool": "qemu", "machine": "esp32s3", "flash_size": 16 << 20,
+                        "bootloader": 0x0,
+                        "args": ["-m", "8M", "-global", "driver=ssi_psram,property=is_octal,value=true"]}},
     "esp32": {"project": WS / "firmware", "env": "esp32", "console": "serial",
-              "about": "classic ESP32 (WROOM-32, WROVER-E), ESP-IDF + FreeRTOS"},
+              "about": "classic ESP32 (WROOM-32, WROVER-E), ESP-IDF + FreeRTOS",
+              # the WROOM-32: 4 MB flash, no PSRAM
+              "emulator": {"tool": "qemu", "machine": "esp32", "flash_size": 4 << 20,
+                           "bootloader": 0x1000, "args": []}},
     "h7": {"project": WS / "ports/stm32h7", "env": "h743", "console": "rtt",
-           "about": "STM32H743, bare metal, RTT console over ST-Link, MPU guards"},
+           "about": "STM32H743, bare metal, RTT console over ST-Link, MPU guards",
+           "emulator": {"tool": "renode", "platform": "platforms/cpus/stm32h743.repl",
+                        "rtt": 0x20000000}},
+}
+
+# How to find each emulator: an environment variable, else this name on PATH.
+EMULATORS = {
+    "renode": {"var": "MG_RENODE", "exe": "renode",
+               "get": "https://renode.io (or https://github.com/renode/renode/releases)"},
+    "qemu": {"var": "MG_QEMU", "exe": "qemu-system-xtensa",
+             "get": "Espressif's QEMU fork, https://github.com/espressif/qemu/releases "
+                    "(qemu-xtensa-softmmu)"},
 }
 FW = TARGETS["s3"]["project"]
 
@@ -668,6 +687,97 @@ def openocd_rtt(target, seconds, until_end, echo, program: bool):
             p.kill()
 
 
+def find_emulator(tool: str) -> Path:
+    """The emulator's executable: its MG_* variable, or its name on PATH."""
+    e = EMULATORS[tool]
+    exe = os.environ.get(e["var"]) or shutil.which(e["exe"])
+    if not exe or not Path(exe).exists():
+        sys.exit(f"{e['exe']} not found: install it from {e['get']} and put it on PATH, "
+                 f"or set {e['var']} to the executable")
+    return Path(exe)
+
+
+def _renode_cmd(target, spec, exe, work, log) -> list:
+    """Renode: load the ELF into its model of the chip. ports/<port>/renode/mg_rtt.py
+    plays OpenOCD's part, copying what the program publishes in its RTT up
+    buffer to the console file."""
+    def at(p: Path) -> str:     # a path for the Renode monitor: a quoted string, spaces and all
+        return '"' + p.resolve().as_posix() + '"'
+    resc = work / f"{target}.resc"
+    resc.write_text("\n".join([
+        f'mach create "{target}"',
+        f"machine LoadPlatformDescription @{spec['platform']}",
+        f"sysbus LoadELF {at(elf(target))}",
+        f"include {at(TARGETS[target]['project'] / 'renode/mg_rtt.py')}",
+        f"mg_rtt {at(log)} {spec['rtt']:#x}",
+        "start", ""]), encoding="utf-8")
+    return [str(exe), "--disable-gui", "--plain", "-P", "-1", str(resc)]
+
+
+def flash_image(target: str) -> bytes:
+    """The whole flash chip as `pio -t upload` would leave it: bootloader,
+    partition table and app at their offsets, 0xFF everywhere else."""
+    spec = TARGETS[target]["emulator"]
+    build = elf(target).parent
+    image = bytearray(b"\xff" * spec["flash_size"])
+    for offset, name in ((spec["bootloader"], "bootloader.bin"), (0x8000, "partitions.bin"),
+                         (0x10000, "firmware.bin")):
+        data = (build / name).read_bytes()
+        image[offset:offset + len(data)] = data
+    return bytes(image)
+
+
+def _qemu_cmd(target, spec, exe, work, log) -> list:
+    """Espressif's QEMU: boot the flash image; UART0 goes to the console file.
+    Paths are relative to `work` (QEMU's option syntax splits on commas)."""
+    (work / f"{target}.flash.bin").write_bytes(flash_image(target))
+    return [str(exe), "-machine", spec["machine"], *spec["args"],
+            "-display", "none", "-monitor", "none",
+            "-drive", f"file={target}.flash.bin,if=mtd,format=raw",
+            "-serial", f"file:{log.name}"]
+
+
+def emulate(target, seconds, until_end, echo):
+    """Run the last build in the target's emulator and stream its console.
+
+    The firmware is the image that would be flashed. Emulators are functional,
+    not cycle-accurate: output matches the board, timings don't."""
+    spec = TARGETS[target].get("emulator")
+    if not spec:
+        sys.exit(f"--target {target} has no emulator; targets that do: "
+                 + ", ".join(t for t, v in TARGETS.items() if v.get("emulator")))
+    tool = spec["tool"]
+    exe = find_emulator(tool)
+    if not elf(target).exists():
+        sys.exit(f"no firmware at {elf(target)}: build for --target {target} first")
+    work = WS / "build/emulate"
+    work.mkdir(parents=True, exist_ok=True)
+    log, tool_log = work / f"{target}.console.txt", work / f"{target}.{tool}.txt"
+    log.unlink(missing_ok=True)
+    cmd = (_renode_cmd if tool == "renode" else _qemu_cmd)(target, spec, exe, work, log)
+    with open(tool_log, "wb") as out:
+        p = subprocess.Popen(cmd, cwd=work, stdout=out, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL)
+    try:
+        t0 = time.time()
+        while not log.exists():
+            if p.poll() is not None or time.time() - t0 > 60:
+                sys.exit(f"{tool} didn't start the program; see {tool_log}")
+            time.sleep(0.1)
+        if echo:
+            print(f"[mg] console from {tool} for up to {seconds:.0f}s", flush=True)
+        with open(log, "rb") as f:
+            def read():
+                b = f.read(4096)
+                if not b:
+                    time.sleep(0.05)
+                return b
+            return _drain(read, seconds, until_end, echo)
+    finally:
+        p.kill()
+        p.wait()
+
+
 def flash(target):
     if last_build(target).get("over_wifi"):
         sys.exit("the last build is for sending over WiFi (it holds no WiFi settings): flash it "
@@ -679,8 +789,10 @@ def flash(target):
 
 
 def monitor(seconds: float, target: str = "s3", until_end: bool = False,
-            echo: bool = True, program: bool = False) -> str:
+            echo: bool = True, program: bool = False, emulator: bool = False) -> str:
     sys.stdout.reconfigure(errors="replace")   # Windows consoles choke on U+FFFD
+    if emulator:
+        return emulate(target, seconds, until_end, echo)
     if TARGETS[target]["console"] == "serial":
         return monitor_serial(seconds, until_end, echo)
     return openocd_rtt(target, seconds, until_end, echo, program)

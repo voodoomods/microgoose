@@ -98,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
                                 f"one, or {core.DEFAULT_HOSTNAME})")
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
+            p.add_argument("--emulate", action="store_true",
+                           help="run the firmware in an emulator (QEMU or Renode) instead of on a board")
         p.add_argument("--ota", action="store_true",
                        help="over WiFi instead of USB, to a board running a networked program "
                             "(see Networking in the docs)")
@@ -158,6 +160,8 @@ def main(argv=None) -> None:
     rtt = core.TARGETS[a.target]["console"] == "rtt"
     if a.ota and rtt:
         sys.exit(f"--ota needs WiFi: the ESP32 targets, not {a.target}")
+    if a.ota and getattr(a, "emulate", False):
+        sys.exit("--ota sends the program to a board; --emulate runs it without one. Pick one.")
     if a.cmd in ("build", "run"):
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
                   data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name,
@@ -180,8 +184,11 @@ def main(argv=None) -> None:
         else:
             core.flash(a.target)
     if a.cmd == "run":
+        if a.emulate:
+            core.monitor(a.seconds, a.target, until_end=True, emulator=True)
+            return
         if not rtt:
             core.flash(a.target)
         core.monitor(a.seconds, a.target, until_end=True, program=rtt)
     if a.cmd == "monitor":
-        core.monitor(a.seconds, a.target)
+        core.monitor(a.seconds, a.target, until_end=a.emulate, emulator=a.emulate)
