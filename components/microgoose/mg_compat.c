@@ -83,6 +83,9 @@ static uint8_t *mg_alloc_internal(size_t want) {
 
 /* Ticks to let the idle tasks run before a data stack is refused. */
 #define MG_REFUSE_RETRIES 5
+static volatile unsigned s_stack_waits;
+
+unsigned mg_stack_waits(void) { return s_stack_waits; }
 
 static uint8_t *mg_alloc(size_t want) {
     size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
@@ -104,6 +107,7 @@ static uint8_t *mg_alloc(size_t want) {
        waits in a loop can find one or two of them still held (about 16.5 KB
        each). So let the idle tasks run, a tick at a time, before refusing. */
     if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return NULL;
+    s_stack_waits++;
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
         p = mg_alloc_internal(want);

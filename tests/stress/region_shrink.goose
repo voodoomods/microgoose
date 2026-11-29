@@ -7,6 +7,11 @@
 // worker with a 12000-byte array runs, then workers are held until memory
 // is nearly gone and one more is started, then all are released and the
 // first worker runs again with the memory back.
+//
+// What it shows on MicroGoose: the last spawn ends the program with
+// "cannot reserve data stack address space". Halving stops at
+// GS_REGION_MIN (1 MB), and MicroGoose's data stacks are 16 KB, so the
+// first refusal is fatal and no region ever shrinks.
 import mcu;
 
 struct Hold { k: i64 }

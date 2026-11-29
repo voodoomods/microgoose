@@ -8,6 +8,7 @@
 //   1. one abort after many ordinary workers (the bit array is sized by id)
 //   2. aborts that are waited for, again and again (should not grow)
 //   3. aborts nobody waits for (their messages stay)
+//   4. aborts waited for without asking for the message
 import mcu;
 
 thread_fn noop() {}
@@ -53,5 +54,10 @@ fn main() {
     for i in 50 { thread_spawn_contained(faulty, 0); delay_ms(5); }   // one at a time
     spawn_plain(2);            // let them finish and be reaped
     print("@unwaited_aborts 50 heap_delta ", free_heap() - h2);
+
+    // 4. aborts waited for, but not asked for their message
+    let h3 = free_heap();
+    for i in 50 { thread_wait(thread_spawn_contained(faulty, 0)); }
+    print("@plain_waited_aborts 50 heap_delta ", free_heap() - h3);
     print("@done");
 }

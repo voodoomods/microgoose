@@ -192,6 +192,16 @@ needs an ST-Link. To check a published number without a board:
 Saved files show the home directory as `~`. Nothing else in a console
 capture is changed.
 
+Three options narrow a run:
+
+- `--only compute|threads|scaling|timers|faults` runs one group of the
+  Goose suite on fresh boots. The run keeps the program it ran as
+  `bench.goose`, and the report marks its numbers with †.
+- `--label` names the run.
+- `--dir` saves the run in a subfolder of `bench/results/`, which the
+  report doesn't read. The correctness investigation keeps its runs in
+  `bench/results/correctness/`.
+
 ## What this suite doesn't cover yet
 
 These gaps aren't filled yet. Each one is a known gap, not an oversight:
