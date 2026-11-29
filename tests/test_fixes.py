@@ -110,3 +110,16 @@ def test_runtime_version_matches_compiler(tmp_path):
     subprocess.run([str(mg.GOOSE), "-o", str(prog), str(ROOT / "examples/hello.goose")], check=True)
     ver = re.search(r"#define GS_RUNTIME_VERSION (\w+)", prog.read_text(encoding="utf-8")).group(1)
     assert ver in rt.read_text(encoding="utf-8")[:4000]
+
+
+# ---- reading a console ------------------------------------------------------
+def test_console_keeps_characters_split_across_reads():
+    """A UTF-8 character can arrive in two reads; it must come out whole
+    (QEMU's console file once split a check mark and printed two U+FFFD)."""
+    line, end = '"unicode":"café ✓"\n', "[microgoose] program exited with code 0\n"
+    text = line + end
+    data = line.encode()
+    chunks = [data[i:i + 1] for i in range(len(data))]   # every character split
+    reads = iter(chunks + [end.encode()])
+    got = mg._drain(lambda: next(reads, b""), 5, until_end=True, echo=False)
+    assert got == text

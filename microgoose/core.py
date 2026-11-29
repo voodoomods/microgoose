@@ -16,6 +16,7 @@ Where things live:
     copied into a workspace under MICROGOOSE_HOME (default ~/.microgoose),
     where builds happen. PlatformIO's caches there survive upgrades.
 """
+import codecs
 import hashlib
 import hmac
 import json
@@ -596,13 +597,16 @@ def find_port() -> str:
 
 
 def _drain(read, seconds, until_end, echo):
+    # One decoder for the whole stream: a character whose bytes arrive in two
+    # reads (a UTF-8 sequence cut by the read size) still decodes as itself.
+    utf8 = codecs.getincrementaldecoder("utf-8")("replace")
     out, buf = [], ""
     deadline = time.time() + seconds
     while time.time() < deadline:
         b = read()
         if not b:
             continue
-        t = b.decode("utf-8", "replace")
+        t = utf8.decode(b)
         out.append(t)
         if echo:
             sys.stdout.write(t)
@@ -610,8 +614,9 @@ def _drain(read, seconds, until_end, echo):
         buf = (buf + t)[-4000:]
         if until_end and any(m in buf for m in END_MARKS):
             time.sleep(0.3)               # let the tail of a panic dump arrive
-            out.append((read() or b"").decode("utf-8", "replace"))
+            out.append(utf8.decode(read() or b""))
             break
+    out.append(utf8.decode(b"", final=True))
     return "".join(out)
 
 
