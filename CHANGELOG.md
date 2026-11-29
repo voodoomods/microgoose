@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- CAN in `import mcu;`, on all three boards: classic frames with 11- or
+  29-bit ids and remote frames, through `can_open(tx, rx, bitrate, mode)`,
+  `can_send` and `can_receive` or `can_read`. Received frames wait in a
+  ring of 64 (`can_available`, `can_dropped`), and one mask filter per bus
+  keeps the ids a program wants. `can_state`, the error counters and
+  `can_recover` report and leave bus off. `CAN_LOOPBACK` checks a board
+  with no transceiver, and `CAN_LISTEN` only listens. The ESP32s use TWAI
+  on any pins: there, the same pin as TX and RX is open-drain with the
+  pull-up, so ESP32s can share one wire on a bench. The H7 has FDCAN1 and FDCAN2, clocked from the 25 MHz crystal.
+  `examples/can.goose` runs in loopback.
 - Interrupts in `import mcu;`, on all three boards: pin edges and timer
   ticks arrive as events, in order, stamped on the `micros()` clock.
   `pin_watch(pin, RISING/FALLING/CHANGE, debounce_us)` watches a pin, and
