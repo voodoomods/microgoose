@@ -501,6 +501,8 @@ void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
    never answers reads -1 instead of hanging. Single-threaded: no locks. */
 typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; }
     __attribute__((packed)) mg_sl_u16;   /* Goose's sl_u16: see microgoose.h */
+typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_u8;    /* Goose's sl_u8 */
 
 #define ADC_SMP_PIN  5u   /* 64.5 cycles: sources up to a few kOhm */
 #define ADC_SMP_INT  7u   /* 810.5 cycles: VREFINT and the sensor need > 9 us */
@@ -793,6 +795,494 @@ void mg_pwm_stop(int32_t pin) {
     mg_pin_output(pin);                                        /* a plain output again, low */
     mg_pin_write(pin, 0);
 }
+/* ---- pins in alternate-function mode, for UART, I2C and SPI ------------- */
+typedef struct { uint8_t pin, unit, af; } af_pin_t;     /* unit: index into the peripheral table */
+
+static const af_pin_t *af_find(const af_pin_t *t, unsigned n, int32_t pin, int unit) {
+    for (unsigned i = 0; i < n; i++)
+        if (t[i].pin == pin && (unit < 0 || t[i].unit == unit)) return &t[i];
+    return NULL;
+}
+
+static void af_set(int32_t pin, uint8_t af, uint32_t mode, uint32_t pull) {
+    GPIO_TypeDef *g = port_of(pin);
+    GPIO_InitTypeDef c = { .Pin = 1u << (pin % 16), .Mode = mode, .Pull = pull,
+                           .Speed = GPIO_SPEED_FREQ_VERY_HIGH, .Alternate = af };
+    HAL_GPIO_Init(g, &c);
+}
+
+static void pin_release(int32_t pin) {
+    if (pin >= 0) mg_pin_input(pin, 0);
+}
+
+/* A chip select: a plain output, high (idle) from the moment it is one. */
+static uint8_t s_cs_ready[80 / 8];
+static void cs_level(int32_t cs, int level) {
+    if (cs < 0) return;
+    if (!(s_cs_ready[cs / 8] >> (cs % 8) & 1)) {
+        mg_pin_write(cs, 1);                         /* ODR first: no low glitch */
+        mg_pin_output(cs);
+        s_cs_ready[cs / 8] |= (uint8_t)(1u << (cs % 8));
+    }
+    mg_pin_write(cs, level);
+}
+
+/* ---- UART: USART1-3, UART4-5, USART6, UART7-8 ---------------------------
+   Kernel clock: PCLK2 (USART1, 6) or PCLK1 (the rest), 100 MHz, through a
+   prescaler for slow rates. Receiving is interrupt-driven into a 256-byte
+   ring per port, so bytes wait for uart_read(); sending waits on the FIFO.
+   tx == rx is single-wire half-duplex (HDSEL) on the TX pin, open-drain
+   with the pull-up: the port hears what it sends. */
+#define UART_RING 256
+static USART_TypeDef *const k_uart[8] = { USART1, USART2, USART3, UART4, UART5, USART6, UART7, UART8 };
+static const IRQn_Type k_uart_irq[8] = { USART1_IRQn, USART2_IRQn, USART3_IRQn, UART4_IRQn,
+                                         UART5_IRQn, USART6_IRQn, UART7_IRQn, UART8_IRQn };
+static const af_pin_t k_uart_tx[] = {
+    {9, 0, 7}, {22, 0, 7}, {30, 0, 4},                    /* USART1: PA9 PB6 PB14 */
+    {2, 1, 7}, {53, 1, 7},                                /* USART2: PA2 PD5 */
+    {26, 2, 7}, {42, 2, 7}, {56, 2, 7},                   /* USART3: PB10 PC10 PD8 */
+    {0, 3, 8}, {42, 3, 8}, {25, 3, 8}, {49, 3, 8}, {12, 3, 6},   /* UART4: PA0 PC10 PB9 PD1 PA12 */
+    {44, 4, 8}, {29, 4, 14}, {22, 4, 14},                 /* UART5: PC12 PB13 PB6 */
+    {38, 5, 7},                                           /* USART6: PC6 */
+    {72, 6, 7}, {15, 6, 11}, {20, 6, 11},                 /* UART7: PE8 PA15 PB4 */
+    {65, 7, 8},                                           /* UART8: PE1 */
+};
+static const af_pin_t k_uart_rx[] = {
+    {10, 0, 7}, {23, 0, 7}, {31, 0, 4},                   /* USART1: PA10 PB7 PB15 */
+    {3, 1, 7}, {54, 1, 7},                                /* USART2: PA3 PD6 */
+    {27, 2, 7}, {43, 2, 7}, {57, 2, 7},                   /* USART3: PB11 PC11 PD9 */
+    {1, 3, 8}, {43, 3, 8}, {24, 3, 8}, {48, 3, 8}, {11, 3, 6},   /* UART4: PA1 PC11 PB8 PD0 PA11 */
+    {50, 4, 8}, {28, 4, 14}, {21, 4, 14},                 /* UART5: PD2 PB12 PB5 */
+    {39, 5, 7},                                           /* USART6: PC7 */
+    {71, 6, 7}, {8, 6, 11}, {19, 6, 11},                  /* UART7: PE7 PA8 PB3 */
+    {64, 7, 8},                                           /* UART8: PE0 */
+};
+#define NELEM(a) (sizeof (a) / sizeof (a)[0])
+typedef struct { volatile uint16_t head, tail; uint8_t buf[UART_RING]; int8_t tx, rx; uint8_t open; } uart_t;
+static uart_t s_uart[8];
+
+static void uart_irq(int u) {
+    USART_TypeDef *x = k_uart[u];
+    uart_t *s = &s_uart[u];
+    while (x->ISR & USART_ISR_RXNE_RXFNE) {
+        uint8_t b = (uint8_t)x->RDR;
+        uint16_t next = (uint16_t)((s->head + 1) % UART_RING);
+        if (next != s->tail) { s->buf[s->head] = b; s->head = next; }    /* full: dropped */
+    }
+    x->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF;
+}
+void USART1_IRQHandler(void) { uart_irq(0); }
+void USART2_IRQHandler(void) { uart_irq(1); }
+void USART3_IRQHandler(void) { uart_irq(2); }
+void UART4_IRQHandler(void) { uart_irq(3); }
+void UART5_IRQHandler(void) { uart_irq(4); }
+void USART6_IRQHandler(void) { uart_irq(5); }
+void UART7_IRQHandler(void) { uart_irq(6); }
+void UART8_IRQHandler(void) { uart_irq(7); }
+
+static void uart_clock(int u, int on) {
+    volatile uint32_t *en = u == 0 || u == 5 ? &RCC->APB2ENR : &RCC->APB1LENR;
+    static const uint8_t bit[8] = { RCC_APB2ENR_USART1EN_Pos, RCC_APB1LENR_USART2EN_Pos,
+        RCC_APB1LENR_USART3EN_Pos, RCC_APB1LENR_UART4EN_Pos, RCC_APB1LENR_UART5EN_Pos,
+        RCC_APB2ENR_USART6EN_Pos, RCC_APB1LENR_UART7EN_Pos, RCC_APB1LENR_UART8EN_Pos };
+    if (on) *en |= 1u << bit[u]; else *en &= ~(1u << bit[u]);
+    (void)*en;
+}
+
+static void uart_free(int u) {
+    k_uart[u]->CR1 = 0;
+    NVIC_DisableIRQ(k_uart_irq[u]);
+    uart_clock(u, 0);
+    pin_release(s_uart[u].tx);
+    if (s_uart[u].rx != s_uart[u].tx) pin_release(s_uart[u].rx);
+    s_uart[u].open = 0;
+}
+
+int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
+    if (baud <= 0 || (tx < 0 && rx < 0)) return -1;
+    int one = tx >= 0 && tx == rx;
+    for (int u = 0; u < 8; u++)                                /* the same pins again: reopen */
+        if (s_uart[u].open && s_uart[u].tx == tx && s_uart[u].rx == rx) uart_free(u);
+    for (int u = 0; u < 8; u++) {
+        if (s_uart[u].open) continue;
+        const af_pin_t *pt = tx >= 0 ? af_find(k_uart_tx, NELEM(k_uart_tx), tx, u) : NULL;
+        const af_pin_t *pr = rx >= 0 && !one ? af_find(k_uart_rx, NELEM(k_uart_rx), rx, u) : NULL;
+        if ((tx >= 0 && !pt) || (rx >= 0 && !one && !pr)) continue;
+        uint32_t clk = u == 0 || u == 5 ? HAL_RCC_GetPCLK2Freq() : HAL_RCC_GetPCLK1Freq();
+        static const uint16_t k_presc[12] = { 1, 2, 4, 6, 8, 10, 12, 16, 32, 64, 128, 256 };
+        int p = 0;
+        while (p < 11 && (clk / k_presc[p] + (uint32_t)baud / 2) / (uint32_t)baud > 0xFFFF) p++;
+        uint32_t brr = (clk / k_presc[p] + (uint32_t)baud / 2) / (uint32_t)baud;
+        if (brr < 16 || brr > 0xFFFF) return -1;               /* too fast or too slow */
+        uart_clock(u, 1);
+        USART_TypeDef *x = k_uart[u];
+        x->CR1 = 0;
+        x->PRESC = (uint32_t)p;
+        x->BRR = brr;
+        x->CR2 = 0;
+        x->CR3 = one ? USART_CR3_HDSEL : 0;
+        s_uart[u].head = s_uart[u].tail = 0;
+        s_uart[u].tx = (int8_t)tx; s_uart[u].rx = (int8_t)rx; s_uart[u].open = 1;
+        if (pt) af_set(tx, pt->af, one ? GPIO_MODE_AF_OD : GPIO_MODE_AF_PP, one ? GPIO_PULLUP : GPIO_NOPULL);
+        if (pr) af_set(rx, pr->af, GPIO_MODE_AF_PP, GPIO_PULLUP);
+        x->ICR = 0xFFFFFFFFu;
+        NVIC_SetPriority(k_uart_irq[u], 5);
+        NVIC_EnableIRQ(k_uart_irq[u]);
+        x->CR1 = USART_CR1_FIFOEN | (pt ? USART_CR1_TE : 0) | (pr || one ? USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE : 0)
+               | USART_CR1_UE;
+        return u;
+    }
+    return -1;
+}
+
+static int uart_port(int32_t port) { return port >= 0 && port < 8 && s_uart[port].open; }
+
+int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
+    if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
+    USART_TypeDef *x = k_uart[port];
+    for (int64_t i = 0; i < data.len; i++) {
+        while (!(x->ISR & USART_ISR_TXE_TXFNF)) {}
+        x->TDR = data.data[i];
+    }
+    return (int32_t)data.len;
+}
+
+int32_t mg_uart_available(int32_t port) {
+    if (!uart_port(port)) return -1;
+    return (int32_t)((s_uart[port].head + UART_RING - s_uart[port].tail) % UART_RING);
+}
+
+int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
+    if (!uart_port(port) || out.len < 0) return -1;
+    uart_t *s = &s_uart[port];
+    uint32_t t0 = HAL_GetTick();
+    int64_t n = 0;
+    while (n < out.len) {
+        if (s->tail != s->head) {
+            out.data[n++] = s->buf[s->tail];
+            s->tail = (uint16_t)((s->tail + 1) % UART_RING);
+            continue;
+        }
+        if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) break;
+        __WFI();                                               /* a byte or the 1 ms tick */
+    }
+    return (int32_t)n;
+}
+
+void mg_uart_close(int32_t port) {
+    if (uart_port(port)) uart_free(port);
+}
+
+/* ---- I2C: I2C1-I2C4, masters --------------------------------------------
+   Kernel clock: PCLK1 (I2C1-3) or PCLK4 (I2C4), 100 MHz. Pins are open-drain
+   with the internal pull-ups. TIMINGR comes from the bus rate: SCL low 55 %
+   of the period, high 45 %, less the synchronisation delay, with the data
+   setup and hold times of the speed class. 15 kHz to 1 MHz. A transfer
+   gives up I2C_TIMEOUT_MS past the time its bytes take, and resets the
+   peripheral (PE off and on), which also frees a bus a NACK or a glitch
+   left mid-transfer. */
+#define I2C_TIMEOUT_MS 100
+static I2C_TypeDef *const k_i2c[4] = { I2C1, I2C2, I2C3, I2C4 };
+static const af_pin_t k_i2c_scl[] = {
+    {22, 0, 4}, {24, 0, 4},                                /* I2C1: PB6 PB8 */
+    {26, 1, 4},                                            /* I2C2: PB10 */
+    {8, 2, 4},                                             /* I2C3: PA8 */
+    {60, 3, 4}, {22, 3, 6}, {24, 3, 6},                    /* I2C4: PD12 PB6 PB8 */
+};
+static const af_pin_t k_i2c_sda[] = {
+    {23, 0, 4}, {25, 0, 4},                                /* I2C1: PB7 PB9 */
+    {27, 1, 4},                                            /* I2C2: PB11 */
+    {41, 2, 4},                                            /* I2C3: PC9 */
+    {61, 3, 4}, {23, 3, 6}, {25, 3, 6},                    /* I2C4: PD13 PB7 PB9 */
+};
+static int8_t s_i2c_pins[4][2];                            /* sda + 1, scl + 1; 0: closed */
+static uint32_t s_i2c_hz[4];
+static uint32_t s_i2c_limit;                               /* ms, for the transfer under way */
+
+static void i2c_clock(int b, int on) {
+    volatile uint32_t *en = b == 3 ? &RCC->APB4ENR : &RCC->APB1LENR;
+    uint32_t bit = b == 3 ? RCC_APB4ENR_I2C4EN : RCC_APB1LENR_I2C1EN << b;
+    if (on) *en |= bit; else *en &= ~bit;
+    (void)*en;
+}
+
+static int i2c_timing(uint32_t clk, uint32_t hz, uint32_t *timingr) {
+    uint32_t setup_ns = hz <= 100000 ? 500 : hz <= 400000 ? 125 : 50;   /* SCLDEL */
+    uint32_t hold_ns = hz <= 100000 ? 250 : hz <= 400000 ? 100 : 0;     /* SDADEL */
+    uint64_t total = clk / hz;
+    uint64_t sync = clk / 4000000 + 1;                     /* ~250 ns of filters and sync */
+    if (total <= sync + 4) return 0;
+    total -= sync;
+    for (uint32_t p = 0; p < 16; p++) {
+        uint64_t ticks = total / (p + 1);
+        uint64_t low = ticks * 55 / 100, high = ticks - low;
+        uint64_t per_ns = 1000000000ull * (p + 1) / clk;           /* ns per prescaled tick */
+        uint64_t scldel = (setup_ns + per_ns - 1) / per_ns, sdadel = (hold_ns + per_ns - 1) / per_ns;
+        if (low > 256 || high > 256 || scldel > 16 || sdadel > 15) continue;
+        if (low < 2 || high < 2) return 0;
+        *timingr = (p << I2C_TIMINGR_PRESC_Pos) | ((scldel ? scldel - 1 : 0) << I2C_TIMINGR_SCLDEL_Pos)
+                 | (sdadel << I2C_TIMINGR_SDADEL_Pos) | ((high - 1) << I2C_TIMINGR_SCLH_Pos)
+                 | ((low - 1) << I2C_TIMINGR_SCLL_Pos);
+        return 1;
+    }
+    return 0;
+}
+
+static void i2c_reset(I2C_TypeDef *i) {
+    i->CR1 &= ~I2C_CR1_PE;
+    while (i->CR1 & I2C_CR1_PE) {}
+    for (volatile int k = 0; k < 8; k++) {}                /* PE low for 3 APB cycles */
+    i->CR1 |= I2C_CR1_PE;
+}
+
+static void i2c_free(int b) {
+    k_i2c[b]->CR1 = 0;
+    i2c_clock(b, 0);
+    pin_release(s_i2c_pins[b][0] - 1);
+    pin_release(s_i2c_pins[b][1] - 1);
+    s_i2c_pins[b][0] = s_i2c_pins[b][1] = 0;
+}
+
+int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
+    if (hz <= 0 || sda < 0 || scl < 0 || sda == scl) return -1;
+    for (int b = 0; b < 4; b++)
+        if (s_i2c_pins[b][0] == sda + 1 && s_i2c_pins[b][1] == scl + 1) i2c_free(b);
+    for (int b = 0; b < 4; b++) {
+        if (s_i2c_pins[b][0]) continue;
+        const af_pin_t *pd = af_find(k_i2c_sda, NELEM(k_i2c_sda), sda, b);
+        const af_pin_t *pc = af_find(k_i2c_scl, NELEM(k_i2c_scl), scl, b);
+        if (!pd || !pc) continue;
+        uint32_t clk = b == 3 ? HAL_RCCEx_GetD3PCLK1Freq() : HAL_RCC_GetPCLK1Freq();
+        uint32_t timingr;
+        if (!i2c_timing(clk, (uint32_t)hz, &timingr)) return -1;
+        i2c_clock(b, 1);
+        I2C_TypeDef *i = k_i2c[b];
+        i->CR1 = 0;
+        i->TIMINGR = timingr;
+        i->CR2 = 0;
+        af_set(sda, pd->af, GPIO_MODE_AF_OD, GPIO_PULLUP);
+        af_set(scl, pc->af, GPIO_MODE_AF_OD, GPIO_PULLUP);
+        i->CR1 = I2C_CR1_PE;
+        s_i2c_pins[b][0] = (int8_t)(sda + 1);
+        s_i2c_pins[b][1] = (int8_t)(scl + 1);
+        s_i2c_hz[b] = (uint32_t)hz;
+        return b;
+    }
+    return -1;
+}
+
+/* Waits for `flag`. False on a NACK (after the STOP it brings), a bus error,
+   lost arbitration or the timeout; the last three reset the peripheral. */
+static int i2c_wait(I2C_TypeDef *i, uint32_t flag, uint32_t t0) {
+    for (;;) {
+        uint32_t isr = i->ISR;
+        if (isr & I2C_ISR_NACKF) {
+            if (!(i->CR2 & I2C_CR2_AUTOEND)) i->CR2 |= I2C_CR2_STOP;
+            while (!(i->ISR & I2C_ISR_STOPF) && HAL_GetTick() - t0 < s_i2c_limit) {}
+            i->ICR = I2C_ICR_NACKCF | I2C_ICR_STOPCF;
+            if (i->ISR & I2C_ISR_BUSY) i2c_reset(i);
+            return 0;
+        }
+        if ((isr & (I2C_ISR_BERR | I2C_ISR_ARLO)) || HAL_GetTick() - t0 >= s_i2c_limit) {
+            i->ICR = I2C_ICR_BERRCF | I2C_ICR_ARLOCF;
+            i2c_reset(i);
+            return 0;
+        }
+        if (isr & flag) return 1;
+    }
+}
+
+/* One direction of a transfer, from its (repeated) START: n bytes, 255 per
+   NBYTES with RELOAD in between. `last` ends it with a STOP. */
+static int i2c_phase(I2C_TypeDef *i, int32_t addr, int rd, uint8_t *buf, int64_t n, int last, uint32_t t0) {
+    int64_t left = n;
+    uint32_t chunk = left > 255 ? 255 : (uint32_t)left;
+    uint32_t end = left > 255 ? I2C_CR2_RELOAD : last ? I2C_CR2_AUTOEND : 0;
+    i->CR2 = ((uint32_t)addr << 1) | (rd ? I2C_CR2_RD_WRN : 0) | (chunk << I2C_CR2_NBYTES_Pos) | end
+           | I2C_CR2_START;
+    for (;;) {
+        for (uint32_t k = 0; k < chunk; k++) {
+            if (!i2c_wait(i, rd ? I2C_ISR_RXNE : I2C_ISR_TXIS, t0)) return 0;
+            if (rd) *buf++ = (uint8_t)i->RXDR; else i->TXDR = *buf++;
+        }
+        left -= chunk;
+        if (left == 0) break;
+        if (!i2c_wait(i, I2C_ISR_TCR, t0)) return 0;
+        chunk = left > 255 ? 255 : (uint32_t)left;
+        end = left > 255 ? I2C_CR2_RELOAD : last ? I2C_CR2_AUTOEND : 0;
+        i->CR2 = (i->CR2 & ~(I2C_CR2_NBYTES | I2C_CR2_RELOAD | I2C_CR2_AUTOEND | I2C_CR2_START))
+               | (chunk << I2C_CR2_NBYTES_Pos) | end;
+    }
+    if (!last) return i2c_wait(i, I2C_ISR_TC, t0);
+    if (!i2c_wait(i, I2C_ISR_STOPF, t0)) return 0;
+    i->ICR = I2C_ICR_STOPCF;
+    return 1;
+}
+
+static uint8_t i2c_xfer(int32_t bus, int32_t addr, const uint8_t *wr, int64_t nw, uint8_t *rd, int64_t nr) {
+    if (bus < 0 || bus > 3 || !s_i2c_pins[bus][0] || addr < 0 || addr > 0x7F || nw < 0 || nr < 0) return 0;
+    I2C_TypeDef *i = k_i2c[bus];
+    uint32_t t0 = HAL_GetTick();
+    s_i2c_limit = I2C_TIMEOUT_MS + (uint32_t)((uint64_t)(nw + nr + 3) * 9 * 2000 / s_i2c_hz[bus]);
+    while (i->ISR & I2C_ISR_BUSY)
+        if (HAL_GetTick() - t0 >= I2C_TIMEOUT_MS / 4) { i2c_reset(i); return 0; }
+    i->ICR = 0xFFFFFFFFu;
+    int ok = 1;
+    if (nw > 0 || nr == 0) ok = i2c_phase(i, addr, 0, (uint8_t *)wr, nw, nr == 0, t0);
+    if (ok && nr > 0) ok = i2c_phase(i, addr, 1, rd, nr, 1, t0);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data) {
+    return i2c_xfer(bus, addr, data.data, data.len, NULL, 0);
+}
+uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out) {
+    return i2c_xfer(bus, addr, NULL, 0, out.data, out.len);
+}
+uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out) {
+    return i2c_xfer(bus, addr, data.data, data.len, out.data, out.len);
+}
+uint8_t mg_i2c_probe(int32_t bus, int32_t addr) { return i2c_xfer(bus, addr, NULL, 0, NULL, 0); }
+void mg_i2c_close(int32_t bus) {
+    if (bus >= 0 && bus < 4 && s_i2c_pins[bus][0]) i2c_free(bus);
+}
+
+/* ---- SPI: SPI1-SPI4, masters --------------------------------------------
+   Kernel clock: PLL1 Q (SPI1-3) or PCLK2 (SPI4), 100 MHz, divided by a power
+   of two from 2 to 256: 50 MHz down to 391 kHz. 8-bit frames, MSB first,
+   software NSS. AFCNTR keeps SCK at its idle level between transfers. Each
+   transfer runs TSIZE bytes at a time, feeding and draining the FIFOs. */
+static SPI_TypeDef *const k_spi[4] = { SPI1, SPI2, SPI3, SPI4 };
+static const af_pin_t k_spi_sck[] = {
+    {5, 0, 5}, {19, 0, 5},                                 /* SPI1: PA5 PB3 */
+    {29, 1, 5}, {26, 1, 5}, {51, 1, 5}, {9, 1, 5}, {12, 1, 5},   /* SPI2: PB13 PB10 PD3 PA9 PA12 */
+    {42, 2, 6}, {19, 2, 6},                                /* SPI3: PC10 PB3 */
+    {66, 3, 5}, {76, 3, 5},                                /* SPI4: PE2 PE12 */
+};
+static const af_pin_t k_spi_miso[] = {
+    {6, 0, 5}, {20, 0, 5},                                 /* SPI1: PA6 PB4 */
+    {30, 1, 5}, {34, 1, 5},                                /* SPI2: PB14 PC2 */
+    {43, 2, 6}, {20, 2, 6},                                /* SPI3: PC11 PB4 */
+    {69, 3, 5}, {77, 3, 5},                                /* SPI4: PE5 PE13 */
+};
+static const af_pin_t k_spi_mosi[] = {
+    {7, 0, 5}, {21, 0, 5}, {55, 0, 5},                     /* SPI1: PA7 PB5 PD7 */
+    {31, 1, 5}, {33, 1, 5}, {35, 1, 5},                    /* SPI2: PB15 PC1 PC3 */
+    {44, 2, 6}, {21, 2, 7}, {54, 2, 5},                    /* SPI3: PC12 PB5 PD6 */
+    {70, 3, 5}, {78, 3, 5},                                /* SPI4: PE6 PE14 */
+};
+static int8_t s_spi_pins[4][3];                            /* sck, mosi, miso, each + 1; 0: none */
+static uint8_t s_spi_open[4];
+static uint32_t s_spi_hz[4];
+
+static void spi_clock(int b, int on) {
+    volatile uint32_t *en = b == 0 || b == 3 ? &RCC->APB2ENR : &RCC->APB1LENR;
+    uint32_t bit = b == 0 ? RCC_APB2ENR_SPI1EN : b == 3 ? RCC_APB2ENR_SPI4EN
+                 : RCC_APB1LENR_SPI2EN << (b - 1);
+    if (on) *en |= bit; else *en &= ~bit;
+    (void)*en;
+}
+
+static void spi_free(int b) {
+    k_spi[b]->CR1 = 0;
+    k_spi[b]->CFG2 = 0;
+    spi_clock(b, 0);
+    for (int k = 0; k < 3; k++) pin_release(s_spi_pins[b][k] - 1);
+    s_spi_pins[b][0] = s_spi_pins[b][1] = s_spi_pins[b][2] = 0;
+    s_spi_open[b] = 0;
+}
+
+int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t mode) {
+    if (hz <= 0 || mode < 0 || mode > 3 || sck < 0 || (mosi >= 0 && mosi == miso)) return -1;
+    for (int b = 0; b < 4; b++)
+        if (s_spi_open[b] && s_spi_pins[b][0] == sck + 1 && s_spi_pins[b][1] == mosi + 1
+            && s_spi_pins[b][2] == miso + 1) spi_free(b);
+    for (int b = 0; b < 4; b++) {
+        if (s_spi_open[b]) continue;
+        const af_pin_t *pc = af_find(k_spi_sck, NELEM(k_spi_sck), sck, b);
+        const af_pin_t *po = mosi >= 0 ? af_find(k_spi_mosi, NELEM(k_spi_mosi), mosi, b) : NULL;
+        const af_pin_t *pi = miso >= 0 ? af_find(k_spi_miso, NELEM(k_spi_miso), miso, b) : NULL;
+        if (!pc || (mosi >= 0 && !po) || (miso >= 0 && !pi)) continue;
+        uint32_t clk = b == 3 ? HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI45)
+                              : HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI123);
+        uint32_t mbr = 0;
+        while (mbr < 7 && (clk >> (mbr + 1)) > (uint32_t)hz) mbr++;
+        if ((clk >> (mbr + 1)) > (uint32_t)hz) return -1;       /* below the slowest rate */
+        spi_clock(b, 1);
+        SPI_TypeDef *s = k_spi[b];
+        /* SSI (the internal NSS, high) before MASTER: a low NSS in master
+           mode is a mode fault, and the SPI drops back to slave */
+        s->CR1 = SPI_CR1_SSI;
+        s->IFCR = SPI_IFCR_MODFC;
+        s->CFG1 = (mbr << SPI_CFG1_MBR_Pos) | (7u << SPI_CFG1_DSIZE_Pos);      /* 8 bits, FIFO 1 frame */
+        s->CFG2 = SPI_CFG2_MASTER | SPI_CFG2_SSM | SPI_CFG2_AFCNTR
+                | (mode & 2 ? SPI_CFG2_CPOL : 0) | (mode & 1 ? SPI_CFG2_CPHA : 0);
+        af_set(sck, pc->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+        if (po) af_set(mosi, po->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+        if (pi) af_set(miso, pi->af, GPIO_MODE_AF_PP, GPIO_PULLUP);
+        s_spi_pins[b][0] = (int8_t)(sck + 1);
+        s_spi_pins[b][1] = (int8_t)(mosi + 1);
+        s_spi_pins[b][2] = (int8_t)(miso + 1);
+        s_spi_open[b] = 1;
+        s_spi_hz[b] = clk >> (mbr + 1);
+        return b;
+    }
+    return -1;
+}
+
+static uint8_t spi_run(int32_t bus, int32_t cs, const uint8_t *tx, int64_t ntx,
+                       uint8_t *rx, int64_t nrx, int64_t rx_at, int64_t n) {
+    if (bus < 0 || bus > 3 || !s_spi_open[bus] || ntx < 0 || nrx < 0 || cs >= 80) return 0;
+    SPI_TypeDef *s = k_spi[bus];
+    volatile uint8_t *txdr = (volatile uint8_t *)&s->TXDR;
+    volatile uint8_t *rxdr = (volatile uint8_t *)&s->RXDR;
+    int ok = 1;
+    cs_level(cs, 0);
+    for (int64_t at = 0; ok && at < n; ) {
+        uint32_t m = n - at > 0xFFFF ? 0xFFFF : (uint32_t)(n - at);
+        /* generous: 4x the bits' time, plus 10 ms */
+        uint32_t limit = (uint32_t)((uint64_t)m * 8 * 4000 / s_spi_hz[bus]) + 10, t0 = HAL_GetTick();
+        s->CR2 = m;
+        s->CR1 |= SPI_CR1_SPE;
+        s->CR1 |= SPI_CR1_CSTART;
+        uint32_t sent = 0, got = 0;
+        while (got < m) {
+            uint32_t sr = s->SR;
+            if (sent < m && (sr & SPI_SR_TXP) && sent - got < 8) {   /* stay inside the FIFOs */
+                int64_t k = at + sent;
+                *txdr = k < ntx ? tx[k] : 0xFF;
+                sent++;
+            }
+            if (sr & SPI_SR_RXP) {
+                uint8_t b = *rxdr;
+                int64_t r = at + got - rx_at;
+                if (r >= 0 && r < nrx) rx[r] = b;
+                got++;
+            }
+            if (HAL_GetTick() - t0 > limit) { ok = 0; break; }
+        }
+        while (ok && !(s->SR & SPI_SR_EOT)) if (HAL_GetTick() - t0 > limit) ok = 0;
+        s->IFCR = SPI_IFCR_EOTC | SPI_IFCR_TXTFC | SPI_IFCR_OVRC | SPI_IFCR_UDRC;
+        s->CR1 &= ~SPI_CR1_SPE;
+        at += m;
+    }
+    cs_level(cs, 1);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx) {
+    return spi_run(bus, cs, tx.data, tx.len, rx.data, rx.len, 0, tx.len > rx.len ? tx.len : rx.len);
+}
+uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data) {
+    return spi_run(bus, cs, data.data, data.len, NULL, 0, 0, data.len);
+}
+uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) {
+    return spi_run(bus, cs, data.data, data.len, out.data, out.len, data.len, data.len + out.len);
+}
+void mg_spi_close(int32_t bus) {
+    if (bus >= 0 && bus < 4 && s_spi_open[bus]) spi_free(bus);
+}
+
 uint32_t mg_random(void) {
     static uint32_t x;
     if (!x) x = cycles() | 1;

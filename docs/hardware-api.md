@@ -140,6 +140,117 @@ without a wire.
 [`examples/pwm.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/pwm.goose)
 measures the frequency and duty that way.
 
+## UART
+
+| Function | Notes |
+|---|---|
+| `uart_open(tx: i32, rx: i32, baud: i32)` | a serial port, 8N1; returns the port for the calls below, or −1 |
+| `uart_write(port: i32, data: const u8[:])` | returns the bytes sent, or −1 |
+| `uart_read(port: i32, out: u8[:], timeout_ms: i32)` | fills `out`, waiting at most `timeout_ms` (0: only what has arrived, −1: no limit); returns the bytes read |
+| `uart_read_line(port: i32, line: u8[>..]&, timeout_ms: i32)` | one line, without its `\n` or `\r\n`; false on the timeout |
+| `uart_available(port: i32)` | the bytes waiting to be read |
+| `uart_close(port: i32)` | |
+
+```goose
+let gps = uart_open(17, 16, 9600);
+var line: u8[>..] = [];
+while uart_read_line(gps, line, 2000) { print(line); }
+```
+
+Received bytes wait in a buffer until the program reads them: 1 KB on the
+ESP32s, 256 bytes on the H7. What arrives while the buffer is full is
+lost. Either pin can be −1 for one direction. With the same pin as `tx` and
+`rx`, the port is a one-wire link: the pin is open-drain with its pull-up
+on, and the port hears what it sends. That checks a port with no wiring,
+up to 1 Mbaud: beyond that the chip's pull-up is too weak, and a one-wire
+bus needs a resistor (1 to 4.7 kΩ to 3.3 V).
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Ports | UART1, UART2 (UART0 is the console) | UART1, UART2 | USART1–3, UART4–5, USART6, UART7–8 |
+| Pins | any | any | by port: see below |
+| Baud | 300 to 5 Mbaud | 300 to 5 Mbaud | 1200 to 6.25 Mbaud |
+
+| H7 port | TX | RX |
+|---|---|---|
+| USART1 | PA9, PB6, PB14 | PA10, PB7, PB15 |
+| USART2 | PA2, PD5 | PA3, PD6 |
+| USART3 | PB10, PC10, PD8 | PB11, PC11, PD9 |
+| UART4 | PA0, PA12, PB9, PC10, PD1 | PA1, PA11, PB8, PC11, PD0 |
+| UART5 | PB6, PB13, PC12 | PB5, PB12, PD2 |
+| USART6 | PC6 | PC7 |
+| UART7 | PA15, PB4, PE8 | PA8, PB3, PE7 |
+| UART8 | PE1 | PE0 |
+
+On the H7 the pins pick the port, so `tx` and `rx` must belong to the same
+one. On the ESP32s any pins work except the ones the chip keeps for its
+flash and PSRAM (GPIO6–11 on the ESP32, and 16–17 in MicroGoose's ESP32
+firmware, which supports WROVER modules; GPIO26–32 on the S3, and 33–37
+with octal PSRAM): there, and on a pin another bus holds, every `*_open`
+call here returns −1.
+
+## I2C
+
+| Function | Notes |
+|---|---|
+| `i2c_open(sda: i32, scl: i32, hz: i32)` | a bus master; returns the bus for the calls below, or −1 |
+| `i2c_write(bus: i32, addr: i32, data: const u8[:])` | |
+| `i2c_read(bus: i32, addr: i32, out: u8[:])` | |
+| `i2c_write_read(bus: i32, addr: i32, data: const u8[:], out: u8[:])` | writes, then reads after a repeated start: how most devices' registers are read |
+| `i2c_probe(bus: i32, addr: i32)` | whether a device answers at `addr` |
+| `i2c_close(bus: i32)` | |
+
+Addresses are 7-bit, 0x00 to 0x7F. Each call returns `false` when nothing
+answers, or when the bus stalls: 100 ms past the time the transfer takes. A device may
+hold SCL low while it works (clock stretching): up to 10 ms at a time on
+the ESP32s, and within that limit on the H7. The pins get the chip's internal pull-ups, which are weak: a real
+bus wants a 2.2 to 10 kΩ resistor from each line to 3.3 V.
+
+```goose
+let bus = i2c_open(5, 18, 400000);
+let reg: u8[1] = [0xD0];                    // a BME280's ID register
+var id: u8[1] = [0];
+if i2c_write_read(bus, 0x76, reg, id) { print("chip id ", id[0]); }
+```
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Buses | 2 | 2 | I2C1–I2C4 |
+| Pins | any | any | I2C1: SCL PB6 or PB8, SDA PB7 or PB9; I2C2: PB10, PB11; I2C3: PA8, PC9; I2C4: PD12, PD13 (or PB6–PB9) |
+| Rates | up to 800 kHz | up to 400 kHz, as rated | 15 kHz to 1 MHz |
+
+## SPI
+
+| Function | Notes |
+|---|---|
+| `spi_open(sck: i32, mosi: i32, miso: i32, hz: i32, mode: i32)` | a bus master at `hz` or the nearest rate below, mode 0–3, MSB first; returns the bus, or −1 |
+| `spi_transfer(bus: i32, cs: i32, tx: const u8[:], rx: u8[:])` | sends `tx` while reading `rx`: as many bytes as the longer one |
+| `spi_write(bus: i32, cs: i32, data: const u8[:])` | |
+| `spi_write_read(bus: i32, cs: i32, data: const u8[:], out: u8[:])` | sends `data`, then reads `out` |
+| `spi_close(bus: i32)` | |
+
+Each call holds the chip-select pin `cs` low throughout; −1 for none. Past
+the end of the data it has to send, the bus sends 0xFF. `mosi` or `miso`
+can be −1 for one direction.
+
+```goose
+let flash = spi_open(14, 13, 12, 10000000, 0);
+let cmd: u8[1] = [0x9F];                    // JEDEC ID
+var id: u8[3] = [0, 0, 0];
+spi_write_read(flash, 15, cmd, id);
+```
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Buses | SPI2, SPI3 | SPI2 (HSPI), SPI3 (VSPI) | SPI1–SPI4 |
+| Pins | any | any | SPI1: SCK PA5 or PB3, MISO PA6 or PB4, MOSI PA7, PB5 or PD7; SPI2: SCK PA9, PA12, PB10, PB13 or PD3, MISO PB14 or PC2, MOSI PB15, PC1 or PC3; SPI3: SCK PB3 or PC10, MISO PB4 or PC11, MOSI PB5, PC12 or PD6; SPI4: SCK PE2 or PE12, MISO PE5 or PE13, MOSI PE6 or PE14 |
+| Rates | up to 80 MHz | up to 80 MHz on the bus's own pins (HSPI: SCK 14, MOSI 13, MISO 12; VSPI: 18, 23, 19), up to 26.7 MHz on others | 100 MHz / 2, 4, …, 256: 50 MHz to 391 kHz |
+
+A rate above the chip's limit runs at the limit. On the ESP32s, `miso`
+equal to `mosi` reads back what the bus sends, with no wiring: on the
+classic ESP32 up to 18 MHz. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
+checks UART and SPI that way and scans the I2C bus.
+
 ## Sensors and system
 
 | Function | Returns | ESP32-S3 | ESP32 | STM32H7 |

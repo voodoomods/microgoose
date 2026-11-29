@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- UART, I2C and SPI in `import mcu;`, as masters, on all three boards. Each
+  `*_open` takes the pins and returns a handle: `uart_open(tx, rx, baud)`,
+  `i2c_open(sda, scl, hz)`, `spi_open(sck, mosi, miso, hz, mode)`. UART
+  reads wait in a buffer (1 KB on the ESP32s, 256 bytes on the H7) and come
+  back with a timeout, or a line at a time with `uart_read_line`. I2C has
+  `i2c_write`, `i2c_read`, `i2c_write_read` (repeated start) and
+  `i2c_probe`; SPI has `spi_transfer`, `spi_write` and `spi_write_read`,
+  each holding a chip-select pin low. The ESP32s take any pins and refuse
+  the ones flash or PSRAM use; the H7 takes its peripherals' pins (USART1-3,
+  UART4-5, USART6, UART7-8, I2C1-4, SPI1-4). A UART with the same pin for
+  TX and RX is a one-wire link that hears itself, and on the ESP32s an SPI
+  bus with MISO on its MOSI pin reads back what it sends:
+  `examples/serial.goose` checks both buses that way and scans I2C.
 - PWM in `import mcu;`: `pwm_start` (returns the frequency the hardware hit),
   `pwm_duty` (0.0 to 1.0), `pwm_pulse_us` for servos, and `pwm_stop`. The
   ESP32s use LEDC: any output pin, 8 at once on 4 frequencies, 1 Hz (S3:

@@ -57,7 +57,8 @@ def test_a_program_with_its_own_esp_module_gets_no_note(tmp_path, monkeypatch, c
 
 
 C_TYPE = {"i32": "int32_t", "i64": "int64_t", "u32": "uint32_t", "f32": "float",
-          "bool": "uint8_t", "u16[:]": "mg_sl_u16", "": "void"}
+          "bool": "uint8_t", "u16[:]": "mg_sl_u16", "u8[:]": "mg_sl_u8",
+          "const u8[:]": "mg_sl_u8", "": "void"}
 
 
 def test_every_mcu_extern_has_its_c_on_every_port():
