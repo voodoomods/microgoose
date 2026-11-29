@@ -165,6 +165,71 @@ sizes comes from the build logs kept with each run.
 - **Where the WROOM numbers come from:** its timer and fault numbers come
   from runs of those groups alone (`--only`), on fresh boots.
 
+## Rust against C
+
+Rust runs on [Embassy](https://embassy.dev): async tasks on a cooperative
+executor, with no RTOS. [Methodology](methodology.md#rust-benchrust) lists
+how it differs from C. Each board has 5 boots at `ba8db73`, and every
+result matches C's.
+
+**Tasks and channels.** Embassy's are far cheaper than FreeRTOS tasks and
+queues, on every board:
+
+| Rust ÷ C | S3 | WROOM | H7 |
+|---|---|---|---|
+| `spawn_wait` | 0.05 (4 vs 81 µs) | 0.04 (4 vs 98 µs) | 0.01 (1 vs 94 µs) |
+| `pingpong` | 0.40 | 0.33 | 0.25 |
+| `queue_2000` | 0.57 | 0.49 | 0.30 |
+
+Starting a task reuses a slot in a static pool, and a channel is a ring
+in static memory. Nothing is allocated, and no context switch takes place
+between tasks on one core. This is what makes Embassy's model cheap
+(explanation, not profiled). The cost is preemption: a task that doesn't
+await holds its core.
+
+**Timer wake-up beside a busy worker.** The busy worker yields every 4,096
+iterations. The program then has its tick after 261 µs on the S3, 288 µs
+on the WROOM and 32 µs on the H7. That's ahead of C, which waits for the
+1 ms time slice, but behind MicroGoose on the WROOM and the H7 (17 and
+4 µs). The figure follows how often the worker yields, which the
+programmer chooses.
+
+**Floating point on the H7.** Rust uses the hardware FPU, which is the
+default for its target, so it runs with `c-fpu`, not `c`. For example,
+`mandel_f64` takes 7,000 µs, against 6,961 for `c-fpu` and 74,956 for `c`.
+
+**Where Rust is behind C.**
+
+| Rust ÷ C | S3 | WROOM | H7 |
+|---|---|---|---|
+| `matmul_f32` | 2.58 | 2.52 | 1.03 against `c-fpu` |
+| `heapsort` | 1.51 | 1.47 | 1.16 |
+| `mandel_f32` | 1.18 | 1.26 | 1.05 against `c-fpu` |
+
+`matmul_f32` and `heapsort` index arrays in their inner loops. Rust checks
+those indexes unless it can prove them in range, which would explain the
+gap (hypothesis, not profiled). The C build doesn't check them, and Goose
+does: Goose is at 3.0 and 2.0 on the S3.
+
+**`crc32`.** On the H7, Rust took 268 µs against C's 2,171. LLVM
+recognized the bit-by-bit CRC loop and replaced it with a 256-entry lookup
+table: the ELF holds `.L.crctable`, whose entries are the standard CRC-32
+table's. GCC doesn't do this, and neither does espup's Xtensa LLVM, which
+has no such table in the ESP32 builds. There Rust is at 0.89, level with
+Goose.
+
+**Multicore.** On the S3, Rust's 2 workers took 0.51 times as long as
+one, against C's 0.52. On the WROOM, where Goose can't run a second
+worker, Rust and C are level at 0.55.
+
+**Size.**
+- **Image:** Rust's is smaller than C's on the ESP32s (102 KB against
+  187 KB on the S3), since there is no ESP-IDF. On the H7 it's larger
+  (46 KB against 22 KB).
+- **Static RAM:** larger everywhere (116 KB against 78 KB on the S3).
+  Everything is static: the 2,000-message channel alone is 32 KB, and
+  there is no heap.
+
 ## Correctness issues found while measuring
 
 These issues were investigated after the baseline, apart from any

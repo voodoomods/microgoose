@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+#
+# The Rust benchmarks on the ESP32-S3 and the ESP32 (WROOM-32): esp-hal
+# with esp-rtos running Embassy, one executor on each core. Build one chip
+# at a time: --features esp32s3 --target xtensa-esp32s3-none-elf, or
+# --features esp32 --target xtensa-esp32-none-elf (bench/run.py does).
+[package]
+name = "bench-esp"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+bench-common = { path = "../common" }
+esp-hal = { version = "1.2.3", features = ["unstable"] }
+esp-rtos = { version = "0.4.0", features = ["embassy"] }
+esp-bootloader-esp-idf = "0.6.0"
+esp-println = { version = "0.18.0", default-features = false, features = ["uart", "critical-section"] }
+esp-backtrace = { version = "0.20.0", features = ["panic-handler", "println"] }
+embassy-executor = "0.10.0"
+embassy-time = "0.5.1"
+embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+critical-section = "1.2.0"
+static_cell = "2.1.1"
+
+[features]
+esp32 = ["esp-hal/esp32", "esp-rtos/esp32", "esp-bootloader-esp-idf/esp32", "esp-println/esp32",
+         "esp-backtrace/esp32"]
+esp32s3 = ["esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-bootloader-esp-idf/esp32s3",
+           "esp-println/esp32s3", "esp-backtrace/esp32s3"]
+
+# As the H7 project: Rust's release profile with whole-program optimization.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = 2

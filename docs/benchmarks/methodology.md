@@ -21,7 +21,8 @@ arithmetic, and all four are in this repository.
    conformance tests (`tests/conformance.py`) and the stress tests. Each
    change's measured effect is reported, regressions included.
 4. **Other languages.** Rust, TinyGo and MicroPython run the same workloads
-   on the same boards.
+   on the same boards. Rust is in ([below](#rust-benchrust)). TinyGo and
+   MicroPython come next.
 
 [Results](results.md) holds the tables. [Findings](findings.md) holds what
 they mean and the opportunities they point to.

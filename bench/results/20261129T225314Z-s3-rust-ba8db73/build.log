@@ -1,0 +1,13 @@
+rustc 1.97.0-nightly (8ea53bcd7 2026-07-08) (1.97.0.0)
+espflash 4.7.0
+Chip type:         esp32s3
+Merge:             true
+Skip padding:      false
+App/part. size:    142,544/4,128,768 bytes, 3.45%
+warning: linker stderr: /root/.rustup/toolchains/esp/xtensa-esp-elf/esp-16.1.0_20260609/xtensa-esp-elf/xtensa-esp-elf/bin/ld: /mnt/c/Users/nicol/Projects/microgoose/bench/rust/esp/target/xtensa-esp32s3-none-elf/release/deps/bench_esp-88173fc37cec7541 has a LOAD segment with RWX permissions
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `bench-esp` (bin "bench-esp") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 6.87s
+[2026-11-29T22:53:24Z INFO ] Image successfully saved!

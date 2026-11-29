@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Benchmarks in Rust on all three boards (`bench/rust/`), on Embassy: the
+  same workloads and checks as the C and Goose suites, one shared suite for
+  every board, `esp-hal` with an executor per core on the ESP32s and
+  `embassy-stm32` on the H7. `bench/run.py --impl rust` builds them with
+  cargo, natively or in WSL (`BENCH_CARGO=wsl:<distro>`), and records the
+  crate versions. The findings compare them with C.
 - Finished workers free their memory sooner. On the STM32H7, a worker's
   task is now deleted when `thread_wait` wakes, not only at the next spawn
   or when the idle task runs, so a burst of workers no longer holds about
