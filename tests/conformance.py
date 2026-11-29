@@ -72,8 +72,6 @@ TARGET_LIMITS = {
         "02_memory": "a 1.2 MB array in one of 10 data stacks; 500 KB of RAM",
         "21_raytrace": "a 192 KB image in one of 7 data stacks; 500 KB of RAM",
         "22_image_filters": "four 192 KB images across 8 data stacks; 500 KB of RAM",
-        "23_mandelbrot_threads": "threads; the bare-metal port has none yet",
-        "32_pool_worker_snapshots": "threads; the bare-metal port has none yet",
     },
 }
 

@@ -5,9 +5,9 @@ microcontrollers. You write ordinary Goose, the unmodified Goose compiler
 turns it into C, and MicroGoose builds that C into firmware for your board.
 
 Tested on the ESP32-S3, the ESP32 WROOM-32 and WROVER-E (ESP-IDF), and the
-STM32H743 (bare metal). 26 of Goose's 32 stock samples can run on a
+STM32H743 (FreeRTOS). 26 of Goose's 32 stock samples can run on a
 microcontroller. Every one that fits a board's memory prints exactly what it
-prints on a PC: 24 of 24 on the S3, 21 of 21 on the WROOM-32, and 20 of 20
+prints on a PC: 24 of 24 on the S3, 21 of 21 on the WROOM-32, and 22 of 22
 on the H7.
 
 ## Install

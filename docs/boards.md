@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | `s3` | ESP32-S3 (tested: N16R8 DevKitC-1) | UART0 | 2 watchpoints per core + canaries | 8 MB octal PSRAM used for big stacks |
 | `esp32` | ESP32 WROOM-32 / WROVER-E | UART0 | 2 watchpoints per core + canaries | one image for both; PSRAM used if present |
-| `h7` | STM32H743 (tested: DevEBox H743VIT6) | RTT over ST-Link | 14 MPU regions + canaries | smallest and fastest; single-threaded |
+| `h7` | STM32H743 (tested: DevEBox H743VIT6) | RTT over ST-Link | 14 MPU regions + canaries | smallest and fastest; threads share its one core |
 
 ## ESP32-S3
 
@@ -31,8 +31,9 @@
 
 ## STM32H743
 
-- **Project:** `ports/stm32h7/`, env `h743`. Bare metal on the STM32Cube HAL
-  and newlib. The core runs at 400 MHz from the internal oscillator.
+- **Project:** `ports/stm32h7/`, env `h743`. FreeRTOS (the kernel STM32Cube
+  ships) on the STM32Cube HAL and newlib. The core runs at 400 MHz from the
+  internal oscillator.
 - **Console:** `printf` goes to a SEGGER RTT buffer in RAM. MicroGoose flashes
   and reads it in a single OpenOCD session over the ST-Link, so no UART
   wiring is needed.
@@ -44,8 +45,15 @@
   factory-calibrated reference. The ADC runs at 50 MHz, in spec for the rev V
   chips sold now; rev Y chips (before 2019) are rated for 36 MHz and are
   untested.
-- **Not available:** threads (no RTOS: `thread_spawn` reports `cannot create
-  thread`) and the RGB LED.
+- **Threads:** the program and its workers are FreeRTOS tasks sharing the
+  one core in 1 ms time slices, so workers don't make a program faster, but
+  a program can compute in one while another waits on a pin, a timer, a UART
+  or CAN. A worker's native stack is 16 KB from the heap, with an MPU guard
+  at its end while one of the 14 regions is free. Hardware calls from
+  different tasks take turns; one that waits (`uart_read`, `can_receive`,
+  `event_wait`, `delay_ms`) doesn't hold up the others. With no worker
+  running, waits and delays work as they did before there were threads.
+- **Not available:** the RGB LED.
 
 ## No board: emulators
 
@@ -96,6 +104,6 @@ port provides:
 2. the POSIX pieces the runtime uses: `mmap`/`mprotect`/`munmap` for data
    stacks, `clock_gettime`, `nanosleep`, `sysconf`, and stubs for signals,
    `dl*` and (if there's no RTOS) pthreads. `ports/stm32h7/src/mg_h7.c` is a
-   complete example in about 500 lines;
+   complete example, with pthreads on FreeRTOS;
 3. the `mg_*` HAL functions from [Hardware API](hardware-api.md);
 4. an entry in `TARGETS` in `microgoose/core.py`.

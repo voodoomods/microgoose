@@ -88,7 +88,7 @@ Version tags are protected: they can't be moved or deleted.
 | `lib/mcu.goose` | the Goose side of the hardware API (`lib/esp.goose` is its 0.1 name) |
 | `components/microgoose/` | ESP-IDF component: POSIX shim, HAL, main task |
 | `firmware/` | ESP-IDF project for `s3` and `esp32` |
-| `ports/stm32h7/` | bare-metal STM32H743 port |
+| `ports/stm32h7/` | STM32H743 port (FreeRTOS) |
 | `ports/nano/` | AVR build probe (not a working port) |
 | `tests/` | unit tests, host 32-bit check, board conformance |
 | `docs/` | this site |

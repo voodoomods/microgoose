@@ -13,10 +13,10 @@ in the same functions, but the build prints a note to switch to `import mcu;`.
 
 | Function | Returns | Notes |
 |---|---|---|
-| `delay_ms(ms: i32)` | — | sleeps; on the ESP32s other tasks run meanwhile |
+| `delay_ms(ms: i32)` | — | sleeps; other tasks run meanwhile |
 | `millis()` | `i64` | milliseconds since boot |
 | `micros()` | `i64` | microseconds since boot |
-| `yield_now()` | — | lets other tasks run (no-op on bare metal) |
+| `yield_now()` | — | lets other tasks run |
 
 ## GPIO
 

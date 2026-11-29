@@ -41,10 +41,10 @@ files, stdin, JSON, a ray tracer, threads, and C called from Goose.
 | ESP32-S3 | 2× Xtensa LX7, 240 MHz, 8 MB PSRAM | 24 / 24 | 185–250 KB | hardware watchpoints | both cores |
 | ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 163–217 KB | hardware watchpoints | both cores |
 | ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 163–217 KB | hardware watchpoints | both cores |
-| STM32H743 | Cortex-M7, 400 MHz | 20 / 20 | 33–73 KB | MPU regions | not yet |
+| STM32H743 | Cortex-M7, 400 MHz | 22 / 22 | 41–81 KB | MPU regions | one core |
 
-The ones a board skips need more RAM than it has, or threads, which the H7
-port doesn't have yet. [Findings](findings.md#conformance) lists them.
+The ones a board skips need more RAM than it has.
+[Findings](findings.md#conformance) lists them.
 
 More detail on each is in [Boards](boards.md). The 8-bit Arduino Nano was
 evaluated and is out of reach for stock Goose; [Findings](findings.md)
@@ -62,7 +62,7 @@ explains why.
 - **Plain C interop.** An `extern fn` is a direct call with no marshalling, so
   binding a peripheral takes one line of Goose and one C function.
 - **Share-nothing threads with typed queues.** These map onto FreeRTOS tasks
-  on both ESP32 cores.
+  on both ESP32 cores, and on the H7's one.
 - **On the network.** `import net;` gives ESP32 programs WiFi, HTTP(S), an
   HTTP server, MQTT and sockets, and the board takes updates, SSH logins and
   SFTP over WiFi; see [Networking](networking.md).
