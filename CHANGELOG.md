@@ -5,9 +5,17 @@
 - Networking on the ESP32s: `import net;` brings WiFi, mDNS names
   (`microgoose.local`), NTP time, an HTTP and HTTPS client, an HTTP server
   the program answers itself, and TCP and UDP sockets. `microgoose wifi SSID`
-  saves the network; `--net` joins it before `main()`. See the new
+  saves the network; `--net` makes any program networked. See the new
   Networking page.
-- The ESP32 firmware uses its own partition table with a 3 MB app.
+- Updates over WiFi: once a board runs a networked program, `run --ota`,
+  `flash --ota` and `monitor --ota` work without a cable. Updates are signed
+  with a key `microgoose wifi` makes, go to the app slot not running, and roll
+  back if the new app never gets online. Images sent over WiFi carry no WiFi
+  password; the board keeps the one a USB flash gave it.
+- A network console on port 3233 mirrors everything the board prints and
+  replays the run from its start. It keeps the run across a crash and notes
+  how it ended.
+- The ESP32 firmware uses its own partition table: two 1.9 MB app slots.
 - Files on the board: Goose's file functions work against a RAM filesystem
   that starts with the files given to `--data`. `--stdin FILE` feeds
   `read_line` and `read_stdin`.

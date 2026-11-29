@@ -11,9 +11,6 @@
 #include <string.h>
 #include "mg_net.h"
 
-/* Written by microgoose (mg_config.c): what `microgoose wifi` saved. */
-extern const char mg_cfg_wifi_ssid[], mg_cfg_wifi_password[], mg_cfg_hostname[];
-
 /* A Goose string as a C string; free() it. */
 static char *mg_g_cstr(sl_u8 s) {
     size_t n = s.len > 0 ? (size_t)s.len : 0;
@@ -30,12 +27,13 @@ static void mg_g_append(void *ctx, const void *data, size_t len) {
 
 /* ---- WiFi ---- */
 static uint8_t mg_g_wifi_connect(void) {
-    return (uint8_t)mg_net_wifi_start(mg_cfg_wifi_ssid, mg_cfg_wifi_password, mg_cfg_hostname,
-                                      20000);
+    /* The network `microgoose wifi` saved: the board joined it before main(). */
+    return (uint8_t)mg_net_wifi_start(mg_net_saved_ssid(), mg_net_saved_password(),
+                                      mg_net_hostname(), 20000);
 }
 static uint8_t mg_g_wifi_join(sl_u8 ssid, sl_u8 password) {
     char *s = mg_g_cstr(ssid), *p = mg_g_cstr(password);
-    int ok = s && p && mg_net_wifi_start(s, p, mg_cfg_hostname, 20000);
+    int ok = s && p && mg_net_wifi_start(s, p, mg_net_hostname(), 20000);
     free(s);
     free(p);
     return (uint8_t)ok;
