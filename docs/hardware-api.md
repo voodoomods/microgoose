@@ -251,6 +251,92 @@ equal to `mosi` reads back what the bus sends, with no wiring: on the
 classic ESP32 up to 18 MHz. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
 checks UART and SPI that way and scans the I2C bus.
 
+## CAN
+
+Classic CAN frames: an 11-bit id (or 29 bits with `CAN_EXT`) and up to 8
+bytes. On a real bus, each board needs a CAN transceiver (a 3.3 V one, such
+as the SN65HVD230) between its pins and the bus.
+
+| Function | Notes |
+|---|---|
+| `can_open(tx: i32, rx: i32, bitrate: i32, mode: i32) -> i32` | `CAN_NORMAL`, `CAN_LOOPBACK` or `CAN_LISTEN`; returns the bus for the calls below, or −1 |
+| `can_send(bus: i32, id: i32, data: const u8[:], flags: i32, timeout_ms: i32) -> bool` | queues a frame, waiting at most `timeout_ms` for room; flags `CAN_EXT`, `CAN_RTR` |
+| `can_receive(bus: i32, out: u8[:], timeout_ms: i32) -> i32` | the next frame's data into `out`; returns its length (0 to 8), or −1 if none came |
+| `can_read(bus: i32, out: u8[:], timeout_ms: i32) -> i32, i32, i32` | the same, with the frame's id and flags |
+| `can_last_id(bus: i32) -> i32`, `can_last_flags(bus: i32) -> i32` | the id and flags of the frame `can_receive` returned last |
+| `can_available(bus: i32) -> i32` | frames waiting to be read |
+| `can_dropped(bus: i32) -> i64` | frames lost because 64 were already waiting |
+| `can_filter(bus: i32, id: i32, mask: i32, flags: i32) -> bool` | keeps only frames whose id matches `id` on the bits set in `mask` |
+| `can_state(bus: i32) -> i32` | 0 error active, 1 warning, 2 error passive, 3 bus off |
+| `can_tx_errors(bus: i32) -> i32`, `can_rx_errors(bus: i32) -> i32` | the error counters, TEC and REC |
+| `can_recover(bus: i32) -> bool` | rejoins the bus after bus off |
+| `can_close(bus: i32)` | |
+
+```goose
+let bus = can_open(5, 4, 500000, CAN_NORMAL);   // a transceiver on GPIO5 (TX) and GPIO4 (RX)
+let rpm: u8[2] = [0x0B, 0xB8];
+can_send(bus, 0x123, rpm, 0, 100);
+var data: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0];
+while true {
+    let n, id, flags = can_read(bus, data, 1000);
+    if n >= 0 { print("id ", id, ": ", n, " bytes"); }
+}
+```
+
+A remote frame (`CAN_RTR`) asks for data and carries none: it is sent with
+the length of `data`, and comes back with that length and nothing written
+to `out`. Received frames wait for the program in a ring of 64; beyond
+that, new frames are dropped and counted by `can_dropped`. Up to 16 frames
+wait to go out.
+
+CAN resends a frame until another node acknowledges it. A node alone on
+the bus never gets an ACK, so its frame stays queued and the node goes
+error passive (`can_state` 2) or, with nothing on its RX pin, bus off (3).
+`can_recover` brings a bus-off node back, and a frame that never went out
+is tried again. `can_close` drops the frames still waiting, after 100 ms
+on the ESP32s.
+
+**Modes.**
+
+- `CAN_LOOPBACK`: the controller hears its own frames and needs no ACK, so
+  a board can check itself with no transceiver.
+  - ESP32s: pass the same pin as `tx` and `rx`. The frames go out on it as
+    well.
+  - H7: the frames go out on TX too, and RX is ignored.
+- `CAN_LISTEN`: the controller receives frames, but never sends or
+  acknowledges one. On the ESP32s it reads as error passive (REC 128):
+  ESP-IDF sets that so a chip erratum can't send an error frame.
+
+**Without transceivers.** On a bench, ESP32s can share one wire instead of
+a bus. With the same pin as `tx` and `rx`, the pin is open-drain with its
+pull-up, so it only ever pulls the wire low. The H7's TX pins drive the
+line both ways, so an H7 needs a transceiver to share a bus. The internal
+pull-ups are weak, so keep such a wire short and the bit rate low: an
+ESP32-S3 and an ESP32 alone on a wire passed at 500 kbit/s and went bus
+off at 1 Mbit/s.
+
+**Filters.** A filter keeps one kind of id: 11-bit, or 29-bit when `flags`
+has `CAN_EXT`. A frame passes when its id has the same bits as `id`
+wherever `mask` has a 1, and frames of the other kind are dropped.
+`can_filter(bus, 0x120, 0x7F0, 0)` keeps 0x120 to 0x12F. Each bus has one
+filter, and `can_filter(bus, 0, 0, 0)` takes every frame again.
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Buses | one (bus 0) | one (bus 0) | FDCAN1 (bus 0), FDCAN2 (bus 1) |
+| Pins | any | any | FDCAN1: TX PA12, PB9 or PD1, RX PA11, PB8 or PD0; FDCAN2: TX PB6 or PB13, RX PB5 or PB12 |
+| Bit rates (checked) | 10 kbit/s to 1 Mbit/s | 25 kbit/s to 1 Mbit/s | 10 kbit/s to 1 Mbit/s, except 800 kbit/s |
+
+The H7 clocks CAN from its 25 MHz crystal (HSE) when it starts, so a bit
+rate must divide 25 MHz evenly: 800 kbit/s can't. A board without the
+crystal falls back to 100 MHz from the internal oscillator, which can be
+about 1% off. That's fine for loopback, but on a long bus it can be too
+far off. On the DevEBox, the CAN bit rate measured within 0.3% of the CPU
+clock.
+
+[`examples/can.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/can.goose)
+runs a bus in loopback, with no wiring.
+
 ## Interrupts
 
 Pin edges and timer ticks reach the program as events, in the order they

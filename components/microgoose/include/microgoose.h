@@ -78,6 +78,19 @@ int64_t mg_event_us(void);                         /* of the event event_wait re
 int32_t mg_event_level(void);
 int32_t mg_event_pending(void);
 int64_t mg_event_dropped(void);
+int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode);
+uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32_t timeout_ms);
+int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms);
+int32_t mg_can_last_id(int32_t bus);
+int32_t mg_can_last_flags(int32_t bus);
+int32_t mg_can_available(int32_t bus);
+int64_t mg_can_dropped(int32_t bus);
+uint8_t mg_can_filter(int32_t bus, int32_t id, int32_t mask, int32_t flags);
+int32_t mg_can_state(int32_t bus);
+int32_t mg_can_tx_errors(int32_t bus);
+int32_t mg_can_rx_errors(int32_t bus);
+uint8_t mg_can_recover(int32_t bus);
+void mg_can_close(int32_t bus);
 float mg_chip_temp_c(void);                    /* on-die temperature sensor */
 uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);

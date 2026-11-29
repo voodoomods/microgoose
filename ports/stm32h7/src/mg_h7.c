@@ -1493,6 +1493,282 @@ int64_t mg_event_dropped(void) {
     return n;
 }
 
+/* ---- CAN: FDCAN1 and FDCAN2, classic frames --------------------------------
+   Through ST's HAL, which lays out the message RAM (each bus gets half).
+   The kernel clock is the HSE crystal (25 MHz) when it starts, for a bit
+   rate a real bus can trust; otherwise PLL1Q (100 MHz from the HSI, about
+   1% off). Bit timing follows ESP-IDF's rule, so both ports sample alike:
+   75% from 800 kbit/s, 80% from 500, else 87.5%. A bit rate the clock
+   can't divide to within 0.1% is refused. Received frames go from the RX
+   FIFO into a 64-frame ring in the interrupt; sending goes into the
+   hardware TX queue (16). Loopback is external loopback: the frames go out
+   on TX too, and the bus needs no ACK. */
+#define CAN_RXQ 64
+#define CAN_FLAG_EXT 1
+#define CAN_FLAG_RTR 2
+typedef struct { uint32_t id; uint8_t flags, len, data[8]; } can_frame_t;
+typedef struct {
+    FDCAN_HandleTypeDef h;
+    can_frame_t rx[CAN_RXQ + 1];
+    volatile uint32_t rx_head, rx_tail;
+    volatile int64_t dropped;
+    can_frame_t last;
+    int8_t tx, rx_pin, mode, open;
+} can_bus_t;
+static can_bus_t s_can[2];
+void mg_can_close(int32_t bus);
+static uint32_t s_can_clk;                         /* the kernel clock in use, 0: none yet */
+
+static const af_pin_t k_can_tx[] = { {12, 0, 9}, {25, 0, 9}, {49, 0, 9},   /* FDCAN1: PA12 PB9 PD1 */
+                                     {22, 1, 9}, {29, 1, 9} };             /* FDCAN2: PB6 PB13 */
+static const af_pin_t k_can_rx[] = { {11, 0, 9}, {24, 0, 9}, {48, 0, 9},   /* FDCAN1: PA11 PB8 PD0 */
+                                     {21, 1, 9}, {28, 1, 9} };             /* FDCAN2: PB5 PB12 */
+
+static void can_irq(int b) {
+    can_bus_t *c = &s_can[b];
+    FDCAN_GlobalTypeDef *x = c->h.Instance;
+    x->IR = FDCAN_IR_RF0N | FDCAN_IR_RF0L;
+    FDCAN_RxHeaderTypeDef hd;
+    uint8_t d[8];
+    while ((x->RXF0S & FDCAN_RXF0S_F0FL) && HAL_FDCAN_GetRxMessage(&c->h, FDCAN_RX_FIFO0, &hd, d) == HAL_OK) {
+        uint32_t next = (c->rx_head + 1) % (CAN_RXQ + 1);
+        if (next == c->rx_tail) { c->dropped++; continue; }
+        can_frame_t *f = &c->rx[c->rx_head];
+        int rtr = hd.RxFrameType == FDCAN_REMOTE_FRAME;
+        f->id = hd.Identifier;
+        f->flags = (uint8_t)((hd.IdType == FDCAN_EXTENDED_ID ? CAN_FLAG_EXT : 0) | (rtr ? CAN_FLAG_RTR : 0));
+        f->len = (uint8_t)(hd.DataLength > 8 ? 8 : hd.DataLength);
+        if (!rtr) for (int i = 0; i < f->len; i++) f->data[i] = d[i];
+        c->rx_head = next;
+    }
+}
+void FDCAN1_IT0_IRQHandler(void) { can_irq(0); }
+void FDCAN2_IT0_IRQHandler(void) { can_irq(1); }
+
+/* HSE if it runs or starts within 20 ms, else PLL1Q; set while no bus is open. */
+static uint32_t can_kernel_clock(void) {
+    if (s_can[0].open || s_can[1].open) return s_can_clk;
+    if (!(RCC->CR & RCC_CR_HSERDY)) {
+        RCC->CR |= RCC_CR_HSEON;
+        uint32_t t0 = HAL_GetTick();
+        while (!(RCC->CR & RCC_CR_HSERDY) && HAL_GetTick() - t0 < 20) {}
+        if (!(RCC->CR & RCC_CR_HSERDY)) RCC->CR &= ~RCC_CR_HSEON;     /* no crystal */
+    }
+    int hse = (RCC->CR & RCC_CR_HSERDY) != 0;
+    MODIFY_REG(RCC->D2CCIP1R, RCC_D2CCIP1R_FDCANSEL, hse ? 0 : RCC_D2CCIP1R_FDCANSEL_0);
+    PLL1_ClocksTypeDef pll;
+    HAL_RCCEx_GetPLL1ClockFreq(&pll);
+    s_can_clk = hse ? HSE_VALUE : pll.PLL1_Q_Frequency;
+    return s_can_clk;
+}
+
+/* ESP-IDF's rule: the smallest prescaler that leaves a whole number of time
+   quanta, then the sample point by bit rate. Returns 0 if the clock can't
+   make the rate. */
+static int can_timing(uint32_t clk, uint32_t bitrate, FDCAN_InitTypeDef *in) {
+    uint32_t total = (clk + bitrate / 2) / bitrate;
+    if (!total) return 0;
+    uint32_t got = clk / total;
+    if ((got > bitrate ? got - bitrate : bitrate - got) * 1000u > bitrate) return 0;
+    for (uint32_t pre = 1; pre <= 512; pre++) {
+        if (total % pre) continue;
+        uint32_t tq = total / pre;
+        if (tq < 8 || tq > 1 + 256 + 128) continue;
+        uint32_t sp = bitrate >= 800000 ? 750 : bitrate >= 500000 ? 800 : 875;
+        uint32_t seg1 = tq * sp / 1000 - 1, seg2 = tq - 1 - seg1;
+        if (seg1 > 256) { seg1 = 256; seg2 = tq - 1 - seg1; }
+        if (seg2 > 128 || seg2 < 1) continue;
+        in->NominalPrescaler = pre;
+        in->NominalTimeSeg1 = seg1;
+        in->NominalTimeSeg2 = seg2;
+        in->NominalSyncJumpWidth = seg2 / 2 ? seg2 / 2 : 1;
+        return 1;
+    }
+    return 0;
+}
+
+static void can_accept_all(FDCAN_HandleTypeDef *h) {
+    FDCAN_FilterTypeDef f = { .IdType = FDCAN_STANDARD_ID, .FilterIndex = 0, .FilterType = FDCAN_FILTER_MASK,
+                              .FilterConfig = FDCAN_FILTER_DISABLE };
+    HAL_FDCAN_ConfigFilter(h, &f);
+    f.IdType = FDCAN_EXTENDED_ID;
+    HAL_FDCAN_ConfigFilter(h, &f);
+    HAL_FDCAN_ConfigGlobalFilter(h, FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_ACCEPT_IN_RX_FIFO0,
+                                 FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
+}
+
+int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode) {
+    if (bitrate <= 0 || mode < 0 || mode > 2) return -1;
+    const af_pin_t *pr = af_find(k_can_rx, NELEM(k_can_rx), rx, -1);
+    if (!pr) return -1;
+    int b = pr->unit;
+    const af_pin_t *pt = af_find(k_can_tx, NELEM(k_can_tx), tx, b);
+    if (!pt && !(mode == 2 && tx < 0)) return -1;
+    if (s_can[b].open) mg_can_close(b);                     /* opening it again: start over */
+    __HAL_RCC_FDCAN_CLK_ENABLE();
+    uint32_t clk = can_kernel_clock();
+    can_bus_t *c = &s_can[b];
+    memset(&c->h, 0, sizeof c->h);
+    c->h.Instance = b ? FDCAN2 : FDCAN1;
+    FDCAN_InitTypeDef *in = &c->h.Init;
+    if (!can_timing(clk, (uint32_t)bitrate, in)) return -1;
+    in->FrameFormat = FDCAN_FRAME_CLASSIC;
+    in->Mode = mode == 1 ? FDCAN_MODE_EXTERNAL_LOOPBACK : mode == 2 ? FDCAN_MODE_BUS_MONITORING : FDCAN_MODE_NORMAL;
+    in->AutoRetransmission = ENABLE;                        /* resend until acknowledged */
+    in->TransmitPause = DISABLE;
+    in->ProtocolException = ENABLE;
+    in->DataPrescaler = 1; in->DataSyncJumpWidth = 1; in->DataTimeSeg1 = 1; in->DataTimeSeg2 = 1;
+    in->MessageRAMOffset = b ? 1280 : 0;                    /* 2560 words, shared */
+    in->StdFiltersNbr = 1;
+    in->ExtFiltersNbr = 1;
+    in->RxFifo0ElmtsNbr = CAN_RXQ;
+    in->RxFifo0ElmtSize = FDCAN_DATA_BYTES_8;
+    in->RxFifo1ElmtsNbr = 0; in->RxFifo1ElmtSize = FDCAN_DATA_BYTES_8;
+    in->RxBuffersNbr = 0; in->RxBufferSize = FDCAN_DATA_BYTES_8;
+    in->TxEventsNbr = 0;
+    in->TxBuffersNbr = 0;
+    in->TxFifoQueueElmtsNbr = 16;
+    in->TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;          /* in order */
+    in->TxElmtSize = FDCAN_DATA_BYTES_8;
+    if (HAL_FDCAN_Init(&c->h) != HAL_OK) return -1;
+    can_accept_all(&c->h);
+    c->rx_head = c->rx_tail = 0;
+    c->dropped = 0;
+    c->tx = (int8_t)(pt ? tx : -1);
+    c->rx_pin = (int8_t)rx;
+    c->mode = (int8_t)mode;
+    if (pt) af_set(tx, pt->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+    af_set(rx, pr->af, GPIO_MODE_AF_PP, GPIO_PULLUP);
+    IRQn_Type irq = b ? FDCAN2_IT0_IRQn : FDCAN1_IT0_IRQn;
+    NVIC_SetPriority(irq, 5);
+    NVIC_EnableIRQ(irq);
+    HAL_FDCAN_ActivateNotification(&c->h, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+    if (HAL_FDCAN_Start(&c->h) != HAL_OK) {
+        NVIC_DisableIRQ(irq);
+        HAL_FDCAN_DeInit(&c->h);
+        return -1;
+    }
+    c->open = 1;
+    return b;
+}
+
+static can_bus_t *can_bus(int32_t bus) { return bus >= 0 && bus < 2 && s_can[bus].open ? &s_can[bus] : NULL; }
+
+uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32_t timeout_ms) {
+    can_bus_t *c = can_bus(bus);
+    if (!c || c->mode == 2 || data.len < 0 || data.len > 8 || id < 0 || flags < 0 || flags > 3) return 0;
+    if ((uint32_t)id > ((flags & CAN_FLAG_EXT) ? 0x1FFFFFFFu : 0x7FFu)) return 0;
+    FDCAN_TxHeaderTypeDef hd = {
+        .Identifier = (uint32_t)id,
+        .IdType = (flags & CAN_FLAG_EXT) ? FDCAN_EXTENDED_ID : FDCAN_STANDARD_ID,
+        .TxFrameType = (flags & CAN_FLAG_RTR) ? FDCAN_REMOTE_FRAME : FDCAN_DATA_FRAME,
+        .DataLength = (uint32_t)data.len,
+        .ErrorStateIndicator = FDCAN_ESI_ACTIVE, .BitRateSwitch = FDCAN_BRS_OFF,
+        .FDFormat = FDCAN_CLASSIC_CAN, .TxEventFifoControl = FDCAN_NO_TX_EVENTS, .MessageMarker = 0 };
+    uint8_t d[8] = {0};
+    if (!(flags & CAN_FLAG_RTR)) memcpy(d, data.data, (size_t)data.len);
+    uint32_t t0 = HAL_GetTick();
+    for (;;) {
+        if (c->h.Instance->PSR & FDCAN_PSR_BO) return 0;   /* bus off: can_recover first */
+        if (HAL_FDCAN_GetTxFifoFreeLevel(&c->h) > 0)
+            return HAL_FDCAN_AddMessageToTxFifoQ(&c->h, &hd, d) == HAL_OK;
+        if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return 0;
+        __WFI();
+    }
+}
+
+int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
+    can_bus_t *c = can_bus(bus);
+    if (!c) return -1;
+    uint32_t t0 = HAL_GetTick();
+    for (;;) {
+        if (c->rx_tail != c->rx_head) {
+            c->last = c->rx[c->rx_tail];
+            c->rx_tail = (c->rx_tail + 1) % (CAN_RXQ + 1);
+            if (!(c->last.flags & CAN_FLAG_RTR))
+                for (int i = 0; i < c->last.len && i < out.len; i++) out.data[i] = c->last.data[i];
+            return c->last.len;
+        }
+        if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
+        __WFI();
+    }
+}
+
+int32_t mg_can_last_id(int32_t bus) { return bus >= 0 && bus < 2 ? (int32_t)s_can[bus].last.id : -1; }
+int32_t mg_can_last_flags(int32_t bus) { return bus >= 0 && bus < 2 ? s_can[bus].last.flags : -1; }
+int32_t mg_can_available(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    return c ? (int32_t)((c->rx_head + CAN_RXQ + 1 - c->rx_tail) % (CAN_RXQ + 1)) : 0;
+}
+int64_t mg_can_dropped(int32_t bus) {
+    if (bus < 0 || bus > 1) return -1;
+    __disable_irq();
+    int64_t n = s_can[bus].dropped;
+    __enable_irq();
+    return n;
+}
+
+uint8_t mg_can_filter(int32_t bus, int32_t id, int32_t mask, int32_t flags) {
+    can_bus_t *c = can_bus(bus);
+    if (!c) return 0;
+    int ext = (flags & CAN_FLAG_EXT) != 0;
+    uint32_t lim = ext ? 0x1FFFFFFFu : 0x7FFu;
+    if ((uint32_t)id & ~lim || (uint32_t)mask & ~lim) return 0;
+    if (HAL_FDCAN_Stop(&c->h) != HAL_OK) return 0;
+    if (!id && !mask && !flags) {
+        can_accept_all(&c->h);
+    } else {
+        FDCAN_FilterTypeDef f = { .IdType = FDCAN_STANDARD_ID, .FilterIndex = 0, .FilterType = FDCAN_FILTER_MASK,
+                                  .FilterConfig = FDCAN_FILTER_DISABLE };
+        HAL_FDCAN_ConfigFilter(&c->h, &f);                 /* the other kind's filter off */
+        f.IdType = FDCAN_EXTENDED_ID;
+        HAL_FDCAN_ConfigFilter(&c->h, &f);
+        f.IdType = ext ? FDCAN_EXTENDED_ID : FDCAN_STANDARD_ID;
+        f.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+        f.FilterID1 = (uint32_t)id;
+        f.FilterID2 = (uint32_t)mask;
+        HAL_FDCAN_ConfigFilter(&c->h, &f);
+        HAL_FDCAN_ConfigGlobalFilter(&c->h, FDCAN_REJECT, FDCAN_REJECT, FDCAN_FILTER_REMOTE, FDCAN_FILTER_REMOTE);
+    }
+    HAL_FDCAN_ActivateNotification(&c->h, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+    return HAL_FDCAN_Start(&c->h) == HAL_OK;
+}
+
+int32_t mg_can_state(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    if (!c) return -1;
+    uint32_t psr = c->h.Instance->PSR;
+    return psr & FDCAN_PSR_BO ? 3 : psr & FDCAN_PSR_EP ? 2 : psr & FDCAN_PSR_EW ? 1 : 0;
+}
+int32_t mg_can_tx_errors(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    return c ? (int32_t)(c->h.Instance->ECR & FDCAN_ECR_TEC) : -1;
+}
+int32_t mg_can_rx_errors(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    return c ? (int32_t)((c->h.Instance->ECR & FDCAN_ECR_REC) >> FDCAN_ECR_REC_Pos) : -1;
+}
+
+/* Bus off sets INIT; clearing it rejoins after 129 x 11 recessive bits. */
+uint8_t mg_can_recover(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    if (!c || !(c->h.Instance->PSR & FDCAN_PSR_BO)) return 0;
+    c->h.Instance->CCCR &= ~FDCAN_CCCR_INIT;
+    return 1;
+}
+
+void mg_can_close(int32_t bus) {
+    can_bus_t *c = can_bus(bus);
+    if (!c) return;
+    NVIC_DisableIRQ(bus ? FDCAN2_IT0_IRQn : FDCAN1_IT0_IRQn);
+    HAL_FDCAN_Stop(&c->h);
+    HAL_FDCAN_DeInit(&c->h);
+    pin_release(c->tx);
+    pin_release(c->rx_pin);
+    c->open = 0;
+    if (!s_can[0].open && !s_can[1].open) __HAL_RCC_FDCAN_CLK_DISABLE();
+}
+
 uint32_t mg_random(void) {
     static uint32_t x;
     if (!x) x = cycles() | 1;

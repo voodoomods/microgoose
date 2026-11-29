@@ -139,6 +139,42 @@ extern fn spi_write(bus: i32, cs: i32, data: const u8[:]) -> bool = "mg_spi_writ
 extern fn spi_write_read(bus: i32, cs: i32, data: const u8[:], out: u8[:]) -> bool = "mg_spi_write_read";
 extern fn spi_close(bus: i32) = "mg_spi_close";
 
+// --- CAN: classic frames, up to 8 bytes ------------------------------------
+// The ESP32s have one controller (bus 0) on any pins, through a transceiver
+// on a real bus. The H7 has FDCAN1 and FDCAN2, on their own pins.
+let CAN_NORMAL = 0;
+let CAN_LOOPBACK = 1;    // hears its own frames, no ACK needed (ESP32s: tx == rx needs no transceiver)
+let CAN_LISTEN = 2;      // only listens: never sends, never acknowledges
+let CAN_EXT = 1;         // a 29-bit id (else 11 bits)
+let CAN_RTR = 2;         // a remote frame: a request, no data
+// Returns the bus for the calls below, or -1.
+extern fn can_open(tx: i32, rx: i32, bitrate: i32, mode: i32) -> i32 = "mg_can_open";
+// Queues a frame; waits at most timeout_ms (-1: no limit) for room. CAN
+// resends a frame until a node acknowledges it.
+extern fn can_send(bus: i32, id: i32, data: const u8[:], flags: i32, timeout_ms: i32) -> bool = "mg_can_send";
+// The next frame's data into `out`; returns its length (0 to 8), or -1 if
+// none came in timeout_ms. can_last_id and can_last_flags describe it.
+extern fn can_receive(bus: i32, out: u8[:], timeout_ms: i32) -> i32 = "mg_can_receive";
+extern fn can_last_id(bus: i32) -> i32 = "mg_can_last_id";
+extern fn can_last_flags(bus: i32) -> i32 = "mg_can_last_flags";
+extern fn can_available(bus: i32) -> i32 = "mg_can_available";   // frames waiting (64 at most)
+extern fn can_dropped(bus: i32) -> i64 = "mg_can_dropped";        // lost while 64 waited
+// Keeps only frames of one kind (CAN_EXT in flags, or not) whose id matches
+// `id` on the bits set in `mask`. (0, 0, 0) takes every frame again.
+extern fn can_filter(bus: i32, id: i32, mask: i32, flags: i32) -> bool = "mg_can_filter";
+// 0 error active, 1 warning, 2 error passive, 3 bus off
+extern fn can_state(bus: i32) -> i32 = "mg_can_state";
+extern fn can_tx_errors(bus: i32) -> i32 = "mg_can_tx_errors";
+extern fn can_rx_errors(bus: i32) -> i32 = "mg_can_rx_errors";
+extern fn can_recover(bus: i32) -> bool = "mg_can_recover";       // back on the bus after bus off
+extern fn can_close(bus: i32) = "mg_can_close";
+
+// can_receive, with the frame's length, id and flags.
+fn can_read(bus: i32, out: u8[:], timeout_ms: i32) -> i32, i32, i32 {
+    let n = can_receive(bus, out, timeout_ms);
+    return n, can_last_id(bus), can_last_flags(bus);
+}
+
 // --- interrupts: pin edges and timers, as events ---------------------------
 // Interrupts are handled in C: each pin edge or timer tick is queued as an
 // event with its time, and event_wait() hands the program the next one.
