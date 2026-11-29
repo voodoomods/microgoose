@@ -96,6 +96,50 @@ ADC2 pins on the ESP32, and PA4 and PA5 are ADC1 pins on the H7.
 [`examples/analog.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/analog.goose)
 does this.
 
+## PWM
+
+| Function | Notes |
+|---|---|
+| `pwm_start(pin: i32, freq_hz: i32)` | starts a square wave, low until a duty is set; returns the frequency the hardware hit, or −1 |
+| `pwm_duty(pin: i32, duty: f32)` | the share of each period spent high: 0.0 to 1.0 |
+| `pwm_pulse_us(pin: i32, us: i32)` | the high time of each period instead: servos take 1000–2000 µs at 50 Hz |
+| `pwm_stop(pin: i32)` | ends the wave; the pin stays an output, low |
+
+```goose
+pwm_start(4, 50);          // a servo on GPIO4
+pwm_pulse_us(4, 1500);     // to its middle
+```
+
+| | ESP32-S3 | ESP32 | STM32H7 |
+|---|---|---|---|
+| Pins | any output GPIO | any output GPIO | PA0–PA3, PA5–PA8, PA15, PB0, PB1, PB3–PB11, PC6–PC9, PD12–PD15, PE9, PE11, PE13, PE14 |
+| At once | 8 pins, 4 frequencies | 8 pins, 4 frequencies | one frequency per timer (TIM1–TIM4) |
+| Frequencies | 2 Hz to 40 MHz | 1 Hz to 40 MHz | 1 Hz to 100 MHz |
+| Duty steps | 80 MHz / freq, at most 2^14 | 80 MHz / freq, at most 2^20 | 200 MHz / freq |
+
+The returned frequency can differ a little from the one asked for: 998 Hz
+for 1000 on the ESP32. Pins started at the same frequency share a timer. On
+the ESP32s a fifth frequency returns −1 while four run. On the H7 the pins
+of one timer share its frequency, so starting one at another frequency
+returns −1 while the others run. Pins on one timer channel (PA0, PA5 and
+PA15 are all TIM2 channel 1) can't run at once. Calling `pwm_start` on a
+running pin changes its frequency.
+
+| H7 timer | Pins (channels 1, 2, 3, 4) |
+|---|---|
+| TIM1 | PA8 or PE9, PE11, PE13, PE14 |
+| TIM2 (32-bit) | PA0, PA5 or PA15; PA1 or PB3; PA2 or PB10; PA3 or PB11 |
+| TIM3 | PA6, PB4 or PC6; PA7, PB5 or PC7; PB0 or PC8; PB1 or PC9 |
+| TIM4 | PB6 or PD12; PB7 or PD13; PB8 or PD14; PB9 or PD15 |
+
+A new duty or frequency takes effect at the end of the current period, so
+at low frequencies it shows only after a while.
+
+`pin_read()` reads a PWM pin's level, so a program can check its own wave
+without a wire.
+[`examples/pwm.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/pwm.goose)
+measures the frequency and duty that way.
+
 ## Sensors and system
 
 | Function | Returns | ESP32-S3 | ESP32 | STM32H7 |

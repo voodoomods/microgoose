@@ -60,6 +60,20 @@ extern fn dac_write(pin: i32, value: i32) -> bool = "mg_dac_write";   // 0 .. 2^
 extern fn dac_write_mv(pin: i32, mv: i32) -> bool = "mg_dac_write_mv";
 extern fn dac_off(pin: i32) = "mg_dac_off";
 
+// --- PWM ------------------------------------------------------------------
+// Starts a square wave on `pin` at freq_hz, low until pwm_duty or
+// pwm_pulse_us sets it. Returns the frequency the hardware hit, or -1 (no
+// PWM on that pin, or no timer free for that frequency). Starting a running
+// pin again changes its frequency. pin_read() still reads the pin's level.
+extern fn pwm_start(pin: i32, freq_hz: i32) -> i32 = "mg_pwm_start";
+// The share of each period the pin is high: 0.0 (low) to 1.0 (high).
+extern fn pwm_duty(pin: i32, duty: f32) -> bool = "mg_pwm_duty";
+// The high time of each period in microseconds: servos take 1000 to 2000
+// at 50 Hz.
+extern fn pwm_pulse_us(pin: i32, us: i32) -> bool = "mg_pwm_pulse_us";
+// Ends the wave; the pin stays an output, low.
+extern fn pwm_stop(pin: i32) = "mg_pwm_stop";
+
 // --- sensors and system -------------------------------------------------
 extern fn chip_temp_c() -> f32 = "mg_chip_temp_c";
 extern fn hw_random() -> u32 = "mg_random";

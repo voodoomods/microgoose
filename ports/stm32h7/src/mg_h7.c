@@ -672,6 +672,127 @@ void mg_dac_off(int32_t pin) {
     DAC1->CR &= c ? ~DAC_CR_EN2 : ~DAC_CR_EN1;
     s_dac_on &= (uint8_t)~(1u << c);
 }
+
+/* ---- PWM: TIM1-TIM4 -----------------------------------------------------
+   PWM mode 1 with preload, so a new duty starts at the next period. A timer
+   has one frequency: its pins share it, and starting one at another
+   frequency fails while the others run. Two pins on one timer channel
+   (PA0 and PA5 are both TIM2 CH1) can't run at once. pin_read() reads the
+   pin's level: IDR works in alternate-function mode. */
+typedef struct { uint8_t pin, tim, ch, af; } pwm_pin_t;   /* tim: 0..3 = TIM1..4; ch 1..4 */
+static const pwm_pin_t k_pwm_pins[] = {
+    {8, 0, 1, 1}, {73, 0, 1, 1}, {75, 0, 2, 1}, {77, 0, 3, 1}, {78, 0, 4, 1},       /* TIM1: PA8, PE9-14 */
+    {0, 1, 1, 1}, {5, 1, 1, 1}, {15, 1, 1, 1}, {1, 1, 2, 1}, {19, 1, 2, 1},         /* TIM2: PA0,5,15 PA1 PB3 */
+    {2, 1, 3, 1}, {26, 1, 3, 1}, {3, 1, 4, 1}, {27, 1, 4, 1},                       /*       PA2 PB10 PA3 PB11 */
+    {6, 2, 1, 2}, {20, 2, 1, 2}, {38, 2, 1, 2}, {7, 2, 2, 2}, {21, 2, 2, 2},        /* TIM3: PA6 PB4 PC6 PA7 PB5 */
+    {39, 2, 2, 2}, {16, 2, 3, 2}, {40, 2, 3, 2}, {17, 2, 4, 2}, {41, 2, 4, 2},      /*       PC7 PB0 PC8 PB1 PC9 */
+    {22, 3, 1, 2}, {60, 3, 1, 2}, {23, 3, 2, 2}, {61, 3, 2, 2},                     /* TIM4: PB6-9, PD12-15 */
+    {24, 3, 3, 2}, {62, 3, 3, 2}, {25, 3, 4, 2}, {63, 3, 4, 2},
+};
+static TIM_TypeDef *const k_tim[4] = { TIM1, TIM2, TIM3, TIM4 };
+static uint32_t s_tim_asked[4], s_tim_got[4], s_tim_tick_hz[4], s_tim_arr1[4];
+static uint8_t s_ch_pin[4][4];                                /* pin + 1 on each channel */
+
+static const pwm_pin_t *pwm_pin(int32_t pin) {
+    for (unsigned i = 0; i < sizeof k_pwm_pins / sizeof k_pwm_pins[0]; i++)
+        if (k_pwm_pins[i].pin == pin) return &k_pwm_pins[i];
+    return NULL;
+}
+
+static uint32_t tim_clock(int t) {
+    /* TIMPRE = 0: timers run at twice their APB clock when it is divided */
+    uint32_t pclk = t == 0 ? HAL_RCC_GetPCLK2Freq() : HAL_RCC_GetPCLK1Freq();
+    uint32_t div = RCC->D2CFGR & (t == 0 ? RCC_D2CFGR_D2PPRE2 : RCC_D2CFGR_D2PPRE1);
+    return div ? 2 * pclk : pclk;
+}
+
+static int tim_program(int t, uint32_t hz) {
+    TIM_TypeDef *tm = k_tim[t];
+    if (t == 0) { RCC->APB2ENR |= RCC_APB2ENR_TIM1EN; (void)RCC->APB2ENR; }
+    else { RCC->APB1LENR |= RCC_APB1LENR_TIM2EN << (t - 1); (void)RCC->APB1LENR; }
+    uint32_t clk = tim_clock(t);
+    uint64_t total = ((uint64_t)clk + hz / 2) / hz;             /* timer ticks per period */
+    uint64_t span = t == 1 ? 0x100000000ull : 0x10000ull;       /* TIM2 counts 32 bits */
+    if (total < 2) return 0;
+    uint64_t psc = total / span;     /* so ARR + 1 < span: a full duty (CCR = ARR + 1) fits */
+    if (psc > 0xFFFF) return 0;
+    uint32_t arr1 = (uint32_t)((total + psc / 2) / (psc + 1));
+    tm->CR1 = 0;
+    tm->PSC = (uint32_t)psc;
+    tm->ARR = arr1 - 1;
+    tm->CR1 = TIM_CR1_ARPE;
+    if (t == 0) tm->BDTR |= TIM_BDTR_MOE;                      /* TIM1's outputs */
+    tm->EGR = TIM_EGR_UG;
+    tm->CR1 |= TIM_CR1_CEN;
+    s_tim_asked[t] = hz;
+    s_tim_tick_hz[t] = clk / (uint32_t)(psc + 1);
+    s_tim_arr1[t] = arr1;
+    s_tim_got[t] = (uint32_t)(((uint64_t)s_tim_tick_hz[t] + arr1 / 2) / arr1);
+    return 1;
+}
+
+static void pwm_ccr(const pwm_pin_t *p, uint32_t ticks) {
+    volatile uint32_t *ccr = &k_tim[p->tim]->CCR1 + (p->ch - 1);
+    *ccr = ticks > s_tim_arr1[p->tim] ? s_tim_arr1[p->tim] : ticks;
+}
+
+int32_t mg_pwm_start(int32_t pin, int32_t freq_hz) {
+    const pwm_pin_t *p = pwm_pin(pin);
+    if (!p || freq_hz <= 0) return -1;
+    int t = p->tim, c = p->ch - 1, others = 0;
+    if (s_ch_pin[t][c] && s_ch_pin[t][c] != pin + 1) return -1;
+    for (int i = 0; i < 4; i++) others |= i != c && s_ch_pin[t][i];
+    if (others ? s_tim_asked[t] != (uint32_t)freq_hz : !tim_program(t, (uint32_t)freq_hz))
+        return -1;
+    TIM_TypeDef *tm = k_tim[t];
+    volatile uint32_t *ccmr = c < 2 ? &tm->CCMR1 : &tm->CCMR2;
+    uint32_t sh = 8u * (uint32_t)(c % 2);
+    *ccmr = (*ccmr & ~((0xFFu << sh) | (1u << (16 + sh))))
+          | (6u << (4 + sh)) | (1u << (3 + sh));               /* PWM mode 1, preload */
+    pwm_ccr(p, 0);                   /* preloaded: takes effect at the next period */
+    tm->CCER = (tm->CCER & ~(3u << (4 * c))) | (1u << (4 * c));   /* on, active high */
+    GPIO_TypeDef *g = port_of(pin);
+    GPIO_InitTypeDef gi = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_AF_PP, .Pull = GPIO_NOPULL,
+                            .Speed = GPIO_SPEED_FREQ_HIGH, .Alternate = p->af };
+    HAL_GPIO_Init(g, &gi);
+    s_ch_pin[t][c] = (uint8_t)(pin + 1);
+    return (int32_t)s_tim_got[t];
+}
+
+static const pwm_pin_t *pwm_running(int32_t pin) {
+    const pwm_pin_t *p = pwm_pin(pin);
+    return p && s_ch_pin[p->tim][p->ch - 1] == pin + 1 ? p : NULL;
+}
+
+uint8_t mg_pwm_duty(int32_t pin, float duty) {
+    const pwm_pin_t *p = pwm_running(pin);
+    if (!p) return 0;
+    if (!(duty >= 0.0f)) duty = 0.0f;                          /* NaN too */
+    if (duty > 1.0f) duty = 1.0f;
+    pwm_ccr(p, (uint32_t)((double)duty * s_tim_arr1[p->tim] + 0.5));
+    return 1;
+}
+
+uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us) {
+    const pwm_pin_t *p = pwm_running(pin);
+    if (!p || us < 0) return 0;
+    uint64_t ticks = ((uint64_t)us * s_tim_tick_hz[p->tim] + 500000) / 1000000;
+    pwm_ccr(p, ticks > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)ticks);
+    return 1;
+}
+
+void mg_pwm_stop(int32_t pin) {
+    const pwm_pin_t *p = pwm_running(pin);
+    if (!p) return;
+    int t = p->tim, c = p->ch - 1, others = 0;
+    k_tim[t]->CCER &= ~(1u << (4 * c));
+    pwm_ccr(p, 0);
+    s_ch_pin[t][c] = 0;
+    for (int i = 0; i < 4; i++) others |= s_ch_pin[t][i];
+    if (!others) { k_tim[t]->CR1 &= ~TIM_CR1_CEN; s_tim_asked[t] = 0; }
+    mg_pin_output(pin);                                        /* a plain output again, low */
+    mg_pin_write(pin, 0);
+}
 uint32_t mg_random(void) {
     static uint32_t x;
     if (!x) x = cycles() | 1;
