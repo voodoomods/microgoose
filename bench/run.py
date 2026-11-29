@@ -56,8 +56,13 @@ IMPLS = {
     # the H7 C build with the hardware FPU, which MicroGoose's H7 build doesn't use
     "c-fpu": {"project": {"h7": BENCH / "c/h7"}, "env": {"h7": "h743_fpu"}},
     # Rust on Embassy, built with cargo (see cargo_build)
-    "rust": {"project": {"h7": BENCH / "rust/h7"},
-             "elf": {"h7": "target/thumbv7em-none-eabihf/release/bench-h7"}},
+    "rust": {"project": {"h7": BENCH / "rust/h7", "s3": BENCH / "rust/esp", "esp32": BENCH / "rust/esp"},
+             "cargo": {"h7": [], "s3": ["--features", "esp32s3", "--target", "xtensa-esp32s3-none-elf"],
+                       "esp32": ["--features", "esp32", "--target", "xtensa-esp32-none-elf"]},
+             "chip": {"s3": "esp32s3", "esp32": "esp32"},
+             "elf": {"h7": "target/thumbv7em-none-eabihf/release/bench-h7",
+                     "s3": "target/xtensa-esp32s3-none-elf/release/bench-esp",
+                     "esp32": "target/xtensa-esp32-none-elf/release/bench-esp"}},
 }
 
 # The files that decide how a build runs, kept with its results.
@@ -78,7 +83,12 @@ CONFIG_FILES = {
                      "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
     "rust": {"h7": ["bench/rust/h7/Cargo.toml", "bench/rust/h7/Cargo.lock",
                     "bench/rust/h7/.cargo/config.toml", "bench/rust/h7/memory.x",
-                    "bench/rust/h7/src/main.rs", "bench/rust/common/src/lib.rs"]},
+                    "bench/rust/h7/src/main.rs", "bench/rust/common/src/lib.rs",
+                    "bench/rust/common/src/suite.rs"],
+             **{t: ["bench/rust/esp/Cargo.toml", "bench/rust/esp/Cargo.lock",
+                    "bench/rust/esp/.cargo/config.toml", "bench/rust/esp/rust-toolchain.toml",
+                    "bench/rust/esp/src/main.rs", "bench/rust/common/src/lib.rs",
+                    "bench/rust/common/src/suite.rs"] for t in ("s3", "esp32")}},
 }
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
@@ -173,21 +183,34 @@ def goose_source(out: Path, only: str) -> Path:
     return dst
 
 
-def cargo_build(proj: Path) -> subprocess.CompletedProcess:
-    """`cargo build --release` in proj. BENCH_CARGO=wsl:<distro> runs it in
-    WSL instead, with that distro's ~/.cargo: on Windows with Smart App
-    Control on, the build scripts cargo compiles are unsigned programs the
-    policy won't run."""
+def cargo_run(proj: Path, script: str) -> subprocess.CompletedProcess:
+    """A shell script run in proj with cargo and espup's environment.
+    BENCH_CARGO=wsl:<distro> runs it in WSL instead, with that distro's
+    ~/.cargo: on Windows with Smart App Control on, the build scripts cargo
+    compiles are unsigned programs the policy won't run."""
     how = os.environ.get("BENCH_CARGO", "")
+    setup = ('[ -f ~/export-esp.sh ] && . ~/export-esp.sh; '
+             'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"; ')
     if how.startswith("wsl:"):
         drive, rest = proj.resolve().drive, proj.resolve().as_posix()[2:]
-        where = f"/mnt/{drive[0].lower()}{rest}"
         cmd = ["wsl.exe", "-d", how[4:], "--", "bash", "-lc",
-               f"cd '{where}' && ~/.cargo/bin/rustc --version && ~/.cargo/bin/cargo build --release"]
+               f"cd '/mnt/{drive[0].lower()}{rest}' && {setup}{script}"]
     else:
-        cmd = ["cargo", "build", "--release"]
+        cmd = ["bash", "-lc", setup + script]
     return subprocess.run(cmd, cwd=proj, capture_output=True, text=True, encoding="utf-8",
                           errors="replace")
+
+
+def cargo_build(target: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """Builds the Rust suite for target; for an ESP32, also its merged flash
+    image (bootloader, partition table, app) beside the ELF."""
+    impl = IMPLS["rust"]
+    proj, elf = impl["project"][target], impl["elf"][target]
+    script = "rustc --version && cargo build --release " + " ".join(impl["cargo"][target])
+    if target in impl["chip"]:
+        script += (f" && espflash --version && espflash save-image --chip {impl['chip'][target]}"
+                   f" --merge --flash-size 4mb {elf} {elf}.merged.bin")
+    return cargo_run(proj, script), proj / elf
 
 
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
@@ -195,8 +218,7 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None,
     """Builds; returns the ELF, the build log and the project directory."""
     if impl == "rust":
         proj = IMPLS[impl]["project"][target]
-        r = cargo_build(proj)
-        elf = proj / IMPLS[impl]["elf"][target]
+        r, elf = cargo_build(target)
     elif impl == "goose":
         mg.ensure_goose()
         mg.emit(src, reserve, False, target)
@@ -221,7 +243,12 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
     """ESP32s: flash over USB now. The H7 flashes inside its first RTT session."""
     if mg.TARGETS[target]["console"] != "serial":
         return
-    if impl == "goose":
+    if impl == "rust":
+        tool = PIO_PKGS / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
+        r = subprocess.run([str(tool), "--chip", IMPLS[impl]["chip"][target], "--port", mg.find_port(),
+                            "--baud", "921600", "write-flash", "0x0", f"{elf}.merged.bin"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    elif impl == "goose":
         r = mg.pio(target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
                    env={"MG_UPLOAD_AFTER": "no-reset"})
     else:

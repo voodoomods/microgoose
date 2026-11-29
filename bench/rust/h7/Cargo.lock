@@ -47,6 +47,13 @@ dependencies = [
 [[package]]
 name = "bench-common"
 version = "0.1.0"
+dependencies = [
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "static_cell",
+]
 
 [[package]]
 name = "bench-h7"

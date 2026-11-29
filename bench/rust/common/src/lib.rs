@@ -10,6 +10,8 @@
 //! project runs them and adds the tasks, channels and timer.
 #![no_std]
 
+pub mod suite;
+
 pub const WARMUP: usize = 2;
 pub const REPS: usize = 15;
 
