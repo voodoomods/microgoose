@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+#
+# The benchmark suite's workloads and output protocol in Rust, shared by the
+# boards' projects (bench/rust/h7, and the ESP32s').
+[package]
+name = "bench-common"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]

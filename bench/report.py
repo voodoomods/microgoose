@@ -114,7 +114,7 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
     for k in cols:
         r = latest[k]
         e = r["env"]
-        img = e["image"]["pio"]
+        img = e["image"]["pio"] or e["image"].get("elf_sections") or {}
         size = (f"{img['flash']['used']:,} / {img['ram']['used']:,} B"
                 if "flash" in img and "ram" in img else "—")
         tc = toolchain(e["elf"]["toolchain"])
