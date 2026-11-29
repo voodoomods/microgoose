@@ -201,7 +201,9 @@ call here returns −1.
 | `i2c_close(bus: i32)` | |
 
 Addresses are 7-bit, 0x00 to 0x7F. Each call returns `false` when nothing
-answers, or when a transfer stalls for 100 ms. The pins get the chip's internal pull-ups, which are weak: a real
+answers, or when the bus stalls: 100 ms past the time the transfer takes. A device may
+hold SCL low while it works (clock stretching): up to 10 ms at a time on
+the ESP32s, and within that limit on the H7. The pins get the chip's internal pull-ups, which are weak: a real
 bus wants a 2.2 to 10 kΩ resistor from each line to 3.3 V.
 
 ```goose

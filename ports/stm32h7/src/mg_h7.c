@@ -977,9 +977,10 @@ void mg_uart_close(int32_t port) {
    Kernel clock: PCLK1 (I2C1-3) or PCLK4 (I2C4), 100 MHz. Pins are open-drain
    with the internal pull-ups. TIMINGR comes from the bus rate: SCL low 55 %
    of the period, high 45 %, less the synchronisation delay, with the data
-   setup and hold times of the speed class. 15 kHz to 1 MHz. Every wait
-   gives up after I2C_TIMEOUT_MS and resets the peripheral (PE off and on),
-   which also frees a bus a NACK or a glitch left mid-transfer. */
+   setup and hold times of the speed class. 15 kHz to 1 MHz. A transfer
+   gives up I2C_TIMEOUT_MS past the time its bytes take, and resets the
+   peripheral (PE off and on), which also frees a bus a NACK or a glitch
+   left mid-transfer. */
 #define I2C_TIMEOUT_MS 100
 static I2C_TypeDef *const k_i2c[4] = { I2C1, I2C2, I2C3, I2C4 };
 static const af_pin_t k_i2c_scl[] = {
@@ -995,6 +996,8 @@ static const af_pin_t k_i2c_sda[] = {
     {61, 3, 4}, {23, 3, 6}, {25, 3, 6},                    /* I2C4: PD13 PB7 PB9 */
 };
 static int8_t s_i2c_pins[4][2];                            /* sda + 1, scl + 1; 0: closed */
+static uint32_t s_i2c_hz[4];
+static uint32_t s_i2c_limit;                               /* ms, for the transfer under way */
 
 static void i2c_clock(int b, int on) {
     volatile uint32_t *en = b == 3 ? &RCC->APB4ENR : &RCC->APB1LENR;
@@ -1062,6 +1065,7 @@ int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
         i->CR1 = I2C_CR1_PE;
         s_i2c_pins[b][0] = (int8_t)(sda + 1);
         s_i2c_pins[b][1] = (int8_t)(scl + 1);
+        s_i2c_hz[b] = (uint32_t)hz;
         return b;
     }
     return -1;
@@ -1074,12 +1078,12 @@ static int i2c_wait(I2C_TypeDef *i, uint32_t flag, uint32_t t0) {
         uint32_t isr = i->ISR;
         if (isr & I2C_ISR_NACKF) {
             if (!(i->CR2 & I2C_CR2_AUTOEND)) i->CR2 |= I2C_CR2_STOP;
-            while (!(i->ISR & I2C_ISR_STOPF) && HAL_GetTick() - t0 < I2C_TIMEOUT_MS) {}
+            while (!(i->ISR & I2C_ISR_STOPF) && HAL_GetTick() - t0 < s_i2c_limit) {}
             i->ICR = I2C_ICR_NACKCF | I2C_ICR_STOPCF;
             if (i->ISR & I2C_ISR_BUSY) i2c_reset(i);
             return 0;
         }
-        if ((isr & (I2C_ISR_BERR | I2C_ISR_ARLO)) || HAL_GetTick() - t0 >= I2C_TIMEOUT_MS) {
+        if ((isr & (I2C_ISR_BERR | I2C_ISR_ARLO)) || HAL_GetTick() - t0 >= s_i2c_limit) {
             i->ICR = I2C_ICR_BERRCF | I2C_ICR_ARLOCF;
             i2c_reset(i);
             return 0;
@@ -1119,6 +1123,7 @@ static uint8_t i2c_xfer(int32_t bus, int32_t addr, const uint8_t *wr, int64_t nw
     if (bus < 0 || bus > 3 || !s_i2c_pins[bus][0] || addr < 0 || addr > 0x7F || nw < 0 || nr < 0) return 0;
     I2C_TypeDef *i = k_i2c[bus];
     uint32_t t0 = HAL_GetTick();
+    s_i2c_limit = I2C_TIMEOUT_MS + (uint32_t)((uint64_t)(nw + nr + 3) * 9 * 2000 / s_i2c_hz[bus]);
     while (i->ISR & I2C_ISR_BUSY)
         if (HAL_GetTick() - t0 >= I2C_TIMEOUT_MS / 4) { i2c_reset(i); return 0; }
     i->ICR = 0xFFFFFFFFu;
@@ -1202,6 +1207,7 @@ int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t
                               : HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI123);
         uint32_t mbr = 0;
         while (mbr < 7 && (clk >> (mbr + 1)) > (uint32_t)hz) mbr++;
+        if ((clk >> (mbr + 1)) > (uint32_t)hz) return -1;       /* below the slowest rate */
         spi_clock(b, 1);
         SPI_TypeDef *s = k_spi[b];
         /* SSI (the internal NSS, high) before MASTER: a low NSS in master

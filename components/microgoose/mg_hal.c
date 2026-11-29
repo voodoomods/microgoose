@@ -500,12 +500,18 @@ void mg_uart_close(int32_t port) {
    Both I2C controllers, as masters, on any pins, with the internal pull-ups
    on (weak: real buses want 2.2-10 kOhm resistors too). One device handle
    per bus follows the address of each call. An address that doesn't answer
-   is an ordinary false, so the driver's NACK errors aren't logged. */
+   is an ordinary false, so the driver's NACK errors aren't logged. A call
+   gives up 100 ms past the time its bytes take on the bus. */
 #define I2C_TIMEOUT_MS 100
 typedef struct { i2c_master_bus_handle_t bus; i2c_master_dev_handle_t dev;
-                 int16_t sda, scl; uint16_t addr; } i2c_t;
+                 int16_t sda, scl; uint16_t addr; uint32_t hz; } i2c_t;
+
 static i2c_t s_i2c[SOC_HP_I2C_NUM];
 static _lock_t s_i2c_lock;
+/* For n bytes (and the address) at the bus's rate, twice over, plus 100 ms. */
+static int i2c_ms(int bus, int64_t n) {
+    return I2C_TIMEOUT_MS + (int)((n + 2) * 9 * 2000 / s_i2c[bus].hz);
+}
 
 static void i2c_free(int b) {
     i2c_master_bus_rm_device(s_i2c[b].dev);
@@ -530,11 +536,14 @@ int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
                                        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
                                        .flags.enable_internal_pullup = 1 };
         i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x08,
-                                   .scl_speed_hz = (uint32_t)hz };
+                                   .scl_speed_hz = (uint32_t)hz,
+                                   /* devices may hold SCL low while they work: wait
+                                      10 ms (the classic ESP32's longest is 13) */
+                                   .scl_wait_us = 10000 };
         i2c_t *t = &s_i2c[b];
         if (i2c_new_master_bus(&bc, &t->bus) == ESP_OK) {
             if (i2c_master_bus_add_device(t->bus, &dc, &t->dev) == ESP_OK) {
-                t->sda = (int16_t)sda; t->scl = (int16_t)scl; t->addr = 0x08;
+                t->sda = (int16_t)sda; t->scl = (int16_t)scl; t->addr = 0x08; t->hz = (uint32_t)hz;
                 got = b;
             } else {
                 i2c_del_master_bus(t->bus);
@@ -562,7 +571,7 @@ uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data) {
     if (data.len <= 0) return mg_i2c_probe(bus, addr);
     _lock_acquire(&s_i2c_lock);
     i2c_master_dev_handle_t d = i2c_dev(bus, addr);
-    int ok = d && i2c_master_transmit(d, data.data, (size_t)data.len, I2C_TIMEOUT_MS) == ESP_OK;
+    int ok = d && i2c_master_transmit(d, data.data, (size_t)data.len, i2c_ms(bus, data.len)) == ESP_OK;
     _lock_release(&s_i2c_lock);
     return (uint8_t)ok;
 }
@@ -571,7 +580,7 @@ uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out) {
     if (out.len <= 0) return mg_i2c_probe(bus, addr);
     _lock_acquire(&s_i2c_lock);
     i2c_master_dev_handle_t d = i2c_dev(bus, addr);
-    int ok = d && i2c_master_receive(d, out.data, (size_t)out.len, I2C_TIMEOUT_MS) == ESP_OK;
+    int ok = d && i2c_master_receive(d, out.data, (size_t)out.len, i2c_ms(bus, out.len)) == ESP_OK;
     _lock_release(&s_i2c_lock);
     return (uint8_t)ok;
 }
@@ -582,7 +591,7 @@ uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out
     _lock_acquire(&s_i2c_lock);
     i2c_master_dev_handle_t d = i2c_dev(bus, addr);
     int ok = d && i2c_master_transmit_receive(d, data.data, (size_t)data.len, out.data,
-                                              (size_t)out.len, I2C_TIMEOUT_MS) == ESP_OK;
+                                              (size_t)out.len, i2c_ms(bus, data.len + out.len)) == ESP_OK;
     _lock_release(&s_i2c_lock);
     return (uint8_t)ok;
 }
