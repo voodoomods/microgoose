@@ -537,8 +537,8 @@ func timers() {
 }
 
 func main() {
-	epoch = time.Now()
 	boardInit()
+	epoch = time.Now()
 	s("@meta impl tinygo")
 	end()
 	s("@meta scheduler " + scheduler)
