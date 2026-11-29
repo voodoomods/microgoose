@@ -98,39 +98,50 @@ jobs:
             echo "::endgroup::"
           done
 
-  renode:
-    # The h7 firmware, unchanged, in Renode's STM32H743 model: every stock
-    # sample the board runs must print what it prints on a PC, and a data
-    # stack overflow must hit its MPU guard. Not a timing test.
-    name: renode (h7)
+  emulate:
+    # Each target's firmware, unchanged, in an emulator of its chip: Renode
+    # for the STM32H743, Espressif's QEMU for the ESP32s. Every stock sample
+    # the board runs must print what it prints on a PC, and a data stack
+    # overflow must hit the hardware guard (MPU region or watchpoint), not
+    # just the canary. Not a timing test.
+    name: emulate (${{ matrix.target }}, ${{ matrix.tool }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: h7, tool: renode}
+          - {target: s3, tool: qemu}
+          - {target: esp32, tool: qemu}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - uses: ./.github/actions/setup-goose
-      - uses: ./.github/actions/setup-renode
+      - if: matrix.tool == 'renode'
+        uses: ./.github/actions/setup-renode
+      - if: matrix.tool == 'qemu'
+        uses: ./.github/actions/setup-qemu
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.platformio
-          key: pio-${{ runner.os }}-h7-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
+          key: pio-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
       - run: pip install platformio==6.2.0 pyserial==3.5
       - name: Stock samples, diffed against the PC
-        run: python tests/conformance.py --target h7 --renode --seconds 300
-      - name: The MPU guard catches a data stack overflow
+        run: python tests/conformance.py --target ${{ matrix.target }} --emulate --seconds 300
+      - name: The hardware guard catches a data stack overflow
         run: |
           set -euo pipefail
-          python mg.py run examples/overflow.goose --target h7 --renode --seconds 120 | tee overflow.txt
-          grep -q "goose runtime error: data stack overflow" overflow.txt
-          grep -q "program ended by a fault with code -1" overflow.txt
+          python mg.py run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
+          grep -q "goose runtime error: data stack overflow (the 16384-byte data stack at .* is full" overflow.txt
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: renode-h7-output
+          name: emulate-${{ matrix.target }}-output
           path: |
-            build/conformance/h7-renode/
-            build/renode/
+            build/conformance/${{ matrix.target }}-${{ matrix.tool }}/
+            build/emulate/
 
   package:
     # Build the sdist and wheel, install the wheel into a clean environment,
