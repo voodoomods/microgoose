@@ -51,7 +51,7 @@ def test_uses_net(tmp_path):
     (tmp_path / "helper.goose").write_text("import deeper;\n")
     (tmp_path / "deeper.goose").write_text("import net;\n")
     assert mg.uses_net(main)
-    (tmp_path / "deeper.goose").write_text("import esp;\n")
+    (tmp_path / "deeper.goose").write_text("import mcu;\n")
     assert not mg.uses_net(main)
 
 

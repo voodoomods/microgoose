@@ -125,7 +125,7 @@ def sync_workspace() -> None:
 
 
 def stage(src: Path) -> Path:
-    """Copy the program next to lib/*.goose so `import esp;` resolves."""
+    """Copy the program next to lib/*.goose so `import mcu;` resolves."""
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
@@ -133,7 +133,19 @@ def stage(src: Path) -> Path:
         shutil.copy(f, STAGE / f.name)
     for f in src.parent.glob("*.goose"):    # sibling modules of the program
         shutil.copy(f, STAGE / f.name)
+    if uses_old_esp(src):
+        print(f"microgoose: {src.name}: `import esp;` is now `import mcu;`; "
+              "the old name still works", file=sys.stderr)
     return STAGE / src.name
+
+
+def uses_old_esp(src: Path) -> bool:
+    """Whether the program imports `esp`, the 0.1 name of `mcu`, rather than
+    an esp.goose of its own."""
+    if (src.parent / "esp.goose").is_file():
+        return False
+    text = src.read_text(encoding="utf-8", errors="replace")
+    return re.search(r"^\s*import\s+esp\s*;", text, re.M) is not None
 
 
 # ---------------------------------------------------------------------------

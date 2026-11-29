@@ -8,7 +8,7 @@
 //   microgoose run web.goose --target s3 --seconds 120
 import std;
 import os;
-import esp;
+import mcu;
 import net;
 
 fn main() {

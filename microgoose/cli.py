@@ -38,9 +38,9 @@ docs: https://microgoose.dev
 """
 
 STARTER = """\
-// A MicroGoose program: plain Goose, plus hardware through `import esp;`.
+// A MicroGoose program: plain Goose, plus hardware through `import mcu;`.
 // Run it:  microgoose run {path} --target s3   (or esp32, h7)
-import esp;
+import mcu;
 
 fn main() {{
     print("hello from Goose at ", cpu_mhz(), " MHz");

@@ -3,7 +3,7 @@
 // Goose threads on both ESP32-S3 cores: workers share nothing and talk
 // through typed queues. Each worker sums a slice of the range and reports
 // which core it ran on.
-import esp;
+import mcu;
 
 struct Job { lo: i64, hi: i64 }          // lo < 0: stop
 struct Done { lo: i64, sum: i64, core: i32 }

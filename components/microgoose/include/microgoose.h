@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
 /* MicroGoose: the C side of the Goose-on-ESP32 bridge.
-   Everything here is callable from Goose through `extern fn` (see lib/esp.goose). */
+   Everything here is callable from Goose through `extern fn` (see lib/mcu.goose). */
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

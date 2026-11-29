@@ -2,7 +2,7 @@
 // Copyright 2026 VoodooMods
 // Blink + sensors: the on-board RGB LED cycles colours while the program
 // reports chip temperature, uptime and heap, all through `extern fn`.
-import esp;
+import mcu;
 
 struct Color { r: i32, g: i32, b: i32 }
 

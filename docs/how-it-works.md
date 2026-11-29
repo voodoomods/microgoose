@@ -2,7 +2,7 @@
 
 ```text
 app.goose ──goose -o──▶ app.c ──┐
-lib/esp.goose (extern fns)      ├─ fixes ───────▶ PlatformIO ─▶ firmware
+lib/mcu.goose (extern fns)      ├─ fixes ───────▶ PlatformIO ─▶ firmware
 goose --emit-runtime ─▶ runtime ┘                    │
                                    port: POSIX shim (mmap, clocks, stubs)
                                          HAL (GPIO, LED, ADC, time)
@@ -11,7 +11,7 @@ goose --emit-runtime ─▶ runtime ┘                    │
 
 MicroGoose never modifies the Goose compiler. For each build it (`microgoose/core.py`):
 
-1. stages the program next to `lib/*.goose`, so that `import esp;` resolves;
+1. stages the program next to `lib/*.goose`, so that `import mcu;` resolves;
 2. runs `goose -o app.c` and, when the compiler version changes,
    `goose --emit-runtime`;
 3. shrinks each data stack's reservation to `--reserve`;

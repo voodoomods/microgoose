@@ -85,7 +85,7 @@ Version tags are protected: they can't be moved or deleted.
 |---|---|
 | `microgoose/` | the package: `core.py` (pipeline, fixes, consoles), `goose.py` (compiler download), `cli.py` |
 | `mg.py` | runs the CLI from a checkout |
-| `lib/esp.goose` | the Goose side of the hardware API |
+| `lib/mcu.goose` | the Goose side of the hardware API (`lib/esp.goose` is its 0.1 name) |
 | `components/microgoose/` | ESP-IDF component: POSIX shim, HAL, main task |
 | `firmware/` | ESP-IDF project for `s3` and `esp32` |
 | `ports/stm32h7/` | bare-metal STM32H743 port |
