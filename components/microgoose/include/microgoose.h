@@ -32,8 +32,23 @@ int32_t mg_pin_read(int32_t pin);
 void mg_rgb_init(int32_t pin);                  /* WS2812 on the dev board */
 void mg_rgb(int32_t r, int32_t g, int32_t b);
 
-int32_t mg_adc_read_mv(int32_t pin);            /* one-shot ADC1, millivolts */
-float mg_chip_temp_c(void);                     /* on-die temperature sensor */
+/* A Goose u16[:] as it crosses to C: Goose's own sl_u16, packed like all
+   Goose types, with its pointer widened to 64 bits (ptr64_layout). */
+#pragma pack(push, 1)
+typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u16;
+#pragma pack(pop)
+
+int32_t mg_adc_read_mv(int32_t pin);            /* one-shot, calibrated millivolts; -1: no ADC */
+int32_t mg_adc_read_raw(int32_t pin);           /* 0 .. 2^mg_adc_bits() - 1 */
+int32_t mg_adc_to_mv(int32_t pin, int32_t raw);
+int32_t mg_adc_bits(void);
+int32_t mg_adc_range(int32_t pin, int32_t max_mv);   /* returns the range's top, mV */
+int32_t mg_adc_capture(int32_t pin, int32_t rate_hz, mg_sl_u16 out);   /* returns Hz */
+int32_t mg_dac_bits(void);                      /* 0: no DAC */
+uint8_t mg_dac_write(int32_t pin, int32_t value);
+uint8_t mg_dac_write_mv(int32_t pin, int32_t mv);
+void mg_dac_off(int32_t pin);
+float mg_chip_temp_c(void);                    /* on-die temperature sensor */
 uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);
 int32_t mg_cpu_mhz(void);

@@ -2,3 +2,7 @@
 # PSRAM (4 MB mapped); one image serves both (SPIRAM_IGNORE_NOTFOUND).
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_SPIRAM_TYPE_AUTO=y
+# Let the ADC read GPIO25/26 while the DAC drives them (dac_write, then
+# adc_read_mv on the same pin): by default ESP-IDF's ADC2 driver turns the
+# DAC off on every read. With the DAC off the pins read what's wired to them.
+CONFIG_ADC_DISABLE_DAC_OUTPUT=n
