@@ -5,7 +5,7 @@
 - PWM in `import mcu;`: `pwm_start` (returns the frequency the hardware hit),
   `pwm_duty` (0.0 to 1.0), `pwm_pulse_us` for servos, and `pwm_stop`. The
   ESP32s use LEDC: any output pin, 8 at once on 4 frequencies, 1 Hz (S3:
-  2 Hz) to 40 MHz. The STM32H7 uses TIM1 to TIM4 on 32 pins.
+  2 Hz) to 40 MHz. The STM32H7 uses TIM1 to TIM4 on 32 pins, 1 Hz to 100 MHz.
   `pin_read()` reads a PWM pin's level; `examples/pwm.goose` measures its own
   wave that way.
 - ADC and DAC in `import mcu;`: raw reads (`adc_read_raw`, `adc_bits`),

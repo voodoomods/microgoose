@@ -28,8 +28,8 @@ fn measure(pin: i32, ms: i64) -> i64, f32 {
 }
 
 fn main() {
-    // GPIO4 on the ESP32s; PA1 (pin 1, TIM2 channel 2) on the STM32H7.
-    let pin: i32 = if adc_bits() == 16 { 1 } else { 4 };
+    // GPIO4 on the ESP32s; PB0 (pin 16, TIM3 channel 3) on the STM32H7.
+    let pin: i32 = if adc_bits() == 16 { 16 } else { 4 };
     let hz = pwm_start(pin, 1000);
     print("pin ", pin, ": asked for 1000 Hz, the timer runs at ", hz, " Hz");
     for step: i32 in 5 {

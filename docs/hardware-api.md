@@ -114,7 +114,7 @@ pwm_pulse_us(4, 1500);     // to its middle
 |---|---|---|---|
 | Pins | any output GPIO | any output GPIO | PA0–PA3, PA5–PA8, PA15, PB0, PB1, PB3–PB11, PC6–PC9, PD12–PD15, PE9, PE11, PE13, PE14 |
 | At once | 8 pins, 4 frequencies | 8 pins, 4 frequencies | one frequency per timer (TIM1–TIM4) |
-| Frequencies | 2 Hz to 40 MHz | 1 Hz to 40 MHz | about 0.05 Hz to 100 MHz |
+| Frequencies | 2 Hz to 40 MHz | 1 Hz to 40 MHz | 1 Hz to 100 MHz |
 | Duty steps | 80 MHz / freq, at most 2^14 | 80 MHz / freq, at most 2^20 | 200 MHz / freq |
 
 The returned frequency can differ a little from the one asked for: 998 Hz
