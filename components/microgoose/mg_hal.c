@@ -294,6 +294,17 @@ static int pwm_channel(int32_t pin) {
     return -1;
 }
 
+/* The frequency timer t runs at, asked `hz`. On a chip, ledc_get_freq()
+   says, within the divider's rounding. QEMU's LEDC (in Velxio, for one)
+   doesn't keep the clock select, so the readback assumes the 8 MHz clock
+   for the 80 MHz one and says a tenth; servo pulses figured from that came
+   out a tenth as long. A readback that far off is believed no further than
+   what was asked. */
+static uint32_t pwm_actual_hz(int t, uint32_t hz) {
+    uint32_t got = ledc_get_freq(LEDC_LOW_SPEED_MODE, (ledc_timer_t)t);
+    return got > hz - hz / 8 && got < hz + hz / 8 ? got : hz;
+}
+
 /* A timer running at `hz`, configured now if no timer is; -1 when all four
    run at other frequencies or LEDC can't make this one. */
 static int pwm_timer(uint32_t hz) {
@@ -310,8 +321,7 @@ static int pwm_timer(uint32_t hz) {
                                        .timer_num = (ledc_timer_t)t, .freq_hz = hz,
                                        .clk_cfg = LEDC_AUTO_CLK };
             if (ledc_timer_config(&tc) == ESP_OK) {
-                s_tim[t] = (pwm_tim_t){ hz, ledc_get_freq(LEDC_LOW_SPEED_MODE, (ledc_timer_t)t),
-                                        (uint8_t)bits, 0 };
+                s_tim[t] = (pwm_tim_t){ hz, pwm_actual_hz(t, hz), (uint8_t)bits, 0 };
                 return t;
             }
         }

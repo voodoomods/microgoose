@@ -30,6 +30,7 @@ import socket
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 from . import __version__
@@ -827,6 +828,34 @@ def flash_image(target: str) -> bytes:
         data = (build / name).read_bytes()
         image[offset:offset + len(data)] = data
     return bytes(image)
+
+
+# Velxio (https://velxio.dev) runs ESP32 firmware in a browser, wired to parts
+# on a canvas. Its classic ESP32 is the board it models most completely
+# (the S3 machine has no radio), so that is the build it gets.
+VELXIO_TARGET = "esp32"
+
+
+def velxio_files(src: Path, out: Path) -> list[Path]:
+    """What Velxio loads, from the last esp32 build of `src`: the flash image
+    for File > Upload firmware and, when a diagram.json sits beside the
+    program, its circuit as a project for File > Import project."""
+    out.mkdir(parents=True, exist_ok=True)
+    name = src.parent.name if src.stem == "main" else src.stem
+    # Velxio pads an image back out to a whole flash chip with 0xFF, so the
+    # erased tail need not be uploaded.
+    image = out / f"{name}-esp32.bin"
+    image.write_bytes(flash_image(VELXIO_TARGET).rstrip(b"\xff"))
+    files = [image]
+    for diagram in (src.with_name("diagram.json"), src.with_suffix(".diagram.json")):
+        if diagram.is_file():
+            json.loads(diagram.read_text(encoding="utf-8"))   # a broken one fails here, not in Velxio
+            project = out / f"{name}-circuit.zip"
+            with zipfile.ZipFile(project, "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(diagram, "diagram.json")
+            files.append(project)
+            break
+    return files
 
 
 def _qemu_cmd(target, spec, exe, work, log) -> list:
