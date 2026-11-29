@@ -20,6 +20,8 @@ examples:
   microgoose run main.goose --data data      files the program can read_file
   microgoose wifi MyNetwork                  save the WiFi network for `import net;`
   microgoose run main.goose --ota            send it over WiFi to a networked board
+  microgoose ssh                             a shell on a networked board (ls, cat, log, ...)
+  microgoose sftp                            its files, over SFTP
 
 targets:
 """ + "\n".join(f"  {k:6} {v['about']}" for k, v in core.TARGETS.items()) + """
@@ -115,6 +117,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"the boards' network name (default {core.DEFAULT_HOSTNAME})")
     p.add_argument("--open", action="store_true", help="the network has no password")
     p.add_argument("--forget", action="store_true", help="delete the saved network")
+    p = sub.add_parser("ssh", help="a shell on a networked board, or one command (ls, cat, log, ...)")
+    p.add_argument("command", nargs=argparse.REMAINDER, help="run this instead of a shell")
+    p2 = sub.add_parser("sftp", help="the board's files over SFTP")
+    p2.add_argument("-b", "--batch", metavar="FILE", help="sftp commands to run from FILE")
+    for q in (p, p2):
+        q.add_argument("--target", choices=[t for t, v in core.TARGETS.items()
+                                            if v["console"] != "rtt"],
+                       default=os.environ.get("MG_TARGET", "s3"))
+        q.add_argument("--host", metavar="ADDR",
+                       help="the board's address or name (default NAME.local)")
     return ap
 
 
@@ -157,6 +169,10 @@ def main(argv=None) -> None:
         return
     if a.cmd == "wifi":
         return cmd_wifi(a)
+    if a.cmd == "ssh":
+        sys.exit(core.run_ssh(a.target, a.host, a.command))
+    if a.cmd == "sftp":
+        sys.exit(core.run_sftp(a.target, a.host, a.batch))
     rtt = core.TARGETS[a.target]["console"] == "rtt"
     if a.ota and rtt:
         sys.exit(f"--ota needs WiFi: the ESP32 targets, not {a.target}")

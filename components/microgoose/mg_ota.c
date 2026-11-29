@@ -3,7 +3,8 @@
 /* MicroGoose: what a networked program's board runs beside the program.
 
    mg_ota_boot() (called from mg_config.c before main) joins WiFi, starts the
-   network console (mg_console.c) and an update listener on MG_OTA_PORT:
+   network console (mg_console.c), SSH (mg_ssh_esp.c) and an update listener
+   on MG_OTA_PORT:
 
      GET  /info     what the board runs (no secrets)
      GET  /nonce    a one-time challenge, good for 60 s
@@ -319,9 +320,10 @@ void mg_ota_boot(void) {
     mg_net_wifi_start(s_ssid, s_pass, mg_cfg_hostname, 20000);   /* keeps trying if not yet */
     int ota = import_key() && serve_updates();
     int con = mg_console_serve(MG_CONSOLE_PORT);
-    if (!ota || !con)
-        ESP_LOGW(TAG, "update listener %s, network console %s", ota ? "up" : "DOWN",
-                 con ? "up" : "DOWN");
+    int ssh = mg_ssh_start();
+    if (!ota || !con || !ssh)
+        ESP_LOGW(TAG, "update listener %s, network console %s, ssh %s", ota ? "up" : "DOWN",
+                 con ? "up" : "DOWN", ssh ? "up" : "DOWN");
     xTaskCreatePinnedToCore(when_online, "mg_online", 4096, NULL, 3, NULL, 0);
     esp_reset_reason_t why = esp_reset_reason();
     if (ota && (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||

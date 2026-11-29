@@ -177,9 +177,10 @@ Before its `main()` starts, the board:
 
 1. joins the saved network, as `NAME.local` (the default is `microgoose`);
 2. starts the **network console** on TCP port 3233;
-3. starts the **update listener** on port 3232.
+3. starts **SSH and SFTP** on port 22;
+4. starts the **update listener** on port 3232.
 
-Both keep running beside the program, and after it ends. `wifi_connect()`
+They keep running beside the program, and after it ends. `wifi_connect()`
 in such a program returns at once, because the board is already on the
 network.
 
@@ -266,11 +267,90 @@ goose runtime error: data stack overflow (raise --reserve)
 
 The full panic dump, with registers and a backtrace, still goes only to USB.
 
+## SSH and SFTP
+
+A networked board takes SSH logins on port 22, for the PC's own key only:
+
+```bash
+microgoose ssh                 # a shell on the board
+microgoose ssh log             # what it has printed since boot, then as it comes
+microgoose sftp                # its files
+```
+
+The first `microgoose ssh`, `sftp` or networked build makes a key for the PC
+with `ssh-keygen`, in `~/.microgoose/ssh/id_ed25519`. Every networked image
+carries its public half, so the board knows it after the next flash, over USB
+or `--ota`. Other people's keys go in `~/.microgoose/authorized_keys`, one
+OpenSSH public key per line, as `ssh-ed25519 AAAA... name`; the board takes
+eight. There are no passwords.
+
+The board makes its own host key the first time and keeps it in NVS, so it
+stays the same across updates. It prints the fingerprint at boot:
+
+```text
+I (6555) microgoose: ssh: port 22, host key SHA256:arnVpGWa..., 1 key may log in
+```
+
+`microgoose ssh` remembers that key under the board's name, in
+`~/.microgoose/known_hosts`, and refuses to log in if it ever changes. The
+wrappers only add options to OpenSSH's own `ssh` and `sftp`, so any SSH
+client works too:
+
+```bash
+ssh -i ~/.microgoose/ssh/id_ed25519 goose@microgoose.local info
+```
+
+The user name is ignored; the key is what counts.
+
+### The shell
+
+| Command | What it does |
+|---|---|
+| `ls [DIR]`, `cat FILE` | list a folder, print a file |
+| `rm`, `mkdir`, `rmdir`, `mv` | change the file tree |
+| `info` | the program, chip, app slot, uptime, free memory and address |
+| `log` | the network console's history, then the rest as it comes (Ctrl-C stops) |
+| `restart` | restart the board |
+| `help`, `exit` | |
+
+`microgoose ssh info` runs one command and returns its exit status, so the
+shell works from scripts too.
+
+### SFTP
+
+SFTP sees the same file tree as the program: `/` is the folder the program
+runs in, so a file put at `/data/x.txt` is `read_file("data/x.txt")` to the
+program. `put`, `get`, `ls`, `rm`, `mkdir`, `rmdir` and `rename` work.
+OpenSSH's `scp` goes over SFTP too, with the same options as `ssh`.
+
+The file tree lives in RAM: files sent over SFTP last until the board
+restarts, and they take heap. A board without PSRAM has little to spare
+while the program runs (see [Memory](#memory)).
+
+### Security
+
+The server is MicroGoose's own, small enough to read: `mg_ssh.c` for the
+protocol and `mg_sftp.c` for files, on [Monocypher](https://monocypher.org)
+for the cryptography. It speaks one set of algorithms, the ones OpenSSH
+prefers short of post-quantum ones: curve25519-sha256 key exchange (with
+OpenSSH's strict key exchange, which closes the Terrapin attack), Ed25519
+keys and chacha20-poly1305. It takes no passwords, opens no port forwards and
+runs no agent.
+
+OpenSSH 10.1 and later warn that curve25519 is not post-quantum.
+`microgoose ssh` turns that warning off; a plain `ssh` shows it, and
+`-o WarnWeakCrypto=no` quiets it.
+
+A board with PSRAM serves two connections at once; a WROOM-32 serves one,
+with smaller buffers, and turns a login away when memory is short.
+
 ## Memory
 
 WiFi, lwIP, the HTTP server, the update listener and the network console take
 their memory from the chip's internal RAM, plus buffers for TLS while an
-`https://` request runs. A networked board reserves the program's data
+`https://` request runs. An SSH session takes about 20 KB on the WROOM-32
+(its buffers and a 6 KB stack) while it lasts; on the ESP32-S3 its buffers go
+to PSRAM, and it takes 6 KB of internal RAM. A networked board reserves the program's data
 stacks before it joins the network, because WiFi leaves the WROOM-32's RAM
 in pieces too small for them. On the WROOM-32, which has no PSRAM,
 `examples/web.goose` still has 39 KB of heap free while it serves pages after
@@ -284,7 +364,11 @@ a wrong key refused, and recovering a board stuck in a crash loop. MQTT:
 QoS 0, 1 and 2, retained messages, the last will, wildcards, unsubscribing,
 a refused login, a 20 KB message put back together, a broker restart
 (reconnected and subscribed again), and six connect and disconnect rounds on
-the WROOM-32 that end with the heap where it started.
+the WROOM-32 that end with the heap where it started. SSH and SFTP: OpenSSH
+10.2's `ssh` and `sftp` against both boards, the shell with and without a
+terminal, a 300 KB file up and back (2.7 s on the S3, beside a second
+session following the log), the host key kept across an update over WiFi,
+and a login on the WROOM-32 while `examples/web.goose` serves pages.
 
 `chip_temp_c()` reads −273 on the classic ESP32, which has no temperature
 sensor (see [Hardware API](hardware-api.md#sensors-and-system)).

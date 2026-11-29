@@ -24,6 +24,14 @@
   `mqtt_next` for incoming messages. The board reconnects and subscribes
   again by itself. `examples/mqtt.goose` reports its temperature and answers
   commands.
+- SSH and SFTP on networked boards, port 22: `microgoose ssh` opens a small
+  shell (`ls`, `cat`, `rm`, `mkdir`, `mv`, `info`, `log`, `restart`) or runs
+  one command, and `microgoose sftp` moves files in and out of the board's
+  file tree. Logins take the PC's own Ed25519 key, made on first use, and any
+  in `~/.microgoose/authorized_keys`; no passwords. The board keeps its host
+  key across updates. The server is MicroGoose's own, on Monocypher
+  (curve25519-sha256 with strict key exchange, Ed25519, chacha20-poly1305),
+  and `tests/test_ssh.py` drives it with OpenSSH on the PC.
 - A network console on port 3233 mirrors everything the board prints and
   replays the run from its start. It keeps the run across a crash and notes
   how it ended.

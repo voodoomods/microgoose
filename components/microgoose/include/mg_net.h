@@ -97,6 +97,17 @@ const char *mg_net_hostname(void);
 int mg_net_nvs_init(void);                /* 1 when NVS is usable */
 int mg_console_start(void);               /* tee the console into the history ring */
 int mg_console_serve(int port);           /* serve it over TCP */
+/* Read the history: what reader `pos` hasn't had yet, at most max bytes
+   (a reader that fell behind skips ahead). Start at mg_console_oldest()
+   for everything since boot. */
+size_t mg_console_take(uint32_t *pos, char *buf, size_t max);
+uint32_t mg_console_oldest(void);
+
+/* ---- SSH (mg_ssh_esp.c) ---- */
+#define MG_SSH_PORT 22
+/* Serve SSH and SFTP on MG_SSH_PORT, for the keys microgoose put in the
+   image (or the board kept from an earlier one). 1 when listening. */
+int mg_ssh_start(void);
 
 #ifdef __cplusplus
 }

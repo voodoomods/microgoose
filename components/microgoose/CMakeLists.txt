@@ -3,7 +3,10 @@
 idf_component_register(
     SRCS "goose_runtime.c" "mg_compat.c" "mg_fs.c" "mg_fs_vfs.c" "mg_hal.c" "mg_main.c"
          "mg_net.c" "mg_mqtt.c" "mg_ota.c" "mg_console.c"
+         "mg_ssh.c" "mg_ssh_shell.c" "mg_sftp.c" "mg_ssh_esp.c"
+         "third_party/monocypher/monocypher.c" "third_party/monocypher/monocypher-ed25519.c"
     INCLUDE_DIRS "include" "compat"
+    PRIV_INCLUDE_DIRS "third_party/monocypher"
     REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer
              esp_hw_support esp_system freertos heap pthread vfs
              # networking (mg_net.c, `import net;`); linked only when a program uses it

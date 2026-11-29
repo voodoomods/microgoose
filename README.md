@@ -62,7 +62,9 @@ On the ESP32s, `import net;` adds WiFi, `.local` names, NTP time, an HTTP
 and HTTPS client, an HTTP server the program answers itself, MQTT, and TCP
 and UDP sockets. Save your network once with `microgoose wifi YOUR-SSID`; after one
 USB flash, `microgoose run main.goose --ota` updates the board over WiFi and
-shows its output from there.
+shows its output from there. `microgoose ssh` logs in to the board (a small
+shell: `ls`, `cat`, `log`, `info`, `restart`) and `microgoose sftp` moves
+files in and out of it, with a key the PC makes for itself.
 
 ## How it works
 
