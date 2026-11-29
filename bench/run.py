@@ -51,6 +51,8 @@ IMPLS = {
     "goose": {"source": BENCH / "goose/bench.goose"},
     "c": {"project": {"s3": BENCH / "c/esp", "esp32": BENCH / "c/esp", "h7": BENCH / "c/h7"},
           "env": {"s3": "esp32s3", "esp32": "esp32", "h7": "h743"}},
+    # the H7 C build with the hardware FPU, which MicroGoose's H7 build doesn't use
+    "c-fpu": {"project": {"h7": BENCH / "c/h7"}, "env": {"h7": "h743_fpu"}},
 }
 
 # The files that decide how a build runs, kept with its results.
@@ -67,6 +69,8 @@ CONFIG_FILES = {
                     "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
           "h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
                  "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
+    "c-fpu": {"h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
+                     "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
 }
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
@@ -215,6 +219,8 @@ def main():
                     help="one group of benchmarks (Goose only): for boards short of memory")
     ap.add_argument("--no-build", action="store_true", help="reuse the last build")
     a = ap.parse_args()
+    if a.impl != "goose" and a.target not in IMPLS[a.impl]["project"]:
+        sys.exit(f"--impl {a.impl} has no build for --target {a.target}")
     if a.only and a.impl != "goose":
         sys.exit("--only is for the Goose implementation")
     if a.only and not a.label:

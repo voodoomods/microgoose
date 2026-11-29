@@ -103,7 +103,7 @@ The C reference differs from Goose in these ways:
 The H7 C project has a second environment, `h743_fpu`. It is the same
 code built for the hardware double-precision FPU (`-mfpu=fpv5-d16
 -mfloat-abi=hard`). MicroGoose's H7 build, like PlatformIO's default for
-the board, uses software floating point. The `c (fpu)` column shows what
+the board, uses software floating point. The `c-fpu` column shows what
 that costs.
 
 ## Benchmarks
