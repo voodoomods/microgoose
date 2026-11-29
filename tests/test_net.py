@@ -26,6 +26,9 @@ from microgoose import core as mg  # noqa: E402
 def wifi_file(tmp_path, monkeypatch):
     f = tmp_path / "wifi.json"
     monkeypatch.setattr(mg, "WIFI_FILE", f)
+    monkeypatch.setattr(mg, "SSH_DIR", tmp_path / "ssh")
+    monkeypatch.setattr(mg, "SSH_IDENTITY", tmp_path / "ssh" / "id_ed25519")
+    monkeypatch.setattr(mg, "AUTHORIZED_KEYS", tmp_path / "authorized_keys")
     for env in ("MG_WIFI_SSID", "MG_WIFI_PASSWORD", "MG_HOSTNAME", "MG_OTA_KEY"):
         monkeypatch.delenv(env, raising=False)
     return f
@@ -340,3 +343,42 @@ def test_every_net_extern_has_its_c():
     declared = set(re.findall(r"\b(mg_(?:net|mqtt)_\w+)\(", header))
     for called in set(re.findall(r"\b(mg_(?:net|mqtt)_\w+)\(", glue)):
         assert called in declared, f"mg_net_glue.h calls {called}, which mg_net.h lacks"
+
+
+# ---- SSH keys in the image ----
+ED_LINE = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGUvVv5mY1h0bHkHj3uGs3V4x3ZPcR1aPMA2hTk1wE2N "
+           "someone@laptop")
+
+
+def test_ed25519_key_reads_openssh_lines():
+    import base64
+    k = mg.ed25519_key(ED_LINE)
+    assert k == base64.b64decode(ED_LINE.split()[1])[19:] and len(k) == 32
+    assert mg.ed25519_key("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ x") is None
+    assert mg.ed25519_key("ssh-ed25519 not-base64!") is None
+    assert mg.ed25519_key("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5") is None   # no key in it
+    assert mg.ed25519_key("") is None
+
+
+def test_config_carries_the_ssh_keys(wifi_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mg, "ssh_identity", lambda make=True: None)
+    (tmp_path / "authorized_keys").write_text(
+        f"# mine\n{ED_LINE}\nssh-rsa AAAAB3NzaC1yc2E x\n{ED_LINE}\n")
+    mg.save_wifi("Home", "s3cret-pass", None)
+    for over_wifi in (False, True):
+        out = tmp_path / "mg_config.c"
+        mg.write_config(out, networked=True, hostname="microgoose", over_wifi=over_wifi)
+        text = out.read_text()
+        key = ",".join(map(str, mg.ed25519_key(ED_LINE)))
+        assert "mg_cfg_ssh_keys[][32] = {{" + key + "}};" in text   # once: duplicates dropped
+        assert "mg_cfg_ssh_key_count = 1;" in text
+    assert "authorized_keys:3: not an ssh-ed25519 key" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="no ssh-keygen")
+def test_ssh_identity_is_made_once(wifi_file):
+    ident = mg.ssh_identity()
+    assert ident and ident.is_file()
+    pub = ident.with_suffix(".pub").read_text()
+    assert mg.ssh_identity() == ident and ident.with_suffix(".pub").read_text() == pub
+    assert mg.ssh_keys() == [mg.ed25519_key(pub)]

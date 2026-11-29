@@ -132,12 +132,13 @@ int mg_console_start(void) {
     return 1;
 }
 
-/* Copy what client `pos` hasn't had yet (at most CHUNK) out of the ring. */
-static size_t take(uint32_t *pos, char *buf) {
+/* Copy what reader `pos` hasn't had yet (at most max) out of the ring. */
+size_t mg_console_take(uint32_t *pos, char *buf, size_t max) {
+    if (!s_ring) return 0;
     taskENTER_CRITICAL(&s_mux);
     if (s_w - *pos > s_size) *pos = s_w - (uint32_t)s_size;   /* it fell behind: skip ahead */
     size_t n = s_w - *pos;
-    if (n > CHUNK) n = CHUNK;
+    if (n > max) n = max;
     size_t at = *pos % s_size, first = n < s_size - at ? n : s_size - at;
     memcpy(buf, s_ring + at, first);
     memcpy(buf + first, s_ring, n - first);
@@ -145,6 +146,16 @@ static size_t take(uint32_t *pos, char *buf) {
     taskEXIT_CRITICAL(&s_mux);
     return n;
 }
+
+/* Where a reader that wants everything since boot starts. */
+uint32_t mg_console_oldest(void) {
+    taskENTER_CRITICAL(&s_mux);
+    uint32_t p = s_w > s_size ? s_w - (uint32_t)s_size : 0;
+    taskEXIT_CRITICAL(&s_mux);
+    return p;
+}
+
+static size_t take(uint32_t *pos, char *buf) { return mg_console_take(pos, buf, CHUNK); }
 
 static void console_task(void *arg) {
     int lst = (int)(intptr_t)arg;
@@ -177,9 +188,7 @@ static void console_task(void *arg) {
                     setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &st, sizeof st);
                     setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
                     cli[slot] = c;
-                    taskENTER_CRITICAL(&s_mux);
-                    pos[slot] = s_w > s_size ? s_w - (uint32_t)s_size : 0;   /* from boot */
-                    taskEXIT_CRITICAL(&s_mux);
+                    pos[slot] = mg_console_oldest();                     /* from boot */
                     /* Which run, and where in it this starts: a client that
                        reconnects (after a crash) skips what it has seen. */
                     char hdr[64];

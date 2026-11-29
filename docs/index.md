@@ -64,7 +64,8 @@ explains why.
 - **Share-nothing threads with typed queues.** These map onto FreeRTOS tasks
   on both ESP32 cores.
 - **On the network.** `import net;` gives ESP32 programs WiFi, HTTP(S), an
-  HTTP server and sockets; see [Networking](networking.md).
+  HTTP server, MQTT and sockets, and the board takes updates, SSH logins and
+  SFTP over WiFi; see [Networking](networking.md).
 
 ## Status
 

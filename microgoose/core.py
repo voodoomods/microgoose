@@ -16,6 +16,8 @@ Where things live:
     copied into a workspace under MICROGOOSE_HOME (default ~/.microgoose),
     where builds happen. PlatformIO's caches there survive upgrades.
 """
+import base64
+import binascii
 import codecs
 import hashlib
 import hmac
@@ -427,14 +429,82 @@ def ota_key() -> str:
     return w["ota_key"]
 
 
+SSH_DIR = HOME / "ssh"
+SSH_IDENTITY = SSH_DIR / "id_ed25519"
+AUTHORIZED_KEYS = HOME / "authorized_keys"
+MAX_SSH_KEYS = 8
+
+
+def ssh_identity(make: bool = True) -> Path | None:
+    """The key this PC logs in to its boards with (~/.microgoose/ssh/id_ed25519),
+    made with ssh-keygen on first use; None if there is none and it can't be
+    made."""
+    if SSH_IDENTITY.is_file() and SSH_IDENTITY.with_suffix(".pub").is_file():
+        return SSH_IDENTITY
+    keygen = shutil.which("ssh-keygen")
+    if not make or not keygen:
+        return None
+    SSH_DIR.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C",
+                        f"microgoose@{socket.gethostname()}", "-f", str(SSH_IDENTITY)],
+                       capture_output=True, text=True)
+    if r.returncode or not SSH_IDENTITY.is_file():
+        print(f"microgoose: could not make an SSH key: {r.stderr.strip()}", file=sys.stderr)
+        return None
+    return SSH_IDENTITY
+
+
+def ed25519_key(line: str) -> bytes | None:
+    """The 32-byte key in an OpenSSH public key line ("ssh-ed25519 AAAA... comment"),
+    or None for another kind of key or a line that isn't one."""
+    f = line.split()
+    if len(f) < 2 or f[0] != "ssh-ed25519":
+        return None
+    try:
+        blob = base64.b64decode(f[1], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    want = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+    if len(blob) != len(want) + 32 or not blob.startswith(want):
+        return None
+    return blob[len(want):]
+
+
+def ssh_keys() -> list[bytes]:
+    """The keys a board lets log in: this PC's own, then the ed25519 keys in
+    ~/.microgoose/authorized_keys (one OpenSSH public key per line). At most
+    MAX_SSH_KEYS."""
+    keys: list[bytes] = []
+    lines = []
+    ident = ssh_identity()
+    if ident:
+        lines.append(ident.with_suffix(".pub").read_text(encoding="utf-8"))
+    if AUTHORIZED_KEYS.is_file():
+        for n, line in enumerate(AUTHORIZED_KEYS.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip() and not line.lstrip().startswith("#"):
+                if ed25519_key(line) is None:
+                    print(f"microgoose: {AUTHORIZED_KEYS}:{n}: not an ssh-ed25519 key; "
+                          "skipped", file=sys.stderr)
+                lines.append(line)
+    for line in lines:
+        k = ed25519_key(line)
+        if k and k not in keys:
+            keys.append(k)
+    if len(keys) > MAX_SSH_KEYS:
+        print(f"microgoose: a board takes {MAX_SSH_KEYS} SSH keys; the rest are left out",
+              file=sys.stderr)
+    return keys[:MAX_SSH_KEYS]
+
+
 def write_config(out: Path, networked: bool, hostname: str, program: str = "",
                  over_wifi: bool = False, stack_pool: int = 0) -> None:
     """mg_config.c: what a networked program's board needs before main().
 
     An image flashed over USB carries the WiFi network and the update key;
     the board keeps them in NVS. An image sent over WiFi carries neither: the
-    board already has them, and the image crosses the network. Programs
-    without networking get nothing at all."""
+    board already has them, and the image crosses the network. Both carry
+    the public keys that may log in over SSH. Programs without networking
+    get nothing at all."""
     parts = ["/* Written by microgoose. It can hold the WiFi password: never commit it. */",
              '#include "microgoose.h"']
     if not networked:
@@ -445,6 +515,7 @@ def write_config(out: Path, networked: bool, hostname: str, program: str = "",
             sys.exit("no WiFi network saved: run `microgoose wifi YOUR-SSID` first "
                      "(or set MG_WIFI_SSID and MG_WIFI_PASSWORD)")
         key = b"" if over_wifi else bytes.fromhex(ota_key())
+        ssh = ssh_keys()
         parts += ['#include "mg_net.h"',
                   f"const char mg_cfg_wifi_ssid[] = {_c_str(w.get('ssid', ''))};",
                   f"const char mg_cfg_wifi_password[] = {_c_str(w.get('password', ''))};",
@@ -453,6 +524,11 @@ def write_config(out: Path, networked: bool, hostname: str, program: str = "",
                   "const unsigned char mg_cfg_ota_key[] = {"
                   + (",".join(str(b) for b in key) or "0") + "};",
                   f"const unsigned mg_cfg_ota_key_len = {len(key)};",
+                  # Public keys: an update over WiFi brings them too.
+                  "const unsigned char mg_cfg_ssh_keys[][32] = {"
+                  + (",".join("{" + ",".join(str(b) for b in k) + "}" for k in ssh)
+                     or "{0}") + "};",
+                  f"const unsigned mg_cfg_ssh_key_count = {len(ssh)};",
                   # The main data stacks first, while internal RAM is in one piece.
                   f"void mg_cfg_boot(void) {{ mg_stack_pool_reserve({stack_pool}); "
                   "mg_ota_boot(); }"]
@@ -810,18 +886,73 @@ OTA_PORT = 3232           # the board's update listener (mg_ota.c)
 CONSOLE_PORT = 3233       # its network console (mg_console.c)
 
 
+def board_host(target: str, host: str | None = None) -> str:
+    """`host`, or the name the last build gave the board: NAME.local."""
+    if host:
+        return host
+    name = (last_build(target).get("hostname") or wifi_settings().get("hostname")
+            or DEFAULT_HOSTNAME)
+    return f"{name}.local"
+
+
 def board_address(target: str, host: str | None = None) -> str:
     """The board's IP address: `host` (a name or an address), or the name the
     last build gave it, NAME.local, found through mDNS."""
-    if not host:
-        name = (last_build(target).get("hostname") or wifi_settings().get("hostname")
-                or DEFAULT_HOSTNAME)
-        host = f"{name}.local"
+    host = board_host(target, host)
     try:
         return socket.getaddrinfo(host, OTA_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
     except OSError:
         sys.exit(f"cannot find {host} on the network. Is the board on and running a networked "
                  "program? Flash one over USB first, or give its address with --host.")
+
+
+KNOWN_HOSTS = HOME / "known_hosts"
+SSH_USER = "goose"         # the board takes any user name; the key is what counts
+
+
+def _openssh(tool: str) -> str:
+    exe = shutil.which(tool)
+    if not exe:
+        sys.exit(f"no `{tool}` here: install OpenSSH (on Windows: Settings > System > "
+                 "Optional features > OpenSSH Client)")
+    return exe
+
+
+def _quiet_weak_crypto(ssh: str) -> list[str]:
+    """OpenSSH 10.1 and later warn that curve25519 is not post-quantum. The
+    board can't do ML-KEM yet; say it once in the docs, not on every login."""
+    r = subprocess.run([ssh, "-G", "-o", "WarnWeakCrypto=no", "x"], capture_output=True)
+    return ["-o", "WarnWeakCrypto=no"] if r.returncode == 0 else []
+
+
+def ssh_options(target: str, host: str | None) -> tuple[list[str], str]:
+    """OpenSSH options for logging in to the board with this PC's key, and
+    the address to give it. Its host key is remembered under the board's
+    name in ~/.microgoose/known_hosts, so a new IP address doesn't matter
+    and a new host key does."""
+    ident = ssh_identity()
+    if not ident:
+        sys.exit("no SSH key: microgoose makes one with ssh-keygen, which isn't here")
+    name = board_host(target, host)
+    ip = board_address(target, host)
+    opts = ["-i", str(ident), "-o", "IdentitiesOnly=yes", "-o", f"HostKeyAlias={name}",
+            "-o", f"UserKnownHostsFile={KNOWN_HOSTS}", "-o", "StrictHostKeyChecking=accept-new",
+            *_quiet_weak_crypto(_openssh("ssh"))]
+    return opts, ip
+
+
+def run_ssh(target: str, host: str | None, command: list[str]) -> int:
+    """`microgoose ssh`: a shell on the board, or one command."""
+    opts, ip = ssh_options(target, host)
+    tty = ["-t"] if not command and sys.stdin.isatty() else []
+    return subprocess.run([_openssh("ssh"), *opts, *tty, f"{SSH_USER}@{ip}", *command]).returncode
+
+
+def run_sftp(target: str, host: str | None, batch: str | None = None) -> int:
+    """`microgoose sftp`: the board's files, interactively or from a batch file."""
+    opts, ip = ssh_options(target, host)
+    extra = ["-b", batch] if batch else []
+    return subprocess.run([_openssh("sftp"), *opts, *extra, f"{SSH_USER}@{ip}"]).returncode
 
 
 def _board_http(ip: str, method: str, path: str, body: bytes | None = None,
