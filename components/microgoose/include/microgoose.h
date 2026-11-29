@@ -32,10 +32,11 @@ int32_t mg_pin_read(int32_t pin);
 void mg_rgb_init(int32_t pin);                  /* WS2812 on the dev board */
 void mg_rgb(int32_t r, int32_t g, int32_t b);
 
-/* A Goose u16[:] as it crosses to C: Goose's own sl_u16, packed like all
+/* A Goose u16[:] or u8[:] as it crosses to C: Goose's own sl_u16 or sl_u8, packed like all
    Goose types, with its pointer widened to 64 bits (ptr64_layout). */
 #pragma pack(push, 1)
 typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u16;
+typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u8;
 #pragma pack(pop)
 
 int32_t mg_adc_read_mv(int32_t pin);            /* one-shot, calibrated millivolts; -1: no ADC */
@@ -52,6 +53,22 @@ int32_t mg_pwm_start(int32_t pin, int32_t freq_hz);  /* returns the frequency it
 uint8_t mg_pwm_duty(int32_t pin, float duty);        /* 0.0 .. 1.0 */
 uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us);    /* high time per period */
 void mg_pwm_stop(int32_t pin);
+int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud);    /* returns the port, or -1 */
+int32_t mg_uart_write(int32_t port, mg_sl_u8 data);            /* returns bytes sent */
+int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms);   /* returns bytes read */
+int32_t mg_uart_available(int32_t port);
+void mg_uart_close(int32_t port);
+int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz);      /* returns the bus, or -1 */
+uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data);
+uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out);
+uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out);
+uint8_t mg_i2c_probe(int32_t bus, int32_t addr);
+void mg_i2c_close(int32_t bus);
+int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t mode);
+uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx);
+uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data);
+uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out);
+void mg_spi_close(int32_t bus);
 float mg_chip_temp_c(void);                    /* on-die temperature sensor */
 uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);

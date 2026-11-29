@@ -23,6 +23,12 @@
 #include "driver/dac_oneshot.h"
 #include "soc/dac_channel.h"
 #endif
+#include "driver/uart.h"
+#include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "soc/spi_periph.h"
+#include "esp_rom_gpio.h"
+#include "esp_private/esp_gpio_reserve.h"
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -399,6 +405,321 @@ void mg_pwm_stop(int32_t pin) {
         mg_pin_output(pin);
         mg_pin_write(pin, 0);
     }
+}
+
+/* A pin the chip keeps for itself (flash, PSRAM) or a driver holds: taking
+   it would stop the chip, or another bus. -1 (no pin) is free. */
+static int pin_free(int32_t pin) { return pin < 0 || !esp_gpio_is_reserved(BIT64(pin)); }
+
+/* ---- UART ----------------------------------------------------------------
+   UART1 and UART2 (UART0 is the console), on any pins, 8N1. The driver's
+   interrupt fills a 1 KB buffer, so bytes that arrive while the program is
+   busy wait for uart_read(). tx == rx makes a one-wire link: the pin is
+   open-drain with the pull-up on, and the port hears what it sends. */
+typedef struct { int16_t tx, rx; uint8_t open; } uart_t;
+static uart_t s_uart[SOC_UART_HP_NUM];
+static _lock_t s_uart_lock;
+
+static int uart_port(int32_t port) {
+    return port >= 1 && port < SOC_UART_HP_NUM && s_uart[port].open;
+}
+
+static void uart_free(int p) {
+    uart_driver_delete((uart_port_t)p);
+    if (s_uart[p].tx >= 0) gpio_reset_pin((gpio_num_t)s_uart[p].tx);
+    if (s_uart[p].rx >= 0 && s_uart[p].rx != s_uart[p].tx) gpio_reset_pin((gpio_num_t)s_uart[p].rx);
+    s_uart[p].open = 0;
+}
+
+int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
+    if (baud <= 0 || (tx < 0 && rx < 0)) return -1;
+    if (tx >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(tx)) return -1;
+    if (rx >= 0 && !GPIO_IS_VALID_GPIO(rx)) return -1;
+    int32_t got = -1;
+    _lock_acquire(&s_uart_lock);
+    for (int p = 1; p < SOC_UART_HP_NUM; p++)                 /* the same pins again: reopen */
+        if (s_uart[p].open && s_uart[p].tx == tx && s_uart[p].rx == rx) uart_free(p);
+    int p = 1;
+    while (p < SOC_UART_HP_NUM && s_uart[p].open) p++;
+    if (!pin_free(tx) || !pin_free(rx)) p = SOC_UART_HP_NUM;
+    if (p < SOC_UART_HP_NUM && uart_driver_install((uart_port_t)p, 1024, 0, 0, NULL, 0) == ESP_OK) {
+        uart_config_t c = { .baud_rate = baud, .data_bits = UART_DATA_8_BITS,
+                            .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1,
+                            .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT };
+        s_uart[p] = (uart_t){ (int16_t)tx, (int16_t)rx, 1 };
+        /* a pin fresh from boot can be in a state uart_set_pin() doesn't undo
+           (on the ESP32, GPIO4 then never receives): plain GPIO first */
+        if (tx >= 0) gpio_reset_pin((gpio_num_t)tx);
+        if (rx >= 0 && rx != tx) gpio_reset_pin((gpio_num_t)rx);
+        if (uart_param_config((uart_port_t)p, &c) == ESP_OK
+            && uart_set_pin((uart_port_t)p, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK) {
+            if (tx >= 0 && tx == rx) {                            /* one wire, shared */
+                gpio_od_enable((gpio_num_t)tx);
+                gpio_pullup_en((gpio_num_t)tx);
+            }
+            /* hand bytes to uart_read after 1 idle character, not ESP-IDF's
+               10: at 300 baud that's a third of a second */
+            uart_set_rx_timeout((uart_port_t)p, 1);
+            got = p;
+        } else {
+            uart_free(p);
+        }
+    }
+    _lock_release(&s_uart_lock);
+    return got;
+}
+
+int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
+    if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
+    if (data.len == 0) return 0;
+    return uart_write_bytes((uart_port_t)port, data.data, (size_t)data.len);
+}
+
+int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
+    if (!uart_port(port) || out.len < 0) return -1;
+    if (out.len == 0) return 0;
+    TickType_t ticks = timeout_ms < 0 ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    if (timeout_ms > 0 && ticks == 0) ticks = 1;
+    int n = uart_read_bytes((uart_port_t)port, out.data, (uint32_t)out.len, ticks);
+    return n < 0 ? -1 : n;
+}
+
+int32_t mg_uart_available(int32_t port) {
+    size_t n = 0;
+    if (!uart_port(port) || uart_get_buffered_data_len((uart_port_t)port, &n) != ESP_OK) return -1;
+    return (int32_t)n;
+}
+
+void mg_uart_close(int32_t port) {
+    _lock_acquire(&s_uart_lock);
+    if (uart_port(port)) uart_free(port);
+    _lock_release(&s_uart_lock);
+}
+
+/* ---- I2C -----------------------------------------------------------------
+   Both I2C controllers, as masters, on any pins, with the internal pull-ups
+   on (weak: real buses want 2.2-10 kOhm resistors too). One device handle
+   per bus follows the address of each call. An address that doesn't answer
+   is an ordinary false, so the driver's NACK errors aren't logged. */
+#define I2C_TIMEOUT_MS 100
+typedef struct { i2c_master_bus_handle_t bus; i2c_master_dev_handle_t dev;
+                 int16_t sda, scl; uint16_t addr; } i2c_t;
+static i2c_t s_i2c[SOC_HP_I2C_NUM];
+static _lock_t s_i2c_lock;
+
+static void i2c_free(int b) {
+    i2c_master_bus_rm_device(s_i2c[b].dev);
+    i2c_del_master_bus(s_i2c[b].bus);
+    gpio_reset_pin((gpio_num_t)s_i2c[b].sda);
+    gpio_reset_pin((gpio_num_t)s_i2c[b].scl);
+    s_i2c[b] = (i2c_t){0};
+}
+
+int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
+    if (hz <= 0 || sda == scl || !GPIO_IS_VALID_OUTPUT_GPIO(sda) || !GPIO_IS_VALID_OUTPUT_GPIO(scl))
+        return -1;
+    int32_t got = -1;
+    _lock_acquire(&s_i2c_lock);
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);
+    for (int b = 0; b < SOC_HP_I2C_NUM; b++)
+        if (s_i2c[b].bus && s_i2c[b].sda == sda && s_i2c[b].scl == scl) i2c_free(b);
+    int b = 0;
+    while (b < SOC_HP_I2C_NUM && s_i2c[b].bus) b++;
+    if (b < SOC_HP_I2C_NUM && pin_free(sda) && pin_free(scl)) {
+        i2c_master_bus_config_t bc = { .i2c_port = b, .sda_io_num = sda, .scl_io_num = scl,
+                                       .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
+                                       .flags.enable_internal_pullup = 1 };
+        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x08,
+                                   .scl_speed_hz = (uint32_t)hz };
+        i2c_t *t = &s_i2c[b];
+        if (i2c_new_master_bus(&bc, &t->bus) == ESP_OK) {
+            if (i2c_master_bus_add_device(t->bus, &dc, &t->dev) == ESP_OK) {
+                t->sda = (int16_t)sda; t->scl = (int16_t)scl; t->addr = 0x08;
+                got = b;
+            } else {
+                i2c_del_master_bus(t->bus);
+                *t = (i2c_t){0};
+            }
+        }
+    }
+    _lock_release(&s_i2c_lock);
+    return got;
+}
+
+/* Call with s_i2c_lock held: the bus's device, pointed at addr; NULL if not. */
+static i2c_master_dev_handle_t i2c_dev(int32_t bus, int32_t addr) {
+    if (bus < 0 || bus >= SOC_HP_I2C_NUM || !s_i2c[bus].bus || addr < 0 || addr > 0x7F) return NULL;
+    i2c_t *t = &s_i2c[bus];
+    if (t->addr != addr) {
+        if (i2c_master_device_change_address(t->dev, (uint16_t)addr, I2C_TIMEOUT_MS) != ESP_OK)
+            return NULL;
+        t->addr = (uint16_t)addr;
+    }
+    return t->dev;
+}
+
+uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data) {
+    if (data.len <= 0) return mg_i2c_probe(bus, addr);
+    _lock_acquire(&s_i2c_lock);
+    i2c_master_dev_handle_t d = i2c_dev(bus, addr);
+    int ok = d && i2c_master_transmit(d, data.data, (size_t)data.len, I2C_TIMEOUT_MS) == ESP_OK;
+    _lock_release(&s_i2c_lock);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out) {
+    if (out.len <= 0) return mg_i2c_probe(bus, addr);
+    _lock_acquire(&s_i2c_lock);
+    i2c_master_dev_handle_t d = i2c_dev(bus, addr);
+    int ok = d && i2c_master_receive(d, out.data, (size_t)out.len, I2C_TIMEOUT_MS) == ESP_OK;
+    _lock_release(&s_i2c_lock);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out) {
+    if (data.len <= 0) return mg_i2c_read(bus, addr, out);
+    if (out.len <= 0) return mg_i2c_write(bus, addr, data);
+    _lock_acquire(&s_i2c_lock);
+    i2c_master_dev_handle_t d = i2c_dev(bus, addr);
+    int ok = d && i2c_master_transmit_receive(d, data.data, (size_t)data.len, out.data,
+                                              (size_t)out.len, I2C_TIMEOUT_MS) == ESP_OK;
+    _lock_release(&s_i2c_lock);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_i2c_probe(int32_t bus, int32_t addr) {
+    if (bus < 0 || bus >= SOC_HP_I2C_NUM || addr < 0 || addr > 0x7F) return 0;
+    _lock_acquire(&s_i2c_lock);
+    int ok = s_i2c[bus].bus && i2c_master_probe(s_i2c[bus].bus, (uint16_t)addr, I2C_TIMEOUT_MS) == ESP_OK;
+    _lock_release(&s_i2c_lock);
+    return (uint8_t)ok;
+}
+
+void mg_i2c_close(int32_t bus) {
+    _lock_acquire(&s_i2c_lock);
+    if (bus >= 0 && bus < SOC_HP_I2C_NUM && s_i2c[bus].bus) i2c_free(bus);
+    _lock_release(&s_i2c_lock);
+}
+
+/* ---- SPI -----------------------------------------------------------------
+   SPI2 and SPI3 as masters, on any pins, MSB first. Transfers go through a
+   DMA-capable buffer of SPI_CHUNK bytes each way, so any Goose array works;
+   the chip select (a plain GPIO, low for the whole call) spans the chunks.
+   miso == mosi reads back what the bus sends: the MISO input is routed
+   from the MOSI pin. */
+#define SPI_CHUNK 512
+typedef struct { spi_device_handle_t dev; uint8_t *buf; int16_t sck, mosi, miso; } spi_t;
+static const spi_host_device_t k_spi_host[2] = { SPI2_HOST, SPI3_HOST };
+static spi_t s_spi[2];
+static uint64_t s_cs_ready;
+static _lock_t s_spi_lock;
+
+static void spi_free(int b) {
+    spi_bus_remove_device(s_spi[b].dev);
+    spi_bus_free(k_spi_host[b]);
+    heap_caps_free(s_spi[b].buf);
+    gpio_reset_pin((gpio_num_t)s_spi[b].sck);
+    if (s_spi[b].mosi >= 0) gpio_reset_pin((gpio_num_t)s_spi[b].mosi);
+    if (s_spi[b].miso >= 0 && s_spi[b].miso != s_spi[b].mosi) gpio_reset_pin((gpio_num_t)s_spi[b].miso);
+    s_spi[b] = (spi_t){0};
+}
+
+int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t mode) {
+    if (hz <= 0 || mode < 0 || mode > 3 || !GPIO_IS_VALID_OUTPUT_GPIO(sck)) return -1;
+    if (mosi >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(mosi)) return -1;
+    if (miso >= 0 && !GPIO_IS_VALID_GPIO(miso)) return -1;
+    int loop = miso >= 0 && miso == mosi;
+    int32_t got = -1;
+    _lock_acquire(&s_spi_lock);
+    for (int b = 0; b < 2; b++)
+        if (s_spi[b].dev && s_spi[b].sck == sck && s_spi[b].mosi == mosi && s_spi[b].miso == miso)
+            spi_free(b);
+    int b = 0;
+    while (b < 2 && s_spi[b].dev) b++;
+    if (b < 2 && pin_free(sck) && pin_free(mosi) && pin_free(miso)) {
+        spi_bus_config_t bc = { .sclk_io_num = sck, .mosi_io_num = mosi, .miso_io_num = loop ? -1 : miso,
+                                .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = SPI_CHUNK };
+#if CONFIG_IDF_TARGET_ESP32
+        /* Above the ESP32's full-duplex limit ESP-IDF refuses the device and
+           leaks a bus-lock slot, so that spi_bus_free() later asserts:
+           clamp first. Native (IO_MUX) pins only if all of them are. */
+        const spi_signal_conn_t *sig = &spi_periph_signal[k_spi_host[b]];
+        int native = sck == sig->spiclk_iomux_pin && (mosi < 0 || mosi == sig->spid_iomux_pin)
+                  && (miso < 0 || (!loop && miso == sig->spiq_iomux_pin));
+        int limit = spi_get_freq_limit(!native, 0);
+        if (limit > 0 && hz > limit) hz = limit;
+#endif
+        if (hz > 80000000) hz = 80000000;
+        spi_device_interface_config_t dc = { .clock_speed_hz = hz, .mode = (uint8_t)mode,
+                                             .spics_io_num = -1, .queue_size = 1 };
+        uint8_t *buf = heap_caps_malloc(2 * SPI_CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (buf && spi_bus_initialize(k_spi_host[b], &bc, SPI_DMA_CH_AUTO) == ESP_OK) {
+            if (spi_bus_add_device(k_spi_host[b], &dc, &s_spi[b].dev) == ESP_OK) {
+                s_spi[b].buf = buf; buf = NULL;
+                s_spi[b].sck = (int16_t)sck; s_spi[b].mosi = (int16_t)mosi; s_spi[b].miso = (int16_t)miso;
+                if (loop) {
+                    gpio_input_enable((gpio_num_t)mosi);
+                    esp_rom_gpio_connect_in_signal((uint32_t)mosi, spi_periph_signal[k_spi_host[b]].spiq_in, false);
+                }
+                got = b;
+            } else {
+                s_spi[b].dev = NULL;
+                spi_bus_free(k_spi_host[b]);
+            }
+        }
+        heap_caps_free(buf);
+    }
+    _lock_release(&s_spi_lock);
+    return got;
+}
+
+/* Sends ntx bytes of tx, then 0xFF, for n bytes in all; the bytes received
+   from rx_at on go to rx (nrx of them). */
+static uint8_t spi_run(int32_t bus, int32_t cs, const uint8_t *tx, int64_t ntx,
+                       uint8_t *rx, int64_t nrx, int64_t rx_at, int64_t n) {
+    if (bus < 0 || bus > 1 || ntx < 0 || nrx < 0 || cs >= 64 || (cs >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(cs)))
+        return 0;
+    _lock_acquire(&s_spi_lock);
+    spi_t *s = &s_spi[bus];
+    int ok = s->dev != NULL && (cs < 0 || (s_cs_ready >> cs & 1) || pin_free(cs));
+    if (ok && cs >= 0) {
+        if (!(s_cs_ready >> cs & 1)) {                         /* idle high, from the start */
+            gpio_reset_pin((gpio_num_t)cs);
+            gpio_set_level((gpio_num_t)cs, 1);
+            gpio_set_direction((gpio_num_t)cs, GPIO_MODE_INPUT_OUTPUT);
+            s_cs_ready |= 1ull << cs;
+        }
+        gpio_set_level((gpio_num_t)cs, 0);
+    }
+    for (int64_t at = 0; ok && at < n; at += SPI_CHUNK) {
+        int64_t m = n - at < SPI_CHUNK ? n - at : SPI_CHUNK;
+        for (int64_t k = 0; k < m; k++) s->buf[k] = at + k < ntx ? tx[at + k] : 0xFF;
+        spi_transaction_t t = { .length = (size_t)m * 8, .tx_buffer = s->buf, .rx_buffer = s->buf + SPI_CHUNK };
+        ok = spi_device_polling_transmit(s->dev, &t) == ESP_OK;
+        for (int64_t k = 0; ok && k < m; k++) {
+            int64_t r = at + k - rx_at;
+            if (r >= 0 && r < nrx) rx[r] = s->buf[SPI_CHUNK + k];
+        }
+    }
+    if (s->dev && cs >= 0) gpio_set_level((gpio_num_t)cs, 1);
+    _lock_release(&s_spi_lock);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx) {
+    return spi_run(bus, cs, tx.data, tx.len, rx.data, rx.len, 0, tx.len > rx.len ? tx.len : rx.len);
+}
+uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data) {
+    return spi_run(bus, cs, data.data, data.len, NULL, 0, 0, data.len);
+}
+uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) {
+    return spi_run(bus, cs, data.data, data.len, out.data, out.len, data.len, data.len + out.len);
+}
+
+void mg_spi_close(int32_t bus) {
+    _lock_acquire(&s_spi_lock);
+    if (bus >= 0 && bus < 2 && s_spi[bus].dev) spi_free(bus);
+    _lock_release(&s_spi_lock);
 }
 
 /* ---- misc ---------------------------------------------------------------- */

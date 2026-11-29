@@ -53,8 +53,8 @@ fn main() {
 }
 ```
 
-`import mcu;` provides time, GPIO, PWM, the RGB LED, the ADC and DAC, the
-chip temperature and system information. Each function is a one-line `extern fn` bound
+`import mcu;` provides time, GPIO, PWM, UART, I2C and SPI, the RGB LED, the
+ADC and DAC, the chip temperature and system information. Each function is a one-line `extern fn` bound
 directly to C, so adding a peripheral means one C function plus one line of
 Goose.
 

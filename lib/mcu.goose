@@ -74,6 +74,71 @@ extern fn pwm_pulse_us(pin: i32, us: i32) -> bool = "mg_pwm_pulse_us";
 // Ends the wave; the pin stays an output, low.
 extern fn pwm_stop(pin: i32) = "mg_pwm_stop";
 
+// --- UART -----------------------------------------------------------------
+// A serial port on pins tx and rx at `baud`, 8N1. Returns the port for the
+// calls below, or -1. Either pin can be -1 for one direction only. tx == rx
+// is a one-wire link (open-drain, pull-up on) that hears what it sends.
+// Received bytes wait in a buffer until read.
+extern fn uart_open(tx: i32, rx: i32, baud: i32) -> i32 = "mg_uart_open";
+extern fn uart_write(port: i32, data: const u8[:]) -> i32 = "mg_uart_write";   // bytes sent, or -1
+// Fills `out`, waiting at most timeout_ms (0: only what has arrived, -1: no
+// limit). Returns how many bytes it read, or -1.
+extern fn uart_read(port: i32, out: u8[:], timeout_ms: i32) -> i32 = "mg_uart_read";
+extern fn uart_available(port: i32) -> i32 = "mg_uart_available";   // bytes waiting
+extern fn uart_close(port: i32) = "mg_uart_close";
+
+// Reads one line into `line` (cleared first), without its "\n" or "\r\n".
+// False when timeout_ms passes before the line ends: `line` holds what came.
+fn uart_read_line(port: i32, line: u8[>..]&, timeout_ms: i32) -> bool {
+    line.clear();
+    var b: u8[1] = [0];
+    let t0 = millis();
+    while true {
+        var wait: i32 = -1;
+        if timeout_ms >= 0 {
+            let left = timeout_ms - (millis() - t0);
+            if left < 0 { return false; }
+            wait = left as i32;
+        }
+        if uart_read(port, b, wait) != 1 { return false; }
+        if b[0] == 10 {
+            if line.len > 0 && line[line.len - 1] == 13 { line.pop(); }
+            return true;
+        }
+        line.push(b[0]);
+    }
+    return false;
+}
+
+// --- I2C ------------------------------------------------------------------
+// A bus master on pins sda and scl at hz (100000 and 400000 are the usual).
+// Returns the bus for the calls below, or -1. The internal pull-ups are on;
+// a real bus wants resistors (2.2 to 10 kOhm to 3.3 V) too. Addresses are
+// 7-bit (0x00 to 0x7F). Each call is false when nothing answers.
+extern fn i2c_open(sda: i32, scl: i32, hz: i32) -> i32 = "mg_i2c_open";
+extern fn i2c_write(bus: i32, addr: i32, data: const u8[:]) -> bool = "mg_i2c_write";
+extern fn i2c_read(bus: i32, addr: i32, out: u8[:]) -> bool = "mg_i2c_read";
+// Writes `data`, then reads `out` after a repeated start: how most devices'
+// registers are read.
+extern fn i2c_write_read(bus: i32, addr: i32, data: const u8[:], out: u8[:]) -> bool = "mg_i2c_write_read";
+extern fn i2c_probe(bus: i32, addr: i32) -> bool = "mg_i2c_probe";   // does addr answer?
+extern fn i2c_close(bus: i32) = "mg_i2c_close";
+
+// --- SPI ------------------------------------------------------------------
+// A bus master on pins sck, mosi and miso at hz or the nearest rate below,
+// in SPI mode 0 to 3, MSB first. Returns the bus for the calls below, or -1.
+// mosi or miso can be -1 for one direction only. On the ESP32s,
+// miso == mosi reads back what the bus sends (the H7 returns -1).
+extern fn spi_open(sck: i32, mosi: i32, miso: i32, hz: i32, mode: i32) -> i32 = "mg_spi_open";
+// Each call holds pin `cs` low throughout (-1: no chip select). Past the
+// end of the data sent, the bus sends 0xFF.
+// Sends tx while reading rx: as many bytes as the longer of the two.
+extern fn spi_transfer(bus: i32, cs: i32, tx: const u8[:], rx: u8[:]) -> bool = "mg_spi_transfer";
+extern fn spi_write(bus: i32, cs: i32, data: const u8[:]) -> bool = "mg_spi_write";
+// Sends `data`, then reads `out`.
+extern fn spi_write_read(bus: i32, cs: i32, data: const u8[:], out: u8[:]) -> bool = "mg_spi_write_read";
+extern fn spi_close(bus: i32) = "mg_spi_close";
+
 // --- sensors and system -------------------------------------------------
 extern fn chip_temp_c() -> f32 = "mg_chip_temp_c";
 extern fn hw_random() -> u32 = "mg_random";
