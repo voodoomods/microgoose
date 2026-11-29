@@ -14,6 +14,7 @@ holds the tables, generated from `results/`.
 | `report.py` | `results/` → `docs/benchmarks/results.md` |
 | `results/` | every published run: raw console, samples, build log, configuration |
 | `results/dev/` | runs of earlier versions of the suite, made while writing it; not in the report |
+| `results/correctness/` | runs for the [correctness issues](../docs/benchmarks/findings.md#correctness-issues-found-while-measuring) (`--dir correctness`); not in the report |
 
 ```bash
 python bench/run.py --target s3 --impl goose --boots 5

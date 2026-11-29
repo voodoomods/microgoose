@@ -1,0 +1,131 @@
+{
+  "queue_2000": {
+    "unit": "us",
+    "all": {
+      "n": 45,
+      "min": 9354,
+      "p5": 9354,
+      "p25": 9488,
+      "median": 9692,
+      "p75": 9709,
+      "p90": 9777,
+      "p99": 9858,
+      "max": 9858,
+      "mean": 9630.2,
+      "stdev": 141.722,
+      "cv_pct": 1.47,
+      "median_ci95": [
+        9671,
+        9699
+      ]
+    },
+    "boot_medians": [
+      9692,
+      9692,
+      9692
+    ],
+    "check": "5997000",
+    "check_consistent": true,
+    "heap_after": [
+      345984,
+      345984,
+      345984
+    ]
+  },
+  "pingpong": {
+    "unit": "us",
+    "all": {
+      "n": 3000,
+      "min": 14,
+      "p5": 16,
+      "p25": 16,
+      "median": 17.0,
+      "p75": 17,
+      "p90": 17,
+      "p99": 17,
+      "max": 21,
+      "mean": 16.593,
+      "stdev": 0.549,
+      "cv_pct": 3.31,
+      "median_ci95": [
+        17.0,
+        17.0
+      ]
+    },
+    "boot_medians": [
+      17.0,
+      17.0,
+      17.0
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      345784,
+      345784,
+      345784
+    ]
+  },
+  "spawn_wait": {
+    "unit": "us",
+    "all": {
+      "n": 150,
+      "min": 454,
+      "p5": 455,
+      "p25": 456,
+      "median": 457.0,
+      "p75": 458,
+      "p90": 460,
+      "p99": 462,
+      "max": 462,
+      "mean": 457.1,
+      "stdev": 1.646,
+      "cv_pct": 0.36,
+      "median_ci95": [
+        456.0,
+        457.0
+      ]
+    },
+    "boot_medians": [
+      457.0,
+      457.0,
+      457.0
+    ],
+    "check": "50",
+    "check_consistent": true,
+    "heap_after": [
+      345784,
+      345784,
+      345784
+    ]
+  },
+  "_heap": {
+    "start": [
+      362924,
+      362924,
+      362924
+    ],
+    "queue_2000": [
+      345984,
+      345984,
+      345984
+    ],
+    "pingpong": [
+      345784,
+      345784,
+      345784
+    ],
+    "spawn_wait": [
+      345784,
+      345784,
+      345784
+    ]
+  },
+  "_meta": {
+    "impl": "goose",
+    "cpu_mhz": "400",
+    "main_core": "0",
+    "hardware_threads": "1",
+    "only": "threads",
+    "queue_worker_core": "0 main_core 0"
+  }
+}

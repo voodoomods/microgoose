@@ -12,6 +12,8 @@ extern "C" {
 
 /* ---- runtime glue (mg_compat.c / mg_main.c) ---- */
 int mg_check_guards(void);
+/* Data stacks that waited for ESP-IDF to free finished workers (mg_alloc). */
+unsigned mg_stack_waits(void);
 size_t mg_stack_bytes_reserved(void);
 void mg_stack_pool_reserve(size_t bytes);       /* before WiFi; see mg_compat.c */
 int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable);
