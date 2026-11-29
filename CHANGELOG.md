@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Finished workers free their memory sooner. On the STM32H7, a worker's
+  task is now deleted when `thread_wait` wakes, not only at the next spawn
+  or when the idle task runs, so a burst of workers no longer holds about
+  17 KB each after it has been waited for. On the ESP32s, a data stack
+  that doesn't fit is retried for up to five ticks while ESP-IDF's idle
+  tasks free the workers that just finished. That's aimed at a spawn
+  failure that ended the benchmark suite in 2 of 12 boots on the
+  WROOM-32, which hasn't recurred in 24 boots since. The exit line says
+  how many data stacks waited.
+  The benchmark findings now cover the correctness issues the baseline
+  turned up, and `bench/run.py --dir` keeps runs out of the report.
 - Benchmarks (`bench/`, docs under Benchmarks): MicroGoose against native
   C on all three boards, with the same clocks, RTOS settings, priorities
   and stacks. They measure compute, the clock, typed queues, round trips,
