@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+"""Tables from bench/results: docs/benchmarks/results.md.
+
+    python bench/report.py                  # every run outside results/dev
+    python bench/report.py --check          # fail if results.md is stale
+
+Each table cell is the median of every sample from every boot of one run,
+with the run's p99 and maximum where tails matter. The ratio column divides
+by the C reference's median on the same board, so above 1 is slower than C
+for times. Nothing is dropped: a run that didn't complete shows what it got
+and says so, and a run whose results differ between boots or from C's is
+marked.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "bench/results"
+OUT = ROOT / "docs/benchmarks/results.md"
+# Run folders are linked on GitHub: the docs site holds only docs/.
+TREE = "https://github.com/voodoomods/microgoose/tree/main/bench/results"
+
+BOARDS = {"s3": "ESP32-S3 (N16R8, 240 MHz, 2 cores)",
+          "esp32": "ESP32 WROOM-32 (240 MHz, 2 cores, no PSRAM)",
+          "h7": "STM32H743 DevEBox (400 MHz, 1 core)"}
+# Where a run's tail is the point, the table shows p99 and max too.
+TAILS = {"pingpong", "spawn_wait", "timer_idle_gap", "timer_idle_wake", "timer_busy_gap",
+         "timer_busy_wake", "fault_contained"}
+ORDER = ["clock_1000", "crc32", "heapsort", "mandel_f64", "mandel_f32", "matmul_f32",
+         "queue_2000", "pingpong", "spawn_wait", "scale_main", "scale_1w", "scale_2w", "scale_4w",
+         "timer_idle_gap", "timer_idle_wake", "timer_busy_gap", "timer_busy_wake", "fault_contained"]
+
+
+def runs() -> list[dict]:
+    out = []
+    for d in sorted(RESULTS.glob("*/env.json")):
+        if d.parent.parent != RESULTS:
+            continue
+        env = json.loads(d.read_text(encoding="utf-8"))
+        summ = d.parent / "summary.json"
+        if not summ.exists():
+            continue
+        samples = json.loads((d.parent / "samples.json").read_text(encoding="utf-8"))
+        out.append({"dir": d.parent.name, "env": env,
+                    "summary": json.loads(summ.read_text(encoding="utf-8")),
+                    "complete": all(b["done"] for b in samples), "boots": len(samples)})
+    return out
+
+
+def key(r) -> str:
+    """One column per implementation and variant (label) on a board. A run
+    of one group (--only) belongs to its implementation's column."""
+    if r["env"].get("only"):
+        return r["env"]["impl"]
+    e = r["env"]
+    prefix = f"{e['utc']}-{e['target']}-{e['impl']}-{e['source']['rev'][:7]}"
+    lab = r["dir"][len(prefix) + 1:] if r["dir"].startswith(prefix) else ""
+    return e["impl"] + (f" ({lab})" if lab else "")
+
+
+def toolchain(strings: list[str]) -> str:
+    """The compilers named in the ELF, newest first: "GCC 15.2.0 (esp-15.2.0_20251204)".
+    Older ones come from prebuilt libraries linked in (ESP-IDF's WiFi and ROM
+    support, for instance)."""
+    found = {}
+    for t in strings:
+        m = re.match(r"GCC: \(([^)]*)\) (\d+\.\d+\.\d+)", t)
+        if m:
+            found[m.group(2)] = m.group(1)
+        m = re.match(r"(rustc|clang) version (\S+)", t)
+        if m:
+            found[m.group(2)] = m.group(1)
+    vers = sorted(found, key=lambda v: [int(x) for x in re.findall(r"\d+", v)[:3]], reverse=True)
+    return ", ".join(f"{'GCC' if found[v] not in ('rustc', 'clang') else found[v]} {v}"
+                     + (f" ({found[v]})" if found[v] not in ("rustc", "clang") else "") for v in vers)
+
+
+def fmt(v) -> str:
+    if v is None:
+        return "—"
+    if isinstance(v, float) and not v.is_integer():
+        return f"{v:,.1f}"
+    return f"{int(v):,}"
+
+
+def board_table(target: str, rs: list[dict]) -> list[str]:
+    latest, parts = {}, {}
+    for r in rs:                       # sorted by time: the last one of each key wins
+        if r["env"].get("only"):
+            parts.setdefault(key(r), {})[r["env"]["only"]] = r
+        else:
+            latest[key(r)] = r
+    # A group run on its own boots fills in what the full run didn't get to.
+    borrowed = {}
+    for k, groups in parts.items():
+        if k not in latest:
+            continue
+        base = latest[k] = {**latest[k], "summary": dict(latest[k]["summary"])}
+        for r in groups.values():
+            for n, v in r["summary"].items():
+                if not n.startswith("_") and n not in base["summary"]:
+                    base["summary"][n] = v
+                    borrowed[(k, n)] = r
+    cols = sorted(latest, key=lambda k: (not k.startswith("goose"), not k.startswith("c"), k))
+    ref = next((latest[k] for k in cols if k == "c"), None)
+    lines = [f"### {BOARDS[target]}", ""]
+    lines.append("| run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |")
+    lines.append("|---|---|---|---|---|---|")
+    for k in cols:
+        r = latest[k]
+        e = r["env"]
+        img = e["image"]["pio"]
+        size = (f"{img['flash']['used']:,} / {img['ram']['used']:,} B"
+                if "flash" in img and "ram" in img else "—")
+        tc = toolchain(e["elf"]["toolchain"])
+        dirty = " (dirty)" if e["source"]["dirty_files"] else ""
+        lines.append(f"| `{k}` [{r['dir']}]({TREE}/{r['dir']}) | "
+                     f"`{e['source']['rev'][:7]}`{dirty} | {r['boots']} | "
+                     f"{'yes' if r['complete'] else '**no**'} | {size} | {tc} |")
+        for g, pr in sorted(parts.get(k, {}).items()):
+            lines.append(f"| `{k}`, only {g} † [{pr['dir']}]({TREE}/{pr['dir']}) | "
+                         f"`{pr['env']['source']['rev'][:7]}` | {pr['boots']} | "
+                         f"{'yes' if pr['complete'] else '**no**'} | — | — |")
+    lines.append("")
+    if borrowed:
+        lines.append("† measured in a run of that group alone, on fresh boots, because the full run "
+                     "didn't get that far on this board.")
+        lines.append("")
+    head = "| benchmark | unit |" + "".join(f" {k} median |" for k in cols)
+    if ref:
+        head += "".join(f" {k} ÷ c |" for k in cols if k != "c")
+    lines.append(head)
+    lines.append("|" + "---|" * (head.count("|") - 1))
+    names = [n for n in ORDER if any(n in latest[k]["summary"] for k in cols)]
+    names += sorted({n for k in cols for n in latest[k]["summary"]
+                     if not n.startswith("_") and n not in names})
+    for n in names:
+        unit = next(latest[k]["summary"][n]["unit"] for k in cols if n in latest[k]["summary"])
+        row = f"| {n} | {unit} |"
+        for k in cols:
+            s = latest[k]["summary"].get(n)
+            if not s or not s["all"]:
+                row += " not run |"
+                continue
+            a = s["all"]
+            cell = fmt(a["median"])
+            if n in TAILS:
+                cell += f" (p99 {fmt(a['p99'])}, max {fmt(a['max'])})"
+            if (k, n) in borrowed:
+                cell += " †"
+            if not s["check_consistent"]:
+                cell += " ⚠ results differ between boots"
+            elif ref and n in ref["summary"] and ref["summary"][n]["check"] != s["check"] and k != "c":
+                cell += f" ⚠ result {s['check']} ≠ c's {ref['summary'][n]['check']}"
+            row += f" {cell} |"
+        if ref:
+            rs_ = ref["summary"].get(n)
+            for k in cols:
+                if k == "c":
+                    continue
+                s = latest[k]["summary"].get(n)
+                if s and s["all"] and rs_ and rs_["all"] and rs_["all"]["median"]:
+                    row += f" {s['all']['median'] / rs_['all']['median']:.2f} |"
+                else:
+                    row += " — |"
+        lines.append(row)
+    lines.append("")
+    heaps = [(k, latest[k]["summary"].get("_heap", {})) for k in cols]
+    if any(h for _, h in heaps):
+        lines.append("Free heap (bytes, first boot) at the start and after the run's lowest point:")
+        lines.append("")
+        for k, h in heaps:
+            if not h:
+                continue
+            start = (h.get("start") or [None])[0]
+            low = min((v[0] for v in h.values() if v and v[0] is not None), default=None)
+            lines.append(f"- `{k}`: {fmt(start)} at the start, {fmt(low)} at the lowest")
+        lines.append("")
+    return lines
+
+
+def render() -> str:
+    rs = runs()
+    lines = ["<!-- Generated by bench/report.py from bench/results/. Do not edit by hand. -->",
+             "# Benchmark results", "",
+             "Medians of every sample from every boot of the latest run of each implementation "
+             "on each board, with p99 and maximum where the tail is the point. "
+             "[Methodology](methodology.md) defines each benchmark; each run's folder holds its "
+             "raw console output, every sample, its build log and its configuration.", ""]
+    for t in BOARDS:
+        tr = [r for r in rs if r["env"]["target"] == t]
+        if tr:
+            lines += board_table(t, tr)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--check", action="store_true")
+    a = ap.parse_args()
+    text = render()
+    if a.check:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
+            sys.exit(f"{OUT.relative_to(ROOT)} is stale: run python bench/report.py")
+        return
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text, encoding="utf-8")
+    print(f"wrote {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

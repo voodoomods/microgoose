@@ -43,6 +43,10 @@ nav:
   - Networking: networking.md
   - How it works: how-it-works.md
   - Findings: findings.md
+  - Benchmarks:
+      - Methodology: benchmarks/methodology.md
+      - Results: benchmarks/results.md
+      - Findings: benchmarks/findings.md
   - Contributing: contributing.md
 
 markdown_extensions:
