@@ -123,19 +123,23 @@ def toolchain_strings(elf: Path) -> list[str]:
 
 def elf_sizes(elf: Path) -> dict:
     """Flash and static RAM from a 32-bit little-endian ELF's sections, as
-    `size` counts them: flash is what's stored (code, constants, initial
-    data), static RAM what's writable (data, bss)."""
+    `size` and PlatformIO count them: flash is what's stored (code,
+    constants, initial data), static RAM what's writable (data, bss). Not
+    counted as RAM: esp-hal's *_dummy sections, which only reserve address
+    space, and .stack, the rest of RAM given to the stack."""
     d = elf.read_bytes()
     shoff, = struct.unpack_from("<I", d, 0x20)
-    shentsize, shnum = struct.unpack_from("<HH", d, 0x2E)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x2E)
+    secs = [struct.unpack_from("<IIIIII", d, shoff + i * shentsize) for i in range(shnum)]
+    names = secs[shstrndx][4]
     flash = ram = 0
-    for i in range(shnum):
-        _, typ, flags, _, _, size = struct.unpack_from("<IIIIII", d, shoff + i * shentsize)
-        if not flags & 0x2:          # SHF_ALLOC
+    for name_off, typ, flags, _, _, size in secs:
+        name = d[names + name_off:d.index(b"\0", names + name_off)].decode("ascii", "replace")
+        if not flags & 0x2 or name.endswith("_dummy"):     # SHF_ALLOC
             continue
         if typ != 8:                 # SHT_NOBITS takes no flash
             flash += size
-        if flags & 0x1:              # SHF_WRITE
+        if flags & 0x1 and name != ".stack":               # SHF_WRITE
             ram += size
     return {"flash": {"used": flash, "of": None}, "ram": {"used": ram, "of": None}}
 
