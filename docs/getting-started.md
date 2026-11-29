@@ -32,6 +32,9 @@ microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 `microgoose new NAME --example blink` starts from one of the bundled examples
 instead: `hello`, `blink`, `sieve`, `threads`, `boots`, `analog`, `pwm`,
 `serial`, `can`, `interrupts` or `overflow`, or for the ESP32s, `web` and `mqtt` (see [Networking](networking.md)).
+`velxio/traffic`, `velxio/dimmer` and `velxio/rainbow` come with a circuit,
+to watch in the [Velxio](boards.md#in-a-browser-velxio) browser simulator
+with no board at all.
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
 output until the program exits:
@@ -54,6 +57,7 @@ pushed 100 squares, last 9801
 | `microgoose flash` | flash the last build |
 | `microgoose monitor` | reset the board and show its console |
 | `microgoose wifi SSID` | save the WiFi network for `import net;` (see [Networking](networking.md)) |
+| `microgoose velxio FILE` | build for the [Velxio](boards.md#in-a-browser-velxio) browser simulator: its firmware and circuit files |
 
 | Option | Meaning |
 |---|---|

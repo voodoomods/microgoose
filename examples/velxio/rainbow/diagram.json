@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "author": "MicroGoose",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-velxio-esp32", "id": "esp32", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-neopixel", "id": "pixel", "top": 100, "left": 240, "attrs": {} }
+  ],
+  "connections": [
+    [ "pixel:DIN", "esp32:18", "green", [] ],
+    [ "pixel:VDD", "esp32:3V3", "red", [] ],
+    [ "pixel:VSS", "esp32:GND2", "black", [] ]
+  ]
+}

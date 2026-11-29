@@ -16,6 +16,8 @@ examples:
   microgoose new blinky --example blink      start a project from an example
   microgoose run blinky/main.goose           build, flash, show the output (ESP32-S3)
   microgoose run main.goose --target h7      STM32H743 over ST-Link
+  microgoose new lights --example velxio/traffic
+  microgoose velxio lights/main.goose        files for the velxio.dev browser simulator
   microgoose build main.goose --reserve 64K  bigger data stacks
   microgoose run main.goose --data data      files the program can read_file
   microgoose wifi MyNetwork                  save the WiFi network for `import net;`
@@ -57,16 +59,44 @@ def cmd_new(a) -> None:
     main = dest / "main.goose"
     if main.exists():
         sys.exit(f"{main} already exists")
-    dest.mkdir(parents=True, exist_ok=True)
     if a.example:
-        src = core.TEMPLATES / "examples" / f"{a.example}.goose"
-        if not src.exists():
-            names = sorted(p.stem for p in (core.TEMPLATES / "examples").glob("*.goose"))
+        examples = core.TEMPLATES / "examples"
+        src = examples / f"{a.example}.goose"
+        folder = examples / a.example           # an example with its circuit: velxio/traffic
+        if not src.exists() and not (folder / "main.goose").exists():
+            names = sorted([p.stem for p in examples.glob("*.goose")]
+                           + [p.parent.relative_to(examples).as_posix()
+                              for p in examples.glob("*/*/main.goose")])
             sys.exit(f"no example {a.example!r}; choose from: {', '.join(names)}")
-        shutil.copyfile(src, main)
+        dest.mkdir(parents=True, exist_ok=True)
+        if src.exists():
+            shutil.copyfile(src, main)
+        else:
+            shutil.copytree(folder, dest, dirs_exist_ok=True)
     else:
+        dest.mkdir(parents=True, exist_ok=True)
         main.write_text(STARTER.format(path=main.as_posix()), encoding="utf-8")
-    print(f"created {main}\nnext:    microgoose run {main.as_posix()} --target s3")
+    print(f"created {main}")
+    if (dest / "diagram.json").exists():
+        print(f"next:    microgoose velxio {main.as_posix()}   (or on a WROOM-32: "
+              f"microgoose run {main.as_posix()} --target esp32)")
+    else:
+        print(f"next:    microgoose run {main.as_posix()} --target s3")
+
+
+def cmd_velxio(a) -> None:
+    core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, core.VELXIO_TARGET)
+    core.pio(core.VELXIO_TARGET)
+    files = core.velxio_files(a.src.resolve(), a.out)
+    for f in files:
+        print(f"wrote {f}")
+    steps = ["open https://velxio.dev/editor"]
+    if len(files) > 1:
+        steps.append(f"File > Import project: {files[1].name} (the board and its circuit)")
+    else:
+        steps.append("add an ESP32 DevKit V1 board (no diagram.json beside the program)")
+    steps += [f"File > Upload firmware: {files[0].name}", "press Run; Serial shows print()"]
+    print("in Velxio:\n" + "\n".join(f"  {i}. {s}" for i, s in enumerate(steps, 1)))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -110,6 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("new", help="start a project folder with a main.goose")
     p.add_argument("name")
     p.add_argument("--example", help="copy one of the bundled examples (hello, blink, sieve, threads, ...)")
+    p = sub.add_parser("velxio", help="build for the Velxio browser simulator (velxio.dev)")
+    p.add_argument("src", type=Path, help="the .goose file with main(); a diagram.json beside "
+                                          "it becomes the circuit")
+    p.add_argument("--out", type=Path, default=Path("velxio"),
+                   help="where the firmware and circuit go (default ./velxio)")
+    p.add_argument("--reserve", default="16K", help="bytes per data stack (default 16K)")
+    p.add_argument("--debug", action="store_true", help="Goose range and overflow checks on")
     sub.add_parser("setup", help="download and verify the Goose compiler now")
     p = sub.add_parser("wifi", help="save the WiFi network the boards join (asks for its password)")
     p.add_argument("ssid", nargs="?", help="the network's name; leave out to show the saved one")
@@ -169,6 +206,8 @@ def main(argv=None) -> None:
         return
     if a.cmd == "wifi":
         return cmd_wifi(a)
+    if a.cmd == "velxio":
+        return cmd_velxio(a)
     if a.cmd == "ssh":
         sys.exit(core.run_ssh(a.target, a.host, a.command))
     if a.cmd == "sftp":
