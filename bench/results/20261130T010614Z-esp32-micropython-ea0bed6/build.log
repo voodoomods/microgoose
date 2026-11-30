@@ -1,0 +1,456 @@
+micropython v1.29.0
+esp-idf v5.5.2
+xtensa-esp-elf-gcc (crosstool-NG esp-14.2.0_20251107) 14.2.0
+make: Entering directory '/root/mpy/micropython/ports/esp32'
+Use make V=1 or set BUILD_VERBOSE in your environment to increase build verbosity.
+Executing action: all (aliases: build)
+Running make in directory /root/mpy/build/micropython-esp32
+Executing "make -j 18 all"...
+make[1]: Entering directory '/root/mpy/build/micropython-esp32'
+make[2]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[  0%] Built target sections.ld.in
+[  0%] Built target memory.ld
+[  0%] Built target partition_table_bin
+[  0%] Built target _project_elf_src
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  1%] Built target micropy_extmod_btree
+[  1%] Performing build step for 'bootloader'
+make[4]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  1%] Built target __idf_ulp
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  1%] Built target BUILD_VERSION_HEADER
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[  1%] Built target __idf_esp_https_ota
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[5]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+[  1%] Built target _project_elf_src
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_log
+[  2%] Built target __idf_esp_http_server
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 17%] Built target __idf_esp_rom
+[  2%] Built target __idf_esp_http_client
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 18%] Built target __idf_esp_common
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  3%] Built target __idf_tcp_transport
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+[ 27%] Built target __idf_esp_hw_support
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 28%] Built target __idf_esp_system
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  3%] Built target __idf_esp_adc
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+[  4%] Built target __idf_esp-tls
+[ 36%] Built target __idf_efuse
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  4%] Built target __idf_http_parser
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[ 55%] Built target __idf_bootloader_support
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 57%] Built target __idf_esp_bootloader_format
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  5%] Built target __idf_driver
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+MPY main.py
+GEN /root/mpy/build/micropython-esp32/frozen_content.c
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 58%] Built target __idf_spi_flash
+[  5%] Built target BUILD_FROZEN_CONTENT
+[  5%] Built target __idf_esp_driver_twai
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+[  5%] Built target __idf_esp_driver_ledc
+[ 65%] Built target __idf_hal
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 68%] Built target __idf_micro-ecc
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  6%] Built target __idf_esp_driver_i2c
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+[  7%] Built target __idf_esp_driver_sdm
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[ 91%] Built target __idf_soc
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 94%] Built target __idf_xtensa
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  7%] Built target __idf_esp_driver_rmt
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 96%] Built target __idf_main
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  8%] Built target __idf_esp_driver_dac
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 98%] Built target bootloader.elf
+[  8%] Built target __idf_esp_driver_sdio
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[100%] Built target gen_project_binary
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  8%] Built target __idf_esp_driver_sdspi
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  8%] Built target __idf_esp_driver_sdmmc
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+Bootloader binary size 0x5950 bytes. 0x16b0 bytes (20%) free.
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target bootloader_check_size
+make[6]: Entering directory '/root/mpy/build/micropython-esp32/bootloader'
+[  8%] Built target __idf_sdmmc
+make[6]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[100%] Built target app
+make[5]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[4]: Leaving directory '/root/mpy/build/micropython-esp32/bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  8%] No install step for 'bootloader'
+[  8%] Built target __idf_esp_driver_i2s
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[  8%] Completed 'bootloader'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_driver_mcpwm
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target bootloader
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_driver_pcnt
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_gdbstub
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_driver_spi
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_wifi
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[  9%] Built target __idf_esp_coex
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 15%] Built target __idf_wpa_supplicant
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 15%] Built target __idf_esp_netif
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 21%] Built target __idf_lwip
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 21%] Built target __idf_vfs
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 22%] Built target __idf_esp_vfs_console
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 22%] Built target __idf_esp_phy
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 24%] Built target __idf_nvs_flash
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 25%] Built target __idf_esp_event
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 25%] Built target __idf_esp_driver_uart
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 25%] Built target __idf_esp_ringbuf
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 25%] Built target __idf_esp_driver_gptimer
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 25%] Built target __idf_esp_timer
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 26%] Built target __idf_cxx
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 27%] Built target __idf_pthread
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 28%] Built target __idf_newlib
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 29%] Built target __idf_freertos
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 32%] Built target __idf_esp_hw_support
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 32%] Built target __idf_esp_security
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 34%] Built target __idf_soc
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 34%] Built target __idf_heap
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 36%] Built target __idf_log
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 40%] Built target __idf_hal
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 41%] Built target __idf_esp_rom
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 41%] Built target __idf_esp_common
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 44%] Built target __idf_esp_system
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 46%] Built target __idf_spi_flash
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 47%] Built target __idf_esp_mm
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 48%] Built target __idf_bootloader_support
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 48%] Built target __idf_efuse
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 50%] Built target __idf_esp_partition
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 50%] Built target __idf_app_update
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 51%] Built target __idf_esp_bootloader_format
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 51%] Built target __idf_esp_app_format
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 52%] Built target mbedtls
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 53%] Built target mbedx509
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 60%] Built target mbedcrypto
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 60%] Built target p256m
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 60%] Built target everest
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 60%] Built target __idf_esp_pm
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 60%] Built target __idf_esp_driver_gpio
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 61%] Built target __idf_xtensa
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 61%] Built target __idf_nvs_sec_provider
+[ 62%] Built target __idf_esp_driver_touch_sens
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 63%] Built target __idf_app_trace
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 63%] Built target __idf_perfmon
+[ 63%] Built target __idf_protobuf-c
+[ 63%] Built target __idf_esp_driver_cam
+[ 63%] Built target __idf_json
+[ 63%] Built target __idf_rt
+[ 63%] Built target __idf_esp_https_server
+[ 64%] Built target __idf_wear_levelling
+[ 64%] Built target __idf_mqtt
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 64%] Built target __idf_spiffs
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 65%] Built target __idf_unity
+[ 66%] Built target __idf_espcoredump
+[ 67%] Built target __idf_esp_lcd
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 68%] Built target __idf_console
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 68%] Built target __idf_cmock
+[ 69%] Built target __idf_esp_eth
+[ 70%] Built target __idf_fatfs
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 70%] Built target __idf_espressif__lan867x
+[ 70%] Built target __idf_espressif__mdns
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 78%] Built target __idf_bt
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 79%] Built target __idf_esp_hid
+[ 80%] Built target __idf_protocomm
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[ 80%] Built target __idf_esp_local_ctrl
+[ 80%] Built target __idf_wifi_provisioning
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[ 81%] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/__/__/frozen_content.c.obj
+[ 81%] Linking C static library libmain.a
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target __idf_main
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[100%] Generating esp-idf/esp_system/ld/sections.ld
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target __ldgen_output_sections.ld
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[100%] Linking CXX executable micropython.elf
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target micropython.elf
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+[100%] Generating binary image from built executable
+esptool.py v4.14.0
+Creating esp32 image...
+Merged 2 ELF sections
+Successfully created esp32 image.
+Generated /root/mpy/build/micropython-esp32/micropython.bin
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target gen_project_binary
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+micropython.bin binary size 0x1a7c00 bytes. Smallest app partition is 0x1f0000 bytes. 0x48400 bytes (15%) free.
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target app_check_size
+make[3]: Entering directory '/root/mpy/build/micropython-esp32'
+make[3]: Leaving directory '/root/mpy/build/micropython-esp32'
+[100%] Built target app
+make[2]: Leaving directory '/root/mpy/build/micropython-esp32'
+make[1]: Leaving directory '/root/mpy/build/micropython-esp32'
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash --flash_mode dio --flash_size 4MB --flash_freq 40m 0x1000 ../../../build/micropython-esp32/bootloader/bootloader.bin 0x8000 ../../../build/micropython-esp32/partition_table/partition-table.bin 0x10000 ../../../build/micropython-esp32/micropython.bin
+or from the "/root/mpy/build/micropython-esp32" directory
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash "@flash_args"
+bootloader  @0x001000    22864  (    5808 remaining)
+partitions  @0x008000     3072  (    1024 remaining)
+application @0x010000  1735680  (  295936 remaining)
+total                  1801216
+make: Leaving directory '/root/mpy/micropython/ports/esp32'
+Activating ESP-IDF 5.5
+Setting IDF_PATH to '/root/mpy/esp-idf'.
+* Checking python version ... 3.12.3
+* Checking python dependencies ... OK
+* Deactivating the current ESP-IDF environment (if any) ... OK
+* Establishing a new ESP-IDF environment ... OK
+* Identifying shell ... bash
+* Detecting outdated tools in system ... OK - no outdated tools found
+* Shell completion ... Autocompletion code generated
+Found User C Module(s): 
+Updating submodules: lib/berkeley-db-1.xx lib/micropython-lib
+Checking lockfile contents...
+make[1]: warning: -j18 forced in submake: resetting jobserver mode.

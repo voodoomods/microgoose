@@ -259,6 +259,7 @@ The rest differs from C as MicroPython's defaults differ:
 | Periodic timer | ESP32s: GPTimer interrupt; H7: TIM5 interrupt | the ports' timer APIs. *ESP32s:* `machine.Timer(2)`, timer group 1's timer 0, the one C uses. Its callback is always soft: it runs when the interpreter next checks for pending callbacks (MicroPython has no hard timer callbacks there). *H7:* `pyb.Timer(5)`, a hard interrupt at MicroPython's TIM5 priority. The callback stamps the tick and sets an `asyncio.ThreadSafeFlag` |
 | Integers | `int32_t`, `uint32_t` | Python integers: small ones are tagged, those of 2^30 and over are heap-allocated big integers. CRC values and half the sort's values are that large |
 | Floating point | `f32` and `f64` as written | one float type, heap-allocated: **single precision on the ESP32s and double on the H7** (`@meta float_bits`). `mandel_f64` and `mandel_f32` run the same code in that type, and the arrays are `array('i')` and `array('f')` |
+| Floating point on the H7 | software (`c`) or hardware (`c-fpu`) | hardware: MicroPython's H743 builds use the double-precision FPU (`FPv5-D16` in the ELF's attributes), so `c-fpu` is the fair comparison there |
 | Memory | `malloc` | MicroPython's garbage-collected heap, in PSRAM on the S3 (the `SPIRAM_OCT` build puts it there). `@heap` is the free heap after `gc.collect()` |
 | Code location | flash, through the cache (ESP32s) | the interpreter and the frozen bytecode in flash, through the cache on the ESP32s |
 

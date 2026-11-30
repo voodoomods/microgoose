@@ -346,6 +346,147 @@ works around them (`board_h7.go`):
   These are multiples of the 8 KB goroutine stack. What holds them
   wasn't investigated.
 
+## MicroPython against C
+
+MicroPython runs the suite as Python: bytecode, `asyncio` tasks and a
+garbage-collected heap, on MicroPython 1.29.0 built for each board.
+[Methodology](methodology.md#micropython-benchmicropython) lists how it
+differs from C. Each board has 5 boots at `ea0bed6` for the bytecode build
+(`micropython`) and for the native-code one (`micropython-native`). Every
+result matches C's, except the scaling checks on the ESP32s (below).
+
+**Single precision on the ESP32s.** MicroPython's ESP32 builds have only
+`f32` floats. `scale_*` come out at 220,022 iterations against C's
+220,079, and the report flags them. `mandel_f64` happens to give C's
+59,272. Either way, the ESP32s' `mandel_f64` isn't the same computation
+as C's, whose doubles are software ones there: its ratio (13 on the S3) is
+`f32` in MicroPython against software `f64` in C. The H7's build has
+double precision in the FPU, so its floats are best set against `c-fpu`.
+
+**The WROOM runs at 160 MHz,** the default of MicroPython's
+`ESP32_GENERIC` build, as TinyGo's is. The S3 runs at 240 MHz.
+
+**Compute.** Two to three orders of magnitude behind C:
+
+| MicroPython ÷ C | S3 | WROOM (160 MHz) | H7 | H7 ÷ `c-fpu` |
+|---|---|---|---|---|
+| `crc32` | 520 | 809 | 366 | — |
+| `heapsort` | 245 | 394 | 293 | — |
+| `mandel_f32` | 305 | 474 | 13 | 185 |
+| `matmul_f32` | 543 | 579 | 36 | 315 |
+| `mandel_f64` | 13 (`f32` against software `f64`) | 22 (the same) | 9.1 | 98 |
+
+- **Big integers.** Python's integers have no fixed width. MicroPython
+  keeps those under 2^30 in the object pointer, and allocates larger ones
+  on the heap. The CRC register and half of the sort's values are larger,
+  so `crc32` and `heapsort` allocate as they go (from the source; not
+  profiled).
+- **Floats.** Every float result is a new heap object, so the
+  floating-point loops allocate at every operation too.
+
+**The native emitter** (`micropython-native`) gains little: 1.1 to 1.4
+times, and nothing on the WROOM's `heapsort`:
+
+| bytecode ÷ native | S3 | WROOM | H7 |
+|---|---|---|---|
+| `crc32` | 1.24 | 1.26 | 1.19 |
+| `heapsort` | 1.43 | 0.98 | 1.30 |
+| `mandel_f64` | 1.14 | 1.13 | 1.23 |
+| `matmul_f32` | 1.16 | 0.68 (see below) | 1.25 |
+
+Native code skips the bytecode dispatch, but each operation on an object
+still calls the runtime, and big integers and floats are still allocated
+(hypothesis, not profiled). `@micropython.viper`, which works on machine
+integers, isn't measured.
+
+**Tasks and queues.**
+
+| MicroPython ÷ C | S3 | WROOM | H7 |
+|---|---|---|---|
+| `spawn_wait` | 2.31 (187 vs 81 µs) | 9.96 (976 vs 98 µs) | **0.83** (78 vs 94 µs) |
+| `pingpong` | 69 | 120 | 82 |
+| `queue_2000` | 80 | 192 | 54 |
+
+- **Starting a task.** Creating and awaiting an `asyncio` task is cheaper
+  on the H7 than creating and deleting a FreeRTOS task.
+- **The WROOM is behind** the S3 by more than its clock: 5.2 times on
+  `spawn_wait` and 3.3 times on `queue_2000`, against 1.5 for the clock.
+  Its heap is 167 KB, against 8.3 MB on the S3. `queue_2000` holds 2000
+  messages at once, about 64 KB, so the collector would run during it
+  and mark them (hypothesis, not profiled).
+- **`pingpong` slows down until a collection.** On the H7 the round trip
+  grows from 183 µs to 1,113 µs over the first boot's 1,000 rounds, and the
+  median is 659 µs.
+  - *Why:* every `await` of a coroutine allocates a generator object of
+    more than one 16-byte block. MicroPython's allocator starts its
+    search for a multi-block object at the first free block, and moves
+    that start only after single-block allocations (`py/gc.c`). So each
+    allocation scans past the garbage left since the last collection.
+  - *Evidence:* the same loop on MicroPython's Unix port grows the same
+    way, and a `gc.collect()` every 300 rounds keeps it flat.
+
+**Timer wake-up.**
+- **Idle.** 169 µs on the H7, where the callback is a hard interrupt. On
+  the ESP32s it's 497 µs (S3) and 1,349 µs (WROOM), measured from the soft
+  callback, so the time from the interrupt to the callback isn't in them.
+  The ESP32s' tick gaps vary by up to ±0.9 ms (S3 `timer_idle_gap` min 58,
+  max 2,161 µs), which is the soft callback's timing, not the timer's.
+- **Busy worker.** It yields every 4,096 iterations. In MicroPython those
+  take about 9 ms on the H7, 28 ms on the S3 and 56 ms on the WROOM (from
+  the gaps below). On the H7 the tick waits for half that at the median,
+  4,445 µs. On the ESP32s the medians are 8,048 and 7,884 µs, because the
+  tick buffer caps the wait (next item).
+- **Ticks dropped on the ESP32s.** The callback keeps the last 16 ticks,
+  as the other builds' tick channel holds 16. A 28 ms or 56 ms wait
+  overflows it, and the 16 ticks kept wait 0 to 16 ms (max 15,967 and
+  16,034 µs). So every 17th gap is a hole: 12 ms on the S3 and 40 ms on
+  the WROOM (`timer_busy_gap` p99). On the H7 the 9 ms wait fits.
+  `timer_busy`'s check counts only receives that timed out, so it is 0.
+
+**Multicore.** None: `asyncio` runs every task on one core, so `scale_2w`
+and `scale_4w` take as long as `scale_1w` on every board.
+
+**Garbage collection.** A probe (not in the suite) timed it:
+- *H7:* a collection takes 1.1 ms on the full 494 KB heap and 0.95 ms on
+  an empty one. The longest pause in a loop that allocates floats is the
+  same 1.1 ms.
+- *S3:* the longest pause in that loop over 900,000 iterations is 644 µs,
+  on the 8.3 MB heap in PSRAM.
+
+**Results depend on what else is alive.** Each published build is
+consistent from boot to boot: each compute benchmark's boot medians are
+within 0.5% of each other, except `matmul_f32` on the WROOM. Between
+builds, though, they move:
+- *An A/B test on the S3,* with firmware that runs only the compute
+  benchmarks: deleting the CRC buffer and the sort array once they're
+  used (two `del` lines) makes `mandel_f64` 1.74 s instead of 2.06 s, and
+  `matmul_f32` 483 ms instead of 613 ms. `crc32`, which runs before them,
+  doesn't change. Each variant gave the same numbers on two builds.
+- *The trial runs* (`results/dev/*-micropython-*-trial`) had those `del`
+  lines. Their `mandel_f64` was 1.79 s on the S3 and 2.98 s on the WROOM,
+  against 2.21 s and 3.69 s published. On the H7 the difference was
+  0.5%.
+- *`matmul_f32` on the WROOM has two speeds,* chosen per boot: 829 ms in
+  four bytecode boots and 1,407 ms in the fifth; 661 ms in two native
+  boots and 1,229 ms in the other three. So its native median is slower
+  than the bytecode one, which is the luck of the boots, not the
+  emitter.
+
+  The published suite keeps the arrays until `compute()` returns, as
+  ordinary code would. What makes live arrays cost 6–27% in later code on the ESP32s, and not on the H7, wasn't found.
+
+**Memory and size.**
+- **Image.** 321 KB on the H7, 1.73 MB on the ESP32s, where MicroPython's
+  default build includes WiFi and Bluetooth (`CONFIG_BT_ENABLED`).
+- **Static RAM.** 53 KB on the S3 and 58 KB on the WROOM. On the H7 it's
+  280 KB, of which 256 KB are the Ethernet DMA buffers MicroPython's stm32
+  port reserves in D2 SRAM, unused here.
+- **Heap.** 494 KB on the H7, 8.3 MB on the S3 (PSRAM), 167 KB on the
+  WROOM. After `queue_2000` the free heap is lower than at the start by
+  8 KB on the H7, 76 KB on the S3 and 10 KB on the WROOM, and back after
+  `spawn_wait`. The 8 KB is the size of the 2000-slot queue's list. What
+  holds the rest wasn't investigated.
+
 ## Correctness issues found while measuring
 
 These issues were investigated after the baseline, apart from any
