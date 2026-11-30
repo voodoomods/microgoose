@@ -80,12 +80,16 @@ typedef struct blk { struct blk *next; } blk;
 
 static blk *volatile s_shared[CLASSES];     /* freed nodes, from any core */
 static blk *s_mine[CORES][CLASSES];         /* each core's, under its mask */
-static uint32_t s_hits[CORES];              /* likewise */
+static uint32_t s_hits[CORES], s_full[CORES];   /* likewise */
 
 /* The chunks, in the order they were taken. An entry is written before
-   the count that covers it, and never changes after. */
+   the count that covers it, and never changes after. s_lo and s_hi bound
+   them all: s_lo only goes down and s_hi only up, so a free that reads
+   one before a new chunk's update and the other after still sees a range
+   that holds every chunk its node could be from. */
 static struct { uintptr_t lo; uint32_t cls; } s_chunk[MG_QNODE_CHUNKS];
 static volatile uint32_t s_nchunks;
+static volatile uintptr_t s_lo = UINTPTR_MAX, s_hi;
 static volatile uint32_t s_fallbacks, s_large;
 
 static inline int cas_ptr(blk *volatile *p, blk *old, blk *new_) {
@@ -117,6 +121,8 @@ static void *grow(unsigned c) {
     if (i < MG_QNODE_CHUNKS) {
         s_chunk[i].lo = (uintptr_t)m;
         s_chunk[i].cls = c;
+        if ((uintptr_t)m < s_lo) s_lo = (uintptr_t)m;
+        if ((uintptr_t)m + MG_QNODE_CHUNK > s_hi) s_hi = (uintptr_t)m + MG_QNODE_CHUNK;
         fence();
         s_nchunks = i + 1;
         ok = 1;
@@ -158,20 +164,30 @@ void *mg_qnode_alloc(size_t n) {
     unsigned k = core();
     blk *b = s_mine[k][c];
     if (!b) b = take_all(&s_shared[c]);
+    int full = 0;
     if (b) {
         s_mine[k][c] = b->next;
         s_hits[k]++;
+    } else if (s_nchunks >= MG_QNODE_CHUNKS) {
+        s_full[k]++;             /* counted here, where it costs nothing */
+        full = 1;
     }
     portCLEAR_INTERRUPT_MASK_FROM_ISR(s);
     if (b) return b;
-    void *p = grow(c);
-    if (p) return p;
-    count(&s_fallbacks);
+    if (!full) {
+        void *p = grow(c);
+        if (p) return p;
+        count(&s_fallbacks);
+    }
     return malloc(n);
 }
 
 void mg_qnode_free(void *p) {
-    uintptr_t a = (uintptr_t)p;
+    uintptr_t a = (uintptr_t)p, lo = s_lo, hi = s_hi;
+    if (a - lo >= hi - lo) {                 /* outside every chunk */
+        free(p);
+        return;
+    }
     uint32_t n = s_nchunks;
     for (uint32_t i = 0; i < n; i++)
         if (a - s_chunk[i].lo < MG_QNODE_CHUNK) {
@@ -184,12 +200,15 @@ void mg_qnode_free(void *p) {
 }
 
 void mg_qnode_get_stats(mg_qnode_stats *s) {
-    uint32_t hits = 0;
-    for (unsigned k = 0; k < CORES; k++) hits += s_hits[k];
+    uint32_t hits = 0, full = 0;
+    for (unsigned k = 0; k < CORES; k++) {
+        hits += s_hits[k];
+        full += s_full[k];
+    }
     s->chunks = s_nchunks;
     s->max_chunks = MG_QNODE_CHUNKS;
     s->chunk_bytes = MG_QNODE_CHUNK;
     s->cached = hits + s_nchunks;            /* a new chunk's first node too */
-    s->fallbacks = s_fallbacks;
+    s->fallbacks = s_fallbacks + full;
     s->large = s_large;
 }
