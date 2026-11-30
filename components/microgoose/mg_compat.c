@@ -87,11 +87,18 @@ static uint8_t *mg_alloc_internal(size_t want) {
    internal RAM (tests/stress/spawn_costs.goose). So internal RAM first, on
    the data stacks' terms: while it leaves MG_INTERNAL_KEEP for ESP-IDF.
    A thread entry reserves its data stacks before its globals, so a
-   worker's own stacks come first. Without PSRAM, calloc is internal RAM
-   already. */
+   worker's own stacks come first. Without PSRAM (the WROOM's build has
+   CONFIG_SPIRAM but finds none), calloc is internal RAM already, and it's
+   left to choose as before. */
+#if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
+#endif
+
 void *mg_globals_alloc(size_t n) {
 #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
+    if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+    if (s_has_psram &&
+        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
         void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (p) return p;
     }
