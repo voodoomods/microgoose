@@ -135,7 +135,10 @@ for _impl in ("micropython", "micropython-native"):
         + (["bench/micropython/rtt.py", *MPY_BOARD_H7] if t == "h7" else []) for t in ("s3", "esp32", "h7")}
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
-_HOMES = sorted({str(Path.home()), Path.home().as_posix(), str(Path.home()).replace("\\", "\\\\")},
+_HOME = Path.home()
+# as Windows, Python and WSL (/mnt/c/...) write it
+_HOMES = sorted({str(_HOME), _HOME.as_posix(), str(_HOME).replace("\\", "\\\\"),
+                 *([f"/mnt/{_HOME.drive[0].lower()}{_HOME.as_posix()[2:]}"] if _HOME.drive else [])},
                 key=len, reverse=True)
 
 
@@ -412,7 +415,7 @@ def micropython_stage(impl: str, target: str) -> Path:
     (stage / "main.py").write_text(src, encoding="utf-8", newline="\n")
     mods = ["main.py"]
     if target == "h7":
-        shutil.copy2(BENCH / "micropython/rtt.py", stage / "rtt.py")
+        shutil.copy(BENCH / "micropython/rtt.py", stage / "rtt.py")   # a new mtime, so make rebuilds
         mods.append("rtt.py")
     (stage / "manifest.py").write_text('include("$(PORT_DIR)/boards/manifest.py")\n'
                                        + "".join(f'module("{m}")\n' for m in mods),
@@ -561,7 +564,7 @@ def main():
     ap.add_argument("--impl", choices=IMPLS, required=True)
     ap.add_argument("--boots", type=int, default=3)
     ap.add_argument("--seconds", type=float, default=None,
-                    help="per boot, at most (default 180; 1200 for MicroPython, an interpreter)")
+                    help="per boot, at most (default 180; 1800 for MicroPython, 16 min a boot on the WROOM)")
     ap.add_argument("--reserve", default="16K", help="Goose data stacks (as mg build)")
     ap.add_argument("--label", default="", help="appended to the run id")
     ap.add_argument("--only", choices=ONLY, default="",
@@ -577,7 +580,7 @@ def main():
     if a.only and not a.label:
         a.label = a.only
     if a.seconds is None:
-        a.seconds = 1200 if a.impl.startswith("micropython") else 180
+        a.seconds = 1800 if a.impl.startswith("micropython") else 180
 
     rev = git("rev-parse", "HEAD")
     # Changed sources make a run dirty; results from earlier runs don't.

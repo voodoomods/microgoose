@@ -1,19 +1,7 @@
-/* This file is part of the MicroPython project, http://micropython.org/
- * The MIT License (MIT)
- * Copyright (c) 2019 Damien P. George
+/* SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 VoodooMods
+ *
+ * MicroPython's build includes this file from the board folder. The DevEBox
+ * uses the VCC_GND_H743VI board's HAL configuration as it is: a 25 MHz HSE.
  */
-#ifndef MICROPY_INCLUDED_STM32H7XX_HAL_CONF_H
-#define MICROPY_INCLUDED_STM32H7XX_HAL_CONF_H
-
-// Oscillator values in Hz
-#define HSE_VALUE (25000000)
-#define LSE_VALUE (32768)
-#define EXTERNAL_CLOCK_VALUE (12288000)
-
-// Oscillator timeouts in ms
-#define HSE_STARTUP_TIMEOUT (5000)
-#define LSE_STARTUP_TIMEOUT (5000)
-
-#include "boards/stm32h7xx_hal_conf_base.h"
-
-#endif // MICROPY_INCLUDED_STM32H7XX_HAL_CONF_H
+#include "third_party/stm32h7xx_hal_conf.h"
