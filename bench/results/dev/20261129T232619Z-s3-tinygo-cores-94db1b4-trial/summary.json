@@ -1,0 +1,462 @@
+{
+  "clock_1000": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 875,
+      "p5": 875,
+      "p25": 875,
+      "median": 875,
+      "p75": 875,
+      "p90": 875,
+      "p99": 875,
+      "max": 875,
+      "mean": 875.0,
+      "stdev": 0.0,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        875,
+        875
+      ]
+    },
+    "boot_medians": [
+      875
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "crc32": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 888,
+      "p5": 888,
+      "p25": 888,
+      "median": 888,
+      "p75": 889,
+      "p90": 889,
+      "p99": 953,
+      "max": 953,
+      "mean": 892.667,
+      "stdev": 16.698,
+      "cv_pct": 1.87,
+      "median_ci95": [
+        888,
+        889
+      ]
+    },
+    "boot_medians": [
+      888
+    ],
+    "check": "2263583667",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "heapsort": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 2872,
+      "p5": 2872,
+      "p25": 2872,
+      "median": 2872,
+      "p75": 2873,
+      "p90": 2873,
+      "p99": 2874,
+      "max": 2874,
+      "mean": 2872.467,
+      "stdev": 0.64,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        2872,
+        2873
+      ]
+    },
+    "boot_medians": [
+      2872
+    ],
+    "check": "3556262628",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "mandel_f64": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 167962,
+      "p5": 167962,
+      "p25": 167962,
+      "median": 167963,
+      "p75": 167963,
+      "p90": 167963,
+      "p99": 167993,
+      "max": 167993,
+      "mean": 167964.533,
+      "stdev": 7.891,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        167962,
+        167963
+      ]
+    },
+    "boot_medians": [
+      167963
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "mandel_f32": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 8262,
+      "p5": 8262,
+      "p25": 8262,
+      "median": 8262,
+      "p75": 8262,
+      "p90": 8263,
+      "p99": 8276,
+      "max": 8276,
+      "mean": 8263.067,
+      "stdev": 3.595,
+      "cv_pct": 0.04,
+      "median_ci95": [
+        8262,
+        8262
+      ]
+    },
+    "boot_medians": [
+      8262
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "matmul_f32": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 1947,
+      "p5": 1947,
+      "p25": 1947,
+      "median": 1947,
+      "p75": 1948,
+      "p90": 1948,
+      "p99": 1953,
+      "max": 1953,
+      "mean": 1947.733,
+      "stdev": 1.534,
+      "cv_pct": 0.08,
+      "median_ci95": [
+        1947,
+        1948
+      ]
+    },
+    "boot_medians": [
+      1947
+    ],
+    "check": "5",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "queue_2000": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 11996,
+      "p5": 11996,
+      "p25": 11996,
+      "median": 11996,
+      "p75": 11997,
+      "p90": 11997,
+      "p99": 11997,
+      "max": 11997,
+      "mean": 11996.467,
+      "stdev": 0.516,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        11996,
+        11997
+      ]
+    },
+    "boot_medians": [
+      11996
+    ],
+    "check": "5997000",
+    "check_consistent": true,
+    "heap_after": [
+      304599
+    ]
+  },
+  "pingpong": {
+    "unit": "us",
+    "all": {
+      "n": 1000,
+      "min": 15,
+      "p5": 15,
+      "p25": 15,
+      "median": 15.0,
+      "p75": 16,
+      "p90": 16,
+      "p99": 16,
+      "max": 16,
+      "mean": 15.401,
+      "stdev": 0.49,
+      "cv_pct": 3.18,
+      "median_ci95": [
+        15.0,
+        15.0
+      ]
+    },
+    "boot_medians": [
+      15.0
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      304551
+    ]
+  },
+  "spawn_wait": {
+    "unit": "us",
+    "all": {
+      "n": 50,
+      "min": 55,
+      "p5": 55,
+      "p25": 55,
+      "median": 56.0,
+      "p75": 56,
+      "p90": 56,
+      "p99": 2118,
+      "max": 2118,
+      "mean": 96.96,
+      "stdev": 291.655,
+      "cv_pct": 300.8,
+      "median_ci95": [
+        55.0,
+        56.0
+      ]
+    },
+    "boot_medians": [
+      56.0
+    ],
+    "check": "50",
+    "check_consistent": true,
+    "heap_after": [
+      304551
+    ]
+  },
+  "scale_1w": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 617052,
+      "p5": 617052,
+      "p25": 617054,
+      "median": 617054,
+      "p75": 617054,
+      "p90": 617054,
+      "p99": 617057,
+      "max": 617057,
+      "mean": 617054.067,
+      "stdev": 0.961,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        617054,
+        617054
+      ]
+    },
+    "boot_medians": [
+      617054
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "scale_2w": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 315968,
+      "p5": 315968,
+      "p25": 315969,
+      "median": 315970,
+      "p75": 315971,
+      "p90": 315976,
+      "p99": 639404,
+      "max": 639404,
+      "mean": 337532.6,
+      "stdev": 83510.208,
+      "cv_pct": 24.74,
+      "median_ci95": [
+        315969,
+        315971
+      ]
+    },
+    "boot_medians": [
+      315970
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "scale_4w": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 315990,
+      "p5": 315990,
+      "p25": 315990,
+      "median": 315990,
+      "p75": 316000,
+      "p90": 475449,
+      "p99": 475451,
+      "max": 475451,
+      "mean": 337280.6,
+      "stdev": 56096.732,
+      "cv_pct": 16.63,
+      "median_ci95": [
+        315990,
+        316000
+      ]
+    },
+    "boot_medians": [
+      315990
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "scale_main": {
+    "unit": "us",
+    "all": {
+      "n": 15,
+      "min": 620575,
+      "p5": 620575,
+      "p25": 620575,
+      "median": 620576,
+      "p75": 620576,
+      "p90": 620576,
+      "p99": 620612,
+      "max": 620612,
+      "mean": 620578.133,
+      "stdev": 9.38,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        620575,
+        620576
+      ]
+    },
+    "boot_medians": [
+      620576
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "timer_idle_gap": {
+    "unit": "us",
+    "all": {
+      "n": 1000,
+      "min": 999,
+      "p5": 1000,
+      "p25": 1000,
+      "median": 1000.0,
+      "p75": 1000,
+      "p90": 1000,
+      "p99": 1001,
+      "max": 1001,
+      "mean": 999.999,
+      "stdev": 0.243,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        1000.0,
+        1000.0
+      ]
+    },
+    "boot_medians": [
+      1000.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "timer_idle_wake": {
+    "unit": "us",
+    "all": {
+      "n": 1000,
+      "min": 12,
+      "p5": 12,
+      "p25": 13,
+      "median": 13.0,
+      "p75": 13,
+      "p90": 13,
+      "p99": 13,
+      "max": 14,
+      "mean": 12.868,
+      "stdev": 0.342,
+      "cv_pct": 2.65,
+      "median_ci95": [
+        13.0,
+        13.0
+      ]
+    },
+    "boot_medians": [
+      13.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null
+    ]
+  },
+  "_heap": {
+    "start": [
+      304599
+    ],
+    "queue_2000": [
+      304599
+    ],
+    "pingpong": [
+      304551
+    ],
+    "spawn_wait": [
+      304551
+    ],
+    "timer_idle": [
+      304439
+    ]
+  },
+  "_meta": {
+    "impl": "tinygo",
+    "scheduler": "cores",
+    "cpu_mhz": "240",
+    "main_core": "0",
+    "hardware_threads": "2",
+    "queue_worker_core": "1 main_core 0"
+  }
+}
