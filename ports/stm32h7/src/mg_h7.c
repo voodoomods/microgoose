@@ -417,11 +417,36 @@ static int check_canaries(void) {
     return 1;
 }
 
+/* setjmp and longjmp with the FPU's callee-saved registers (see
+   mg_baremetal.h): r4-r11, sp and lr, then d8-d15. sp goes through ip,
+   since Thumb-2 can't store or load it in a register list. */
+__attribute__((naked, returns_twice)) int mg_setjmp(mg_jmp_buf env) {
+    (void)env;
+    __asm volatile("mov    ip, sp\n"
+                   "stmia  r0!, {r4-r11, ip, lr}\n"
+                   "vstmia r0, {d8-d15}\n"
+                   "movs   r0, #0\n"
+                   "bx     lr\n");
+}
+
+__attribute__((naked, noreturn)) void mg_longjmp(mg_jmp_buf env, int val) {
+    (void)env;
+    (void)val;
+    __asm volatile("ldmia  r0!, {r4-r11, ip, lr}\n"
+                   "vldmia r0, {d8-d15}\n"
+                   "mov    sp, ip\n"
+                   "movs   r0, r1\n"           /* setjmp returns val, or 1 for 0 */
+                   "it     eq\n"
+                   "moveq  r0, #1\n"
+                   "bx     lr\n");
+}
+
 static int native_guard_hit(uint32_t addr);
 static void fault_report(const char *kind) {
     uint32_t cfsr = SCB->CFSR, mmfar = SCB->MMFAR;
     int mmarvalid = (cfsr & SCB_CFSR_MMARVALID_Msk) != 0;
-    int stacking = (cfsr & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_MUNSTKERR_Msk)) != 0;
+    /* Stacking an exception frame, or its FPU part later (lazily), into a guard. */
+    int stacking = (cfsr & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_MUNSTKERR_Msk | SCB_CFSR_MLSPERR_Msk)) != 0;
     if ((mmarvalid && native_guard_hit(mmfar)) || stacking) {
         rtt_puts("\ngoose runtime error: native call stack overflow\n");
     } else if (mmarvalid) {

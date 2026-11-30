@@ -104,7 +104,7 @@ CONFIG_FILES = {
               "esp32": ["firmware/platformio.ini", "firmware/sdkconfig.esp32",
                         "components/microgoose/CMakeLists.txt"],
               "h7": ["ports/stm32h7/platformio.ini", "ports/stm32h7/include/FreeRTOSConfig.h",
-                     "ports/stm32h7/freertos.py"]},
+                     "ports/stm32h7/freertos.py", "ports/stm32h7/hardfloat.py"]},
     "c": {"s3": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32s3",
                  "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
           "esp32": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32",

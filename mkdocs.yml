@@ -47,6 +47,7 @@ nav:
       - Methodology: benchmarks/methodology.md
       - Results: benchmarks/results.md
       - Findings: benchmarks/findings.md
+      - Optimizations: benchmarks/optimizations.md
   - Contributing: contributing.md
 
 markdown_extensions:

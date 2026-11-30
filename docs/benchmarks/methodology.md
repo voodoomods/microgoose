@@ -19,7 +19,8 @@ arithmetic, and all four are in this repository.
 3. **Performance engineering.** Profile, then change one subsystem at a
    time and rerun the full suite after each change, together with the
    conformance tests (`tests/conformance.py`) and the stress tests. Each
-   change's measured effect is reported, regressions included.
+   change's measured effect is reported, regressions included, in
+   [Optimizations](optimizations.md).
 4. **Other languages.** Rust, TinyGo and MicroPython run the same workloads
    on the same boards: [Rust](#rust-benchrust),
    [TinyGo](#tinygo-benchtinygo) and [MicroPython](#micropython-benchmicropython).
@@ -33,7 +34,7 @@ they mean and the opportunities they point to.
 |---|---|---|---|
 | Board | N16R8 module, CH343 USB-UART | WROOM-32 module, CP210x USB-UART | DevEBox H743VITX, ST-Link |
 | Core | 2 × Xtensa LX7, 240 MHz | 2 × Xtensa LX6, 240 MHz | Cortex-M7, 400 MHz from HSI |
-| FPU | single precision | single precision | double precision (unused by default, see below) |
+| FPU | single precision | single precision | double precision (see below) |
 | RAM | 512 KB + 8 MB octal PSRAM | 520 KB, no PSRAM | 1 MB, with 128 KB DTCM |
 | RTOS | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | FreeRTOS 10.3.1 from STM32Cube |
 | Compiler | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 7.2.1 (arm-none-eabi) |
@@ -103,9 +104,11 @@ The C reference differs from Goose in these ways:
 
 The H7 C project has a second environment, `h743_fpu`. It is the same
 code built for the hardware double-precision FPU (`-mfpu=fpv5-d16
--mfloat-abi=hard`). MicroGoose's H7 build, like PlatformIO's default for
-the board, uses software floating point. The `c-fpu` column shows what
-that costs.
+-mfloat-abi=hard`). At `perf-baseline`, MicroGoose's H7 build used
+software floating point, like PlatformIO's default for the board, and the
+`c-fpu` column showed what that cost. Since the
+[first optimization](optimizations.md#1-the-h7s-fpu) it uses the FPU too,
+so `c-fpu` is the C to compare it with.
 
 ### Rust (`bench/rust/`)
 
@@ -378,7 +381,9 @@ Three options narrow a run:
 - `--label` names the run.
 - `--dir` saves the run in a subfolder of `bench/results/`, which the
   report doesn't read. The correctness investigation keeps its runs in
-  `bench/results/correctness/`.
+  `bench/results/correctness/`. `bench/results/before/` holds runs of main
+  just before an optimization, where main had changed since the last
+  published run.
 
 ## What this suite doesn't cover yet
 
