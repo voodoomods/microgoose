@@ -1,0 +1,21 @@
+diff --git a/ports/stm32h7/src/mg_h7.c b/ports/stm32h7/src/mg_h7.c
+index 2637f31..8017d2a 100644
+--- a/ports/stm32h7/src/mg_h7.c
++++ b/ports/stm32h7/src/mg_h7.c
+@@ -550,6 +550,16 @@ void __malloc_lock(struct _reent *r) { (void)r; if (tasks_on()) vTaskSuspendAll(
+ void __malloc_unlock(struct _reent *r) { (void)r; if (tasks_on()) (void)xTaskResumeAll(); }
+ void *pvPortMalloc(size_t n) { return malloc(n); }
+ void vPortFree(void *p) { free(p); }
++/* MEMSET EXPERIMENT BEGIN */
++__asm__(".syntax unified\n\t.thumb\n\t"
++        ".section .text.memset_exp,\"ax\",%progbits\n\t"
++        ".balign 8\n\t"
++        ""
++        ".global memset\n\t.type memset, %function\n\t.thumb_func\n"
++        "memset:\n\t"
++        "add r2, r0\n\tmov r3, r0\n1:\n\tcmp r3, r2\n\tbne 2f\n\tbx lr\n2:\n\t"
++        "strb.w r1, [r3], #1\n\tb 1b\n\t.size memset, .-memset\n\t.text\n");
++/* MEMSET EXPERIMENT END */
+ 
+ /* newlib-nano's realloc, in this toolchain, copies the new size out of the
+    old block when it moves one to grow it, so it reads past the old block's

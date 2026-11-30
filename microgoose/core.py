@@ -249,6 +249,30 @@ def small_stack_io(c: str) -> str:
     return IO_MARK + c
 
 
+SYNC_MARK = "/* microgoose: own-sync applied */\n"
+SYNC_AT = "#include <pthread.h>\n\ntypedef pthread_mutex_t gs_mutex;"
+
+
+def own_sync(c: str) -> str:
+    """Point the runtime's mutexes and condition variables at MicroGoose's.
+
+    The runtime locks a mutex twice and signals a condition variable once
+    for each queue message. ESP-IDF's pthread mutex is a FreeRTOS mutex, and
+    its signal takes a lock even when nobody waits; mg_sync.c makes the
+    uncontended cases one atomic operation each. The include goes right
+    after the runtime's <pthread.h>, so only the runtime's own calls change,
+    and only in a board's build (mg_prefix.h defines MICROGOOSE): the 32-bit
+    host build (tests/host32.py) keeps the PC's pthreads.
+    """
+    if SYNC_MARK in c[:400]:
+        return c
+    if c.count(SYNC_AT) != 1:
+        sys.exit("own_sync: the runtime's pthread mutexes were not where expected")
+    c = c.replace(SYNC_AT, SYNC_AT.replace(
+        "\n\n", '\n#ifdef MICROGOOSE\n#include "mg_sync.h"     /* mg_sync.c */\n#endif\n\n'))
+    return SYNC_MARK + c
+
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -277,11 +301,12 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
 def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
-    if version and version in head and PTR_MARK in head and IO_MARK in head:
+    if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
-    dst.write_text(small_stack_io(fix32(dst.read_text(encoding="utf-8"))), encoding="utf-8")
+    c = dst.read_text(encoding="utf-8")
+    dst.write_text(own_sync(small_stack_io(fix32(c))), encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
@@ -620,7 +645,7 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     if proj != FW:
         # PlatformIO ports outside ESP-IDF get their own copies (it mangles
         # ../.. include paths): the runtime in src/, shared headers in include/.
-        for f in (RUNTIME, COMP / "mg_fs.c"):
+        for f in (RUNTIME, COMP / "mg_fs.c", COMP / "mg_sync.c"):
             dst = proj / "src" / f.name
             if not dst.exists() or dst.read_bytes() != f.read_bytes():
                 shutil.copy(f, dst)
