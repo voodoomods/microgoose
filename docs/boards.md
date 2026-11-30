@@ -127,7 +127,9 @@ port provides:
 
 1. a PlatformIO project (`ports/<name>/platformio.ini`) that compiles
    `src/app.c` and `src/goose_runtime.c` with `-include mg_prefix.h` and
-   `-Dmain=goose_main`;
+   `-Dmain=goose_main`. PlatformIO doesn't see headers given with
+   `-include` and won't rebuild when they change, so add
+   `ports/stm32h7/forceinclude.py` as a `post:` extra script too;
 2. the POSIX pieces the runtime uses: `mmap`/`mprotect`/`munmap` for data
    stacks, `clock_gettime`, `nanosleep`, `sysconf`, and stubs for signals,
    `dl*` and (if there's no RTOS) pthreads. `ports/stm32h7/src/mg_h7.c` is a

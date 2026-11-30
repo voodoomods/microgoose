@@ -143,4 +143,5 @@ the spawning work (item 3): every spawn fills 33 KB one byte at a time.
   with `-include` changes (`mg_prefix.h` or `mg_baremetal.h`), because
   PlatformIO's dependency scanner doesn't see those headers. This change
   alters the compiler flags, which rebuilds everything, so it isn't
-  affected. It is a separate defect.
+  affected. It is a separate defect, fixed since by
+  `ports/stm32h7/forceinclude.py`.
