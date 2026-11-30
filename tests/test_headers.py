@@ -2,7 +2,8 @@
 # Copyright 2026 VoodooMods
 """Every source file carries the licence and copyright header, and the
 attribution files ship. Code vendored under a third_party/ folder keeps its
-own authors' notices instead, and NOTICE names it. Run: python -m pytest tests"""
+own authors' notices instead, and NOTICE names it. The run inputs saved under
+bench/results stay as they were built from. Run: python -m pytest tests"""
 import re
 import shutil
 import subprocess
@@ -26,8 +27,15 @@ def third_party(f: str) -> bool:
     return "third_party" in Path(f).parts
 
 
+def saved_result(f: str) -> bool:
+    """bench/results keeps copies of the files each run was built from, as
+    they were, generated and third-party ones included."""
+    return f.startswith("bench/results/")
+
+
 def test_every_source_file_has_the_header():
     missing = [f for f in tracked_files() if f.endswith(SOURCES) and not third_party(f)
+               and not saved_result(f)
                and not all(h in (ROOT / f).read_text(encoding="utf-8")[:400] for h in HEADER)]
     assert not missing, (
         "add these two comment lines at the top of each file listed:\n"
