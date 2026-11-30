@@ -376,7 +376,9 @@ starts 4 bytes past one (`0x08009ccc`).
   then registers to be woken by the next one. An event that comes in
   between wakes nobody, so the wait sleeps until the next 1 ms tick.
   That would be a defect in the port's `event_wait`, apart from the
-  locks. It isn't confirmed.
+  locks. It isn't confirmed here. It was afterwards, with a second
+  cause, and fixed in the port:
+  [findings, item 8](findings.md#correctness-issues-found-while-measuring).
 - **Size on the H7:** the image went from 56,612 to 56,660 bytes of
   flash, and static RAM from 53,580 to 53,588.
 
@@ -490,7 +492,8 @@ mg_sync none ended early. The findings list it as item 7.
   own.
 - **The H7's `event_wait`** may wake a tick late, as in
   `timer_busy_wake` above. That's for the port, to confirm and fix
-  apart from this change.
+  apart from this change. Done:
+  [findings, item 8](findings.md#correctness-issues-found-while-measuring).
 - **A message on the WROOM** takes 12.7 to 13.0 µs from a worker to main,
   about as long as `qput` and `qget` on one thread together (12.0 µs). On
   the S3 it takes 4.3 µs, less than half of that. On both boards the probe

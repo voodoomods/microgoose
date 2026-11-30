@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- On the STM32H7, `event_wait` no longer wakes a tick late. An event
+  that came while the wait was getting ready to sleep woke nobody, so
+  the wait slept until the next 1 ms tick. With workers running, the
+  waiting task, coming back down from the priority it waits at, could
+  also hand the CPU to a worker until the next tick: with two workers,
+  more than half the wakes came over 500 µs late, by up to 2 ms. `uart_read`, `can_send` and
+  `can_receive` wait the same way and are fixed with it.
+  `tests/stress/event_wake.goose` checks it.
 - Queues are faster on every board: the runtime's mutexes and condition
   variables are MicroGoose's own (`mg_sync.c`), in place of ESP-IDF's
   pthreads on the ESP32s and the port's FreeRTOS mutexes on the H7.

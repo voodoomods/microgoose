@@ -3,7 +3,8 @@
 /* FreeRTOS settings for the MicroGoose STM32H7 port. Goose threads are its
    tasks (see the pthread layer in mg_h7.c); they run at one priority,
    sharing the CPU in 1 ms time slices. A task waiting for an interrupt waits
-   one priority up, so the interrupt switches to it at once. */
+   one priority up, so the interrupt switches to it at once, and comes
+   back down without giving up the CPU (mg_h7.c, unboost). */
 #pragma once
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
@@ -48,7 +49,8 @@ void mg_rtos_assert(const char *file, int line);
 #define INCLUDE_xTaskGetCurrentTaskHandle       1
 #define INCLUDE_uxTaskGetStackHighWaterMark     0
 #define INCLUDE_vTaskPrioritySet                1
-#define INCLUDE_uxTaskPriorityGet               0
+#define INCLUDE_uxTaskPriorityGet               1
+#define INCLUDE_eTaskGetState                   1
 
 /* The H7 has 4 priority bits. The kernel runs at the lowest priority;
    interrupts at priority 3 to 15 may call the ...FromISR functions, and

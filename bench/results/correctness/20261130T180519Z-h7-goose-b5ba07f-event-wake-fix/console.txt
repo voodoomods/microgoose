@@ -1,0 +1,275 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include event_wake.h ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\event_wake.goose
+[mg] event_wake.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\mg_h7.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   3.2% (used 16568 bytes from 524288 bytes)
+Flash: [          ]   2.2% (used 46884 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 2.62 seconds =========================
+[mg] RTT console via ST-Link for up to 240s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 487 KB free)
+@sweep idle 0..1000000 ns step 2000: 500 offsets, 0 with late wakes; late 0 after the tick, 0 before it, 0 elsewhere, of 10000; worst 1 us
+@sweep idle 0..5000 ns step 10: 500 offsets, 0 with late wakes; late 0 after the tick, 0 before it, 0 elsewhere, of 10000; worst 2 us
+@late busy at_ns 4005 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 996007 late 6 of 20 worst_us 1006 other 0
+@late busy at_ns 998005 late 4 of 20 worst_us 1005 other 0
+@sweep busy 0..1000000 ns step 2000: 500 offsets, 3 with late wakes; late 10 after the tick, 10 before it, 0 elsewhere, of 10000; worst 1006 us
+@late busy at_ns 3287 late 7 of 20 worst_us 1000 other 0
+@late busy at_ns 3305 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3335 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3365 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3387 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3417 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3425 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3450 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3490 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3512 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3525 late 10 of 20 worst_us 1000 other 0
+@late busy at_ns 3567 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3587 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3610 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3640 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3667 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3685 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3712 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3740 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3765 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3785 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3805 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3842 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3860 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3885 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3900 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3932 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3965 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 3990 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4015 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4025 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4065 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4082 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4107 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4130 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4150 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4180 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4207 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4242 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4265 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4280 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4300 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4325 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4367 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4385 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4410 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4437 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4455 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4485 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4507 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4527 late 10 of 20 worst_us 999 other 0
+@late busy at_ns 4567 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4590 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4612 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4632 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4655 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4680 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4715 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4740 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4762 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4785 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4807 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4827 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4865 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4882 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4912 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4925 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4952 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 4985 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5015 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5030 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5065 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5085 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5105 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5127 late 10 of 20 worst_us 998 other 0
+@late busy at_ns 5152 late 8 of 20 worst_us 998 other 0
+@late busy at_ns 5187 late 2 of 20 worst_us 998 other 0
+@late busy at_ns 5215 late 3 of 20 worst_us 998 other 0
+@sweep busy 0..10000 ns step 25: 400 offsets, 78 with late wakes; late 760 after the tick, 0 before it, 0 elsewhere, of 8000; worst 1000 us
+@late busy at_ns 992077 late 3 of 20 worst_us 1011 other 0
+@late busy at_ns 992110 late 5 of 20 worst_us 1011 other 0
+@late busy at_ns 992135 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992165 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992185 late 6 of 20 worst_us 1011 other 0
+@late busy at_ns 992215 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992235 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992265 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992275 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992302 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992325 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992365 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992377 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992410 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992442 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992465 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992482 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992507 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992537 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992560 late 7 of 20 worst_us 1011 other 0
+@late busy at_ns 992582 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992612 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992625 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992662 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992685 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992712 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992735 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992750 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992792 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992802 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992837 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992855 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992877 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992915 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992925 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992955 late 7 of 20 worst_us 1010 other 0
+@late busy at_ns 992977 late 4 of 20 worst_us 1010 other 0
+@late busy at_ns 993007 late 2 of 20 worst_us 1010 other 0
+@late busy at_ns 995190 late 1 of 20 worst_us 1006 other 0
+@late busy at_ns 995200 late 3 of 20 worst_us 1006 other 0
+@late busy at_ns 995237 late 10 of 20 worst_us 1006 other 0
+@late busy at_ns 995260 late 10 of 20 worst_us 1006 other 0
+@late busy at_ns 995282 late 10 of 20 worst_us 1006 other 0
+@late busy at_ns 995305 late 8 of 20 worst_us 1006 other 0
+@late busy at_ns 995330 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995367 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995385 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995417 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995425 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995462 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995487 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995515 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995537 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995550 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 995580 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995610 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995625 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995667 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995682 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995700 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995735 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995767 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995775 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995817 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995840 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995865 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995887 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995902 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995925 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995955 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 995985 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996000 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996032 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996060 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996085 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996115 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996142 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996160 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996182 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996212 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996235 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996257 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996280 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996302 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996325 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996357 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996392 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996405 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996437 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996460 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996487 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996515 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996532 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996555 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 996582 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996605 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996630 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996667 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996680 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996712 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996735 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996765 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996785 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996810 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996825 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996865 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996877 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996900 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 996932 late 8 of 20 worst_us 1005 other 0
+@late busy at_ns 996955 late 10 of 20 worst_us 1005 other 0
+@late busy at_ns 996982 late 10 of 20 worst_us 1005 other 0
+@late busy at_ns 997005 late 10 of 20 worst_us 1005 other 0
+@late busy at_ns 997025 late 10 of 20 worst_us 1005 other 0
+@late busy at_ns 997067 late 10 of 20 worst_us 1006 other 0
+@late busy at_ns 997090 late 10 of 20 worst_us 1006 other 0
+@late busy at_ns 997117 late 8 of 20 worst_us 1006 other 0
+@late busy at_ns 997125 late 8 of 20 worst_us 1006 other 0
+@late busy at_ns 997162 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997175 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997217 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997240 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997250 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997285 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997305 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997337 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997367 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997392 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997410 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997442 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997467 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997482 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997507 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997530 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997552 late 7 of 20 worst_us 1006 other 0
+@late busy at_ns 997590 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997607 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997625 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997665 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997680 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997705 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997732 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997755 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997792 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997805 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997842 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997860 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997877 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997907 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997930 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 997965 late 6 of 20 worst_us 1005 other 0
+@late busy at_ns 997982 late 7 of 20 worst_us 1005 other 0
+@late busy at_ns 998007 late 5 of 20 worst_us 1005 other 0
+@sweep busy 990000..1000000 ns step 25: 400 offsets, 152 with late wakes; late 0 after the tick, 1067 before it, 0 elsewhere, of 8000; worst 1011 us
+@event_wake after_tick 770 idle_before_tick 0 elsewhere 0
+@slice busy_before_tick 1077
+@FAIL
+
+[microgoose] program exited with code 0 (heap in use 17144)
