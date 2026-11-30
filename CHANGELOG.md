@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The STM32H7 build recompiles the program, the runtime and the port when a
+  header they get with `-include` changes (`mg_prefix.h`, `mg_baremetal.h`,
+  or a header those include). It used to link the objects from before the
+  change.
 - The STM32H7 port uses the double-precision FPU. It used to be built for
   software floating point. Floating-point work now runs 5.9 to 15.6 times
   faster on the H7: Mandelbrot comes within 7% of C built for the FPU, and
