@@ -63,7 +63,8 @@ packages = ["microgoose"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-extend-exclude = ["tools", "build", "firmware/.pio", "ports/*/.pio", "bench/c/*/.pio"]
+extend-exclude = ["tools", "build", "firmware/.pio", "ports/*/.pio", "bench/c/*/.pio",
+                  "bench/results"]   # results keep copies of the sources they ran
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "I"]

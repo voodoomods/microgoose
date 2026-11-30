@@ -21,8 +21,8 @@ arithmetic, and all four are in this repository.
    conformance tests (`tests/conformance.py`) and the stress tests. Each
    change's measured effect is reported, regressions included.
 4. **Other languages.** Rust, TinyGo and MicroPython run the same workloads
-   on the same boards. Rust ([below](#rust-benchrust)) and TinyGo
-   ([below](#tinygo-benchtinygo)) are in. MicroPython comes next.
+   on the same boards: [Rust](#rust-benchrust),
+   [TinyGo](#tinygo-benchtinygo) and [MicroPython](#micropython-benchmicropython).
 
 [Results](results.md) holds the tables. [Findings](findings.md) holds what
 they mean and the opportunities they point to.
@@ -209,6 +209,79 @@ Building:
   OpenOCD look there. TinyGo's RTT drops what doesn't fit in its 1 KB
   buffer, so the board's `write` waits for room while the debugger is
   reading.
+
+### MicroPython (`bench/micropython/`)
+
+The MicroPython suite is written the way MicroPython is written: plain
+Python, with `asyncio` for concurrency. It is one file, `bench.py`, for
+every board.
+
+- **The firmware.** MicroPython 1.29.0, built from the release's source
+  for each board, with `bench.py` frozen in as `main.py`, so it runs at
+  boot. Everything else is MicroPython's default build for the board. The
+  benchmark adds no C code.
+- **Boards.**
+  - *S3:* `ESP32_GENERIC_S3` with the `SPIRAM_OCT` variant, the
+    firmware MicroPython offers for an N16R8 module.
+  - *WROOM:* `ESP32_GENERIC`.
+  - *H7:* a board of our own, `boards/DEVEBOX_H743`, because MicroPython
+    has none for the DevEBox. It is MicroPython's `VCC_GND_H743VI` board,
+    the same chip with a 25 MHz crystal too, set to 400 MHz with 2 flash
+    wait states as the C reference is. It has no USB and no internal-flash
+    filesystem.
+- **ESP-IDF.** 5.5.2, the version MicroPython 1.29 recommends. It isn't
+  the 6.1 that C and Goose use: MicroPython 1.29 supports 5.3 to 5.5.4.
+- **The H7 console.** MicroPython's stm32 port has no RTT. `rtt.py` writes
+  a SEGGER RTT control block from Python at the start of DTCM, where the C
+  and Rust builds put theirs, and attaches it to the REPL with
+  `os.dupterm`, so `print()` goes there. DTCM isn't cached, so the debugger
+  sees every write. It is free because the board has no internal-flash
+  filesystem: MicroPython's H743 builds use DTCM as that filesystem's
+  cache.
+- **`micropython-native`.** The same suite with `@micropython.native` on
+  the timed compute functions (the `# @native` lines in `bench.py`). It
+  compiles them to machine code instead of bytecode. It is one decorator
+  per function, MicroPython's documented first step for hot code, so it is
+  a variant and not a rewrite. `@micropython.viper`, which needs type
+  annotations and changes integer semantics, isn't measured.
+
+The rest differs from C as MicroPython's defaults differ:
+
+| | C | MicroPython |
+|---|---|---|
+| Execution | compiled at `-O2` | bytecode, interpreted (`micropython`), or native code for the compute functions (`micropython-native`) |
+| Clock | 240 MHz (ESP32s), 400 MHz (H7) | the board's default: **160 MHz on the WROOM** (`ESP32_GENERIC`), 240 MHz on the S3, 400 MHz on the H7 |
+| Cores used | both (ESP32s) | one: `asyncio` runs every task on the interpreter's own thread, which MicroPython pins to core 1 on the ESP32s |
+| Worker | FreeRTOS task, preempted at the end of a 1 ms slice | `asyncio` task: cooperative, runs until it awaits |
+| Queue | FreeRTOS queue | a 30-line bounded queue on two `asyncio.Event`s in `bench.py`, with the same capacity: MicroPython's `asyncio` has no queue |
+| Ending a worker | the joiner deletes the task | `await` on the task |
+| Busy worker in `timer_busy` | preempted | `await asyncio.sleep_ms(0)` every 4,096 iterations, where it checks whether to stop, as the C worker checks its queue |
+| Periodic timer | ESP32s: GPTimer interrupt; H7: TIM5 interrupt | the ports' timer APIs. *ESP32s:* `machine.Timer(2)`, timer group 1's timer 0, the one C uses. Its callback is always soft: it runs when the interpreter next checks for pending callbacks (MicroPython has no hard timer callbacks there). *H7:* `pyb.Timer(5)`, a hard interrupt at MicroPython's TIM5 priority. The callback stamps the tick and sets an `asyncio.ThreadSafeFlag` |
+| Integers | `int32_t`, `uint32_t` | Python integers: small ones are tagged, those of 2^30 and over are heap-allocated big integers. CRC values and half the sort's values are that large |
+| Floating point | `f32` and `f64` as written | one float type, heap-allocated: **single precision on the ESP32s and double on the H7** (`@meta float_bits`). `mandel_f64` and `mandel_f32` run the same code in that type, and the arrays are `array('i')` and `array('f')` |
+| Memory | `malloc` | MicroPython's garbage-collected heap, in PSRAM on the S3 (the `SPIRAM_OCT` build puts it there). `@heap` is the free heap after `gc.collect()` |
+| Code location | flash, through the cache (ESP32s) | the interpreter and the frozen bytecode in flash, through the cache on the ESP32s |
+
+The timer's stamp on the ESP32s is when the soft callback ran, not when
+the interrupt came. So `timer_*_wake` there leaves out the time from the
+interrupt to the callback, which on the H7 is part of the measurement.
+
+There is no optimizing compiler that could compute a result once for all
+15 repetitions, so the inputs need no `black_box`.
+
+Building:
+
+- **In WSL or Linux.** `bench/run.py --impl micropython` builds in a POSIX
+  shell: `BENCH_MICROPYTHON=wsl:<distro>` runs it in WSL. It clones
+  MicroPython at `v1.29.0` and ESP-IDF at `v5.5.2` into `~/mpy` when
+  they aren't there, and refuses a tree at another version. The H7 builds
+  with Ubuntu 24.04's `gcc-arm-none-eabi` (GCC 13.2).
+- **What it keeps.** `build/micropython/<impl>-<target>/` holds what was
+  frozen (`main.py`, `rtt.py`) with the manifest, and the ESP32s'
+  generated `sdkconfig`. The run keeps them in its `config/`.
+- **Flashing.** The ESP32s' `firmware.bin` starts with the bootloader, so
+  PlatformIO's `esptool` writes it at 0x1000 (WROOM) or 0x0 (S3). OpenOCD
+  programs the H7's ELF.
 
 ## Benchmarks
 
