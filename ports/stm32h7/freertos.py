@@ -9,8 +9,9 @@ Import("env")  # noqa: F821 (PlatformIO defines it)
 
 fw = env.PioPlatform().get_package_dir("framework-stm32cubeh7")  # noqa: F821
 rtos = join(fw, "Middlewares", "Third_Party", "FreeRTOS", "Source")
-# The build is soft-float (no FPU context to save), so the Cortex-M3 port
-# fits the M7; a hard-float build would need ARM_CM4F.
+# The H7 port is hard-float, so tasks need the ARM_CM4F port, which saves
+# a task's FPU registers when it has used them. A soft-float build (the
+# benchmarks' C reference) has no FPU state, and the Cortex-M3 port fits.
 hard = "-mfloat-abi=hard" in " ".join(env.get("CCFLAGS", []) + env.get("LINKFLAGS", []))  # noqa: F821
 port = join("portable", "GCC", "ARM_CM4F" if hard else "ARM_CM3")
 env.Append(CPPPATH=[join(rtos, "include"), join(rtos, port)])  # noqa: F821
