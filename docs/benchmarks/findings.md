@@ -604,11 +604,13 @@ is drafted. One doesn't happen on MicroGoose.
      in item 2 held one finished worker (16.5 KB) after 3 of 5 boots,
      against 1 of 5 for main. One boot ended `queue_2000` with 12 bytes
      less free, which these runs don't explain.
-   - **`abort_records` has changed since item 1's table.** On main as it
-     is now (40e2958), the 50 unwaited aborts keep 9,552 bytes and the 50
-     plain waits 9,944, with and without this fix: about 28 bytes more
-     per abort than the table. These runs don't show which change did it,
-     or why.
+   - **Where a program is built from matters to `abort_records`.** These
+     runs were built in git worktrees, main's and the fix's alike. There,
+     the 50 unwaited aborts keep 9,552 bytes and the 50 plain waits
+     9,944: 28 bytes more per abort than item 1's table, which was built
+     in the main checkout. Each kept message ends with the source file's
+     absolute path, and a worktree's path is 29 or 30 characters longer.
+     newlib-nano rounds a block up to 4 bytes, which makes that 28.
 
 ## What the baseline points to, largest gap first
 
