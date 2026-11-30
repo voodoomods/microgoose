@@ -17,6 +17,7 @@ firmware/src/mg_fs_image.c
 firmware/src/*.h
 ports/*/src/mg_fs.c
 ports/*/src/mg_sync.c
+ports/*/src/mg_qnode.c
 ports/*/src/mg_fs_image.c
 ports/*/src/*.h
 firmware/src/mg_config.c

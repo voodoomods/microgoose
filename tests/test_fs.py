@@ -71,6 +71,50 @@ def test_own_sync_refuses_unknown_runtime():
         mg.own_sync("int main(void) { return 0; }\n")
 
 
+# ---- own_qnode --------------------------------------------------------------
+QNODE_BITS = """\
+GS_API void gs_qlimit(gs_queue *q, int64_t n, const char *file, int line);
+GS_API void gs_qfree(gs_queue *q);
+
+GS_API uint8_t gs_qput(gs_queue *q, const void *data, int64_t size) {
+    gs_qnode *n = (gs_qnode *)malloc(sizeof(gs_qnode) + (size_t)size);
+    free(n);
+}
+"""
+
+
+def test_own_qnode_takes_qputs_nodes_from_the_cache():
+    c = mg.own_qnode(QNODE_BITS, runtime=True)
+    assert c.startswith(mg.QNODE_MARK)
+    body = c[len(mg.QNODE_MARK):]
+    # The include, and with it the free macro, comes before qput's frees.
+    assert body.index("GS_API void gs_qfree(gs_queue *q);") < body.index('#include "mg_qnode.h"') \
+        < body.index("GS_API uint8_t gs_qput(")
+    assert "(gs_qnode *)mg_qnode_alloc(sizeof(gs_qnode) + (size_t)size)" in body
+    assert "malloc(sizeof(gs_qnode)" not in body
+    # The host build, and a program without threads, keep malloc and free.
+    assert "#if defined(MICROGOOSE) && GS_NEED_THREADS" in body
+    assert "#define mg_qnode_alloc malloc" in body
+
+
+def test_own_qnode_in_a_program_only_includes():
+    c = mg.own_qnode(QNODE_BITS, runtime=False)
+    assert '#include "mg_qnode.h"' in c
+    assert "(gs_qnode *)malloc(sizeof(gs_qnode) + (size_t)size)" in c
+
+
+def test_own_qnode_is_idempotent():
+    once = mg.own_qnode(QNODE_BITS, runtime=True)
+    assert mg.own_qnode(once, runtime=True) == once
+
+
+def test_own_qnode_refuses_unknown_runtime():
+    with pytest.raises(SystemExit):
+        mg.own_qnode("int main(void) { return 0; }\n", runtime=False)
+    with pytest.raises(SystemExit):     # the declarations, but no qput malloc
+        mg.own_qnode("GS_API void gs_qfree(gs_queue *q);\n", runtime=True)
+
+
 # ---- collect_data / write_fs_image -------------------------------------------
 def test_data_named_relative_to_the_program(tmp_path):
     (tmp_path / "data/sub").mkdir(parents=True)
