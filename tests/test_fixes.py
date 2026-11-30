@@ -103,6 +103,36 @@ def test_fixes_apply_to_real_compiler_output(tmp_path):
 
 
 @needs_goose
+def test_queue_nodes_are_freed_through_the_cache(tmp_path):
+    """Every node free in the program and the runtime must come after the
+    include that makes free mg_qnode_free: a cache node given to the C
+    library's free would corrupt the heap."""
+    src = tmp_path / "q.goose"
+    src.write_text("struct Msg { v: i64 }\n"
+                   "thread_fn worker() { qput(Msg { v: 1 }); qput(Msg { v: 2 }); }\n"
+                   "fn main() {\n"
+                   "    let w = thread_spawn(worker);\n"
+                   "    let m = qget<Msg>();\n"
+                   "    thread_wait(w);\n"
+                   "    let n, ok = qpoll<Msg>();\n"
+                   "    print(m.v, n.v, ok);\n"
+                   "}\n", encoding="utf-8")
+    out = tmp_path / "q.c"
+    mg.generate_program(src, out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    inc = c.index('#include "mg_qnode.h"')
+    takes = [m.start() for m in re.finditer(r"= gs_q(get|wait|poll)\(", c)]
+    assert takes and min(takes) > inc
+    rt = tmp_path / "rt.c"
+    mg.generate_runtime(rt)
+    r = rt.read_text(encoding="utf-8")
+    inc = r.index('#include "mg_qnode.h"')
+    assert inc < r.index("GS_API uint8_t gs_qput(gs_queue *q, const void *data, int64_t size) {") \
+        < r.index("GS_API void gs_qfree(gs_queue *q) {")
+    assert "mg_qnode_alloc(sizeof(gs_qnode)" in r
+
+
+@needs_goose
 def test_runtime_version_matches_compiler(tmp_path):
     rt = tmp_path / "rt.c"
     mg.generate_runtime(rt)

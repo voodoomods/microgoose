@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Queue messages take their nodes from a cache (`mg_qnode.c`) on every
+  board, in place of `malloc` and `free`, for nodes up to 128 bytes. The
+  cache takes 512-byte chunks as it needs them, 8 at most (4 KB), and
+  keeps them until reset; past that, nodes come from `malloc` as before.
+  `queue_2000` now takes 0.50 of its time on the S3, 0.22 on the WROOM
+  and 0.985 on the H7, and `pingpong` 0.74, 0.71 and 0.82. With more
+  messages waiting than the cache holds, `qput` and `qget` cost up to 9%
+  more on the ESP32s. `tests/stress/qnode_stress.goose` checks the cache
+  under load.
 - On the STM32H7, `event_wait` no longer wakes a tick late. An event
   that came while the wait was getting ready to sleep woke nobody, so
   the wait slept until the next 1 ms tick. With workers running, the

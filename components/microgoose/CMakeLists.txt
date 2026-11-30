@@ -1,7 +1,7 @@
 # MicroGoose ESP-IDF component: the Goose runtime + POSIX shim + HAL.
 # goose_runtime.c is written by `goose --emit-runtime` (mg.py does it).
 idf_component_register(
-    SRCS "goose_runtime.c" "mg_compat.c" "mg_fs.c" "mg_fs_vfs.c" "mg_hal.c" "mg_main.c" "mg_sync.c"
+    SRCS "goose_runtime.c" "mg_compat.c" "mg_fs.c" "mg_fs_vfs.c" "mg_hal.c" "mg_main.c" "mg_sync.c" "mg_qnode.c"
          "mg_net.c" "mg_mqtt.c" "mg_ota.c" "mg_console.c"
          "mg_ssh.c" "mg_ssh_shell.c" "mg_sftp.c" "mg_ssh_esp.c"
          "third_party/monocypher/monocypher.c" "third_party/monocypher/monocypher-ed25519.c"

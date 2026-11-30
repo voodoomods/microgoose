@@ -273,6 +273,40 @@ def own_sync(c: str) -> str:
     return SYNC_MARK + c
 
 
+QNODE_MARK = "/* microgoose: own-qnode applied */\n"
+QNODE_AT = "GS_API void gs_qfree(gs_queue *q);\n"
+QNODE_INCLUDE = ("#if defined(MICROGOOSE) && GS_NEED_THREADS\n"
+                 '#include "mg_qnode.h"    /* mg_qnode.c */\n'
+                 "#else\n"
+                 "#define mg_qnode_alloc malloc\n"
+                 "#endif\n")
+QNODE_ALLOC = "(gs_qnode *)malloc(sizeof(gs_qnode) + (size_t)size)"
+
+
+def own_qnode(c: str, runtime: bool) -> str:
+    """Take queue nodes from MicroGoose's cache (mg_qnode.c).
+
+    qput mallocs a node for each message and the receiver frees it; on the
+    ESP32s that malloc and free cost several microseconds. The include goes
+    right after the runtime's queue declarations, in the runtime and in the
+    generated program alike (`runtime` says which this is), and makes every
+    free after it in that file mg_qnode_free, which knows the cache's nodes
+    by address and passes anything else to the C library. In the runtime,
+    qput's malloc becomes mg_qnode_alloc. Only a board's build with threads
+    sees the include: the host build keeps malloc and free.
+    """
+    if QNODE_MARK in c[:400]:
+        return c
+    if c.count(QNODE_AT) != 1:
+        sys.exit("own_qnode: the runtime's queue declarations were not where expected")
+    c = c.replace(QNODE_AT, QNODE_AT + QNODE_INCLUDE)
+    if runtime:
+        if c.count(QNODE_ALLOC) != 1:
+            sys.exit("own_qnode: qput's malloc was not where expected")
+        c = c.replace(QNODE_ALLOC, QNODE_ALLOC.replace("malloc(", "mg_qnode_alloc("))
+    return QNODE_MARK + c
+
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -294,19 +328,20 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    out.write_text(fix32(c), encoding="utf-8")
+    out.write_text(fix32(own_qnode(c, runtime=False)), encoding="utf-8")
     return c
 
 
 def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
-    if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK)):
+    if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK,
+                                                                QNODE_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
     c = dst.read_text(encoding="utf-8")
-    dst.write_text(own_sync(small_stack_io(fix32(c))), encoding="utf-8")
+    dst.write_text(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True), encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
@@ -645,7 +680,7 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     if proj != FW:
         # PlatformIO ports outside ESP-IDF get their own copies (it mangles
         # ../.. include paths): the runtime in src/, shared headers in include/.
-        for f in (RUNTIME, COMP / "mg_fs.c", COMP / "mg_sync.c"):
+        for f in (RUNTIME, COMP / "mg_fs.c", COMP / "mg_sync.c", COMP / "mg_qnode.c"):
             dst = proj / "src" / f.name
             if not dst.exists() or dst.read_bytes() != f.read_bytes():
                 shutil.copy(f, dst)
