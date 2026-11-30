@@ -490,13 +490,14 @@ builds, though, they move:
 ## Correctness issues found while measuring
 
 These issues were investigated apart from any performance work: the
-first four after the baseline, the fifth when a performance change made
-it show. The probes are in
+first four after the baseline, the last three when a performance
+change made them show. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
 [`bench/results/correctness/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness).
-Two were fixed in the H7 port. One has a fix in the ESP32 port that these
-runs can't confirm. One is in the Goose runtime, and a report for upstream
+Two were fixed in the H7 port, and two by the runtime's own locks, one
+on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
+confirm. One is in the Goose runtime, and a report for upstream
 is drafted. One doesn't happen on MicroGoose.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
@@ -611,14 +612,53 @@ is drafted. One doesn't happen on MicroGoose.
      in the main checkout. Each kept message ends with the source file's
      absolute path, and a worktree's path is 29 or 30 characters longer.
      newlib-nano rounds a block up to 4 bytes, which makes that 28.
+6. **Timed queue waits stopped working once the wall clock was set, on
+   the ESP32s (fixed).** After `ntp_sync` sets the wall clock,
+   `qget<T>(ms)` can't receive a message during its wait.
+   - **Cause.** The runtime gives a timed wait its deadline on the
+     monotonic clock, which counts from boot. ESP-IDF's
+     `pthread_cond_timedwait` compares it with the wall clock, by which it
+     has long passed, and returns at once without letting go of the
+     queue's mutex. The runtime finds time left on its own clock and waits
+     again, so it spins, holding the mutex, until the deadline.
+   - **Test.** In `wall_clock.goose`, after the set, main's 500 ms wait
+     for a message sent at 20 ms ran its full 500 ms on both ESP32s, and
+     the message was found afterwards.
+   - **Fix.** It came with the runtime's own locks
+     ([Optimizations](optimizations.md#2-queues-the-runtimes-locks)), whose
+     timed waits use the monotonic clock. With them the message arrives
+     after 20.1 ms on the S3 and 19.5 ms on the WROOM.
+7. **Timed waits could end before their deadline on the H7 (fixed).** The
+   H7 port's `pthread_cond_timedwait` turned the time left into 1 ms ticks,
+   and counted ticks from when it started. When a tick came just after it
+   started, the wait returned `ETIMEDOUT` up to a tick before the deadline.
+   POSIX says it times out only once the deadline has passed.
+   - **Test.** `sync_stress.goose`'s timed waits, built for main with the
+     port's own functions, in three runs
+     ([`bench/results/probes/20261130-h7-timed-waits/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-h7-timed-waits)).
+     51 of 60 waits ended early in each run. 1 ms waits ended after 114
+     to 999 µs, 3 ms waits after 2,142 to 2,996, and 7 ms waits after
+     6,092 to 6,996.
+   - **Effect.** The runtime's queue waits check the deadline on their own
+     clock and wait again, so a Goose `qget<T>(ms)` didn't end early:
+     on main, `qget<T>(15)` timed out after 15.1 and 15.2 ms. C code that
+     a program calls, and that waits with `pthread_cond_timedwait`, saw
+     the early timeouts.
+   - **Fix.** It came with the runtime's own locks, whose timed waits end
+     only after the deadline. None of the 60 ended early. The latest
+     ended 1,002 µs after its deadline, on the tick after it.
 
 ## What the baseline points to, largest gap first
 
 1. The H7's FPU: 8.6 to 14 times on floating-point work. Done: see
    [Optimizations](optimizations.md#1-the-h7s-fpu).
-2. Typed queues: 5 to 18 times C.
+2. Typed queues: 5 to 18 times C. The locks are done: see
+   [Optimizations](optimizations.md#2-queues-the-runtimes-locks).
+   They're now 2.4 times C on the S3, 5.4 on the WROOM and 2.4 on the
+   H7. The allocator is next.
 3. Spawning on the S3: 18 times C, and 5 times the WROOM's own time.
-4. The round trip through queues: 2 to 4.7 times C.
+4. The round trip through queues: 2 to 4.7 times C. After the locks, 2.5
+   on both ESP32s and 1.4 on the H7.
 5. Bounds-checked, `i64`-indexed loops: `heapsort` about 2 times C,
    `matmul_f32` about 3 times on the ESP32s.
 6. The H7's `micros()`: 2.9 times C's read.
