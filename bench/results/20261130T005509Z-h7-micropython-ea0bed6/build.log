@@ -1,0 +1,15 @@
+micropython v1.29.0
+arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009
+make: Entering directory '/root/mpy/micropython/ports/stm32'
+Use make V=1 or set BUILD_VERBOSE in your environment to increase build verbosity.
+MPY main.py
+MPY rtt.py
+GEN /root/mpy/build/micropython-h7/frozen_content.c
+CC /root/mpy/build/micropython-h7/frozen_content.c
+LINK /root/mpy/build/micropython-h7/firmware.elf
+   text	   data	    bss	    dec	    hex	filename
+ 320636	     72	 282344	 603052	  933ac	/root/mpy/build/micropython-h7/firmware.elf
+GEN /root/mpy/build/micropython-h7/firmware.bin
+GEN /root/mpy/build/micropython-h7/firmware.hex
+GEN /root/mpy/build/micropython-h7/firmware.dfu
+make: Leaving directory '/root/mpy/micropython/ports/stm32'

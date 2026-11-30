@@ -78,7 +78,8 @@ def toolchain(strings: list[str]) -> str:
             found[m.group(2)] = m.group(1)
     vers = sorted(found, key=lambda v: [int(x) for x in re.findall(r"\d+", v)[:3]], reverse=True)
     tinygo = sorted({m.group(1) for t in strings if (m := re.match(r"TinyGo version (\S+)", t))})
-    return ", ".join([*(f"TinyGo {v}" for v in tinygo),
+    mpy = sorted({m.group(1) for t in strings if (m := re.match(r"MicroPython v(\d\S*)", t))})
+    return ", ".join([*(f"TinyGo {v}" for v in tinygo), *(f"MicroPython {v}" for v in mpy),
                       *(f"{'GCC' if found[v] not in ('rustc', 'clang') else found[v]} {v}"
                         + (f" ({found[v]})" if found[v] not in ("rustc", "clang") else "") for v in vers)])
 

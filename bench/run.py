@@ -74,10 +74,28 @@ IMPLS = {
                      "args": {"s3": ["-target", "esp32s3-generic", "-serial", "uart",
                                      "-scheduler", "cores"]}},
 }
+for _impl in ("micropython", "micropython-native"):
+    # MicroPython built from its release with the suite frozen in as main.py
+    # (see micropython_build); -native compiles the workloads with
+    # @micropython.native
+    IMPLS[_impl] = {"project": {t: BENCH / "micropython" for t in ("s3", "esp32", "h7")}}
 TINYGO_FILES = ["bench/tinygo/go.mod", "bench/tinygo/main.go", "bench/tinygo/sched_tasks.go",
                 "bench/tinygo/sched_cores.go"]
-# Where the ROM loads TinyGo's image from: TinyGo's image takes the bootloader's place.
+# Where the ROM loads a whole-flash image from (bootloader first): TinyGo's
+# image and MicroPython's firmware.bin both start with the bootloader.
 TINYGO_FLASH_AT = {"s3": "0x0", "esp32": "0x1000"}
+
+# MicroPython: the release, the ESP-IDF version its esp32 port recommends,
+# and the board each target builds (MicroPython's own on the ESP32s, ours on
+# the H7: MicroPython has no DevEBox board).
+MPY = {"tag": "v1.29.0", "idf": "v5.5.2",
+       "port": {"s3": "esp32", "esp32": "esp32", "h7": "stm32"},
+       "board": {"s3": ["BOARD=ESP32_GENERIC_S3", "BOARD_VARIANT=SPIRAM_OCT"],
+                 "esp32": ["BOARD=ESP32_GENERIC"],
+                 "h7": ["BOARD_DIR={bench}/micropython/boards/DEVEBOX_H743"]}}
+MPY_BOARD_H7 = ["bench/micropython/boards/DEVEBOX_H743/mpconfigboard.h",
+                "bench/micropython/boards/DEVEBOX_H743/mpconfigboard.mk",
+                "bench/micropython/boards/DEVEBOX_H743/stm32h7xx_hal_conf.h"]
 
 # The files that decide how a build runs, kept with its results.
 CONFIG_FILES = {
@@ -110,9 +128,17 @@ CONFIG_FILES["tinygo"] = {
     "h7": [*TINYGO_FILES, "bench/tinygo/board_h7.go", "bench/tinygo/h7/board_devebox_h743.go",
            "bench/tinygo/h7/devebox-h743.json"]}
 CONFIG_FILES["tinygo-cores"] = {"s3": CONFIG_FILES["tinygo"]["s3"]}
+for _impl in ("micropython", "micropython-native"):
+    # main.py and manifest.py as frozen, and the ESP32s' generated sdkconfig
+    CONFIG_FILES[_impl] = {
+        t: [f"build/micropython/{_impl}-{t}/{f}" for f in ("main.py", "manifest.py", "sdkconfig")]
+        + (["bench/micropython/rtt.py", *MPY_BOARD_H7] if t == "h7" else []) for t in ("s3", "esp32", "h7")}
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
-_HOMES = sorted({str(Path.home()), Path.home().as_posix(), str(Path.home()).replace("\\", "\\\\")},
+_HOME = Path.home()
+# as Windows, Python and WSL (/mnt/c/...) write it
+_HOMES = sorted({str(_HOME), _HOME.as_posix(), str(_HOME).replace("\\", "\\\\"),
+                 *([f"/mnt/{_HOME.drive[0].lower()}{_HOME.as_posix()[2:]}"] if _HOME.drive else [])},
                 key=len, reverse=True)
 
 
@@ -137,30 +163,38 @@ def toolchain_strings(elf: Path) -> list[str]:
     """The compiler and linker identification strings in the ELF's .comment
     section and elsewhere: what actually built the image."""
     data = elf.read_bytes()
-    found = re.findall(rb"(?:GCC: |rustc version |clang version |Linker: |TinyGo )[ -~]{4,120}", data)
+    found = re.findall(rb"(?:GCC: |rustc version |clang version |Linker: |TinyGo |MicroPython v)[ -~]{4,120}",
+                       data)
     return sorted({f.decode("ascii", "replace") for f in found})
+
+
+# Address windows the ESP32s read from flash through the cache: data and code
+# (ESP32, ESP32-S3).
+FLASH_MAPPED = [(0x3F400000, 0x3F800000), (0x400C2000, 0x40C00000),
+                (0x3C000000, 0x3E000000), (0x42000000, 0x44000000)]
 
 
 def elf_sizes(elf: Path) -> dict:
     """Flash and static RAM from a 32-bit little-endian ELF's sections, as
     `size` and PlatformIO count them: flash is what's stored (code,
     constants, initial data), static RAM what's writable (data, bss). Not
-    counted as RAM: esp-hal's *_dummy sections, which only reserve address
-    space, and .stack, the rest of RAM given to the stack."""
+    counted as RAM: the dummy sections of esp-hal and ESP-IDF, which only
+    reserve address space; .stack, the rest of RAM given to the stack; and
+    sections the ESP32s map from flash, which ESP-IDF marks writable."""
     d = elf.read_bytes()
     shoff, = struct.unpack_from("<I", d, 0x20)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x2E)
     secs = [struct.unpack_from("<IIIIII", d, shoff + i * shentsize) for i in range(shnum)]
     names = secs[shstrndx][4]
     flash = ram = 0
-    for name_off, typ, flags, _, _, size in secs:
+    for name_off, typ, flags, addr, _, size in secs:
         name = d[names + name_off:d.index(b"\0", names + name_off)].decode("ascii", "replace")
-        if not flags & 0x2 or name.endswith("_dummy"):     # SHF_ALLOC
+        if not flags & 0x2 or "dummy" in name:             # SHF_ALLOC
             continue
         if typ != 8:                 # SHT_NOBITS takes no flash
             flash += size
-        if flags & 0x1 and name != ".stack":               # SHF_WRITE
-            ram += size
+        if flags & 0x1 and name != ".stack" and not any(lo <= addr < hi for lo, hi in FLASH_MAPPED):
+            ram += size              # SHF_WRITE
     return {"flash": {"used": flash, "of": None}, "ram": {"used": ram, "of": None}}
 
 
@@ -351,6 +385,83 @@ def tinygo_build(impl: str, target: str) -> tuple[subprocess.CompletedProcess, P
     return r, elf
 
 
+def posix_path(p: Path, wsl: bool) -> str:
+    """p as the shell that builds sees it: /mnt/c/... in WSL."""
+    p = p.resolve()
+    return f"/mnt/{p.drive[0].lower()}{p.as_posix()[2:]}" if wsl else p.as_posix()
+
+
+def posix_run(script: str, how: str) -> subprocess.CompletedProcess:
+    """A bash script, run locally or, for how = wsl:<distro>, in WSL. The
+    script goes on stdin, as bytes: wsl.exe mangles a $ in its command line,
+    and text mode on Windows would end each line with a CR bash keeps."""
+    cmd = ["wsl.exe", "-d", how[4:], "--", "bash", "-ls"] if how.startswith("wsl:") else ["bash", "-ls"]
+    r = subprocess.run(cmd, input=script.encode(), capture_output=True)
+    return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
+                                       r.stderr.decode("utf-8", "replace"))
+
+
+def micropython_stage(impl: str, target: str) -> Path:
+    """What the firmware freezes, in build/micropython/<impl>-<target>/:
+    bench.py as main.py (with @micropython.native for -native), rtt.py on
+    the H7, and the manifest, which adds them to the board's own."""
+    stage = ROOT / "build/micropython" / f"{impl}-{target}"
+    stage.mkdir(parents=True, exist_ok=True)
+    src = (BENCH / "micropython/bench.py").read_text(encoding="utf-8")
+    if impl == "micropython-native":
+        assert src.count("\n# @native\n") and src.count("NATIVE = False") == 1
+        src = src.replace("\n# @native\n", "\n@micropython.native\n")
+        src = src.replace("NATIVE = False", "NATIVE = True")
+    (stage / "main.py").write_text(src, encoding="utf-8", newline="\n")
+    mods = ["main.py"]
+    if target == "h7":
+        shutil.copy(BENCH / "micropython/rtt.py", stage / "rtt.py")   # a new mtime, so make rebuilds
+        mods.append("rtt.py")
+    (stage / "manifest.py").write_text('include("$(PORT_DIR)/boards/manifest.py")\n'
+                                       + "".join(f'module("{m}")\n' for m in mods),
+                                       encoding="utf-8", newline="\n")
+    return stage
+
+
+def micropython_build(impl: str, target: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """Builds MicroPython's release for the board with the suite frozen in,
+    in a POSIX shell: BENCH_MICROPYTHON=wsl:<distro> builds in WSL. The
+    MicroPython tree is BENCH_MPY_SRC (default ~/mpy/micropython) and
+    ESP-IDF is BENCH_IDF (default ~/mpy/esp-idf); each is cloned at its
+    pinned version if it isn't there, and refused if it's at another."""
+    stage = micropython_stage(impl, target)
+    how = os.environ.get("BENCH_MICROPYTHON", "")
+    wsl = how.startswith("wsl:")
+    port, tag, idf = MPY["port"][target], MPY["tag"], MPY["idf"]
+    board = " ".join(b.format(bench=posix_path(BENCH, wsl)) for b in MPY["board"][target])
+    out, st = f"$HOME/mpy/build/{impl}-{target}", posix_path(stage, wsl)
+    sh = ["set -e",
+          'M="${BENCH_MPY_SRC:-$HOME/mpy/micropython}"',
+          f'[ -d "$M" ] || git clone -q --depth 1 --branch {tag} '
+          'https://github.com/micropython/micropython.git "$M"',
+          'cd "$M"',
+          f'[ "$(git describe --tags --exact-match)" = "{tag}" ] || {{ echo "$M is not at {tag}"; exit 1; }}',
+          'echo "micropython $(git describe --tags --dirty)"',
+          "make -s -C mpy-cross >/dev/null"]
+    if port == "esp32":
+        sh += ['I="${BENCH_IDF:-$HOME/mpy/esp-idf}"',
+               f'[ -d "$I" ] || {{ git clone -q --depth 1 -b {idf} --recursive --shallow-submodules '
+               'https://github.com/espressif/esp-idf.git "$I" && "$I/install.sh" esp32,esp32s3; }',
+               f'[ "$(git -C "$I" describe --tags)" = "{idf}" ] || {{ echo "$I is not at {idf}"; exit 1; }}',
+               '. "$I/export.sh" >/dev/null',
+               'echo "esp-idf $(git -C "$I" describe --tags)"',
+               "xtensa-esp-elf-gcc --version | head -1"]
+    else:
+        sh.append("arm-none-eabi-gcc --version | head -1")
+    sh += [f"make -C ports/{port} {board} submodules >/dev/null",
+           f'make -C ports/{port} -j"$(nproc)" {board} BUILD="{out}" FROZEN_MANIFEST="{st}/manifest.py"']
+    elf = "micropython.elf" if port == "esp32" else "firmware.elf"
+    sh += [f'cp "{out}/{elf}" "{st}/firmware.elf"', f'cp "{out}/firmware.bin" "{st}/firmware.bin"']
+    if port == "esp32":
+        sh.append(f'cp "{out}/sdkconfig" "{st}/sdkconfig"')
+    return posix_run("\n".join(sh) + "\n", how), stage / "firmware.elf"
+
+
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
           out: Path | None = None) -> tuple[Path, str, Path]:
     """Builds; returns the ELF, the build log and the project directory."""
@@ -360,6 +471,9 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None,
     elif impl.startswith("tinygo"):
         proj = IMPLS[impl]["project"][target]
         r, elf = tinygo_build(impl, target)
+    elif impl.startswith("micropython"):
+        proj = IMPLS[impl]["project"][target]
+        r, elf = micropython_build(impl, target)
     elif impl == "goose":
         mg.ensure_goose()
         mg.emit(src, reserve, False, target)
@@ -390,7 +504,7 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
         r = subprocess.run([str(tool), "--chip", chip, "--port", mg.find_port(),
                             "--baud", "921600", "write-flash", "0x0", f"{elf}.merged.bin"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
-    elif impl.startswith("tinygo"):
+    elif impl.startswith(("tinygo", "micropython")):
         r = subprocess.run([str(tool), "--chip", chip, "--port", mg.find_port(), "--baud", "921600",
                             "write-flash", TINYGO_FLASH_AT[target], str(elf.with_suffix(".bin"))],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -449,7 +563,8 @@ def main():
     ap.add_argument("--target", choices=mg.TARGETS, required=True)
     ap.add_argument("--impl", choices=IMPLS, required=True)
     ap.add_argument("--boots", type=int, default=3)
-    ap.add_argument("--seconds", type=float, default=180, help="per boot, at most")
+    ap.add_argument("--seconds", type=float, default=None,
+                    help="per boot, at most (default 180; 1800 for MicroPython, 16 min a boot on the WROOM)")
     ap.add_argument("--reserve", default="16K", help="Goose data stacks (as mg build)")
     ap.add_argument("--label", default="", help="appended to the run id")
     ap.add_argument("--only", choices=ONLY, default="",
@@ -464,6 +579,8 @@ def main():
         sys.exit("--only is for the Goose implementation")
     if a.only and not a.label:
         a.label = a.only
+    if a.seconds is None:
+        a.seconds = 1800 if a.impl.startswith("micropython") else 180
 
     rev = git("rev-parse", "HEAD")
     # Changed sources make a run dirty; results from earlier runs don't.
@@ -482,6 +599,8 @@ def main():
             elf = proj / IMPLS["rust"]["elf"][a.target]
         elif a.impl.startswith("tinygo"):
             elf = proj / "build" / f"bench-{a.impl}-{a.target}.elf"
+        elif a.impl.startswith("micropython"):
+            elf = ROOT / "build/micropython" / f"{a.impl}-{a.target}" / "firmware.elf"
     else:
         src = goose_source(out, a.only) if a.impl == "goose" else None
         elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out)
@@ -503,6 +622,9 @@ def main():
                   "elf_sections": None if a.impl == "goose" or a.impl.startswith("c") else elf_sizes(elf)},
         "packages": package_versions(),
         "crates": cargo_crates(proj) if a.impl == "rust" else None,
+        "micropython_build": ({"release": MPY["tag"], "board": MPY["board"][a.target],
+                               "esp_idf": MPY["idf"] if MPY["port"][a.target] == "esp32" else None}
+                              if a.impl.startswith("micropython") else None),
         "host": {"os": platform.platform(), "python": platform.python_version()},
         "board": board_usb(a.target),
         "boots": a.boots,

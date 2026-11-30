@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Benchmarks in MicroPython on all three boards (`bench/micropython/`),
+  on MicroPython 1.29.0: the same workloads and checks, with `asyncio`
+  tasks, frozen into firmware built from MicroPython's source.
+  `bench/run.py --impl micropython` builds it (in WSL with
+  `BENCH_MICROPYTHON=wsl:<distro>`) and flashes it; `--impl
+  micropython-native` compiles the workloads with `@micropython.native`.
+  The H7 build has a DevEBox board definition and an RTT console written
+  in Python. The findings compare them with C.
 - Benchmarks in Go on all three boards (`bench/tinygo/`), built with
   TinyGo 0.44: the same workloads and checks, with goroutines, channels and
   `sync.WaitGroup`. `bench/run.py --impl tinygo` builds and flashes them;

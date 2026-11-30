@@ -17,3 +17,10 @@ This product includes littlefs 2.11.3 (https://github.com/littlefs-project/littl
 Copyright (c) 2022, The littlefs authors, and Copyright (c) 2017, Arm
 Limited, in components/microgoose/third_party/littlefs, used under the
 3-clause BSD license (see its LICENSE.md there).
+
+The MicroPython benchmark's board definition includes two files of
+MicroPython (https://micropython.org), Copyright (c) 2013-2026 Damien P.
+George and the MicroPython contributors, used under the MIT License:
+bench/micropython/boards/DEVEBOX_H743/pins.csv and
+bench/micropython/boards/DEVEBOX_H743/third_party/stm32h7xx_hal_conf.h
+(see third_party/README.md there).
