@@ -115,6 +115,54 @@ def test_own_qnode_refuses_unknown_runtime():
         mg.own_qnode("GS_API void gs_qfree(gs_queue *q);\n", runtime=True)
 
 
+# ---- own_globals ------------------------------------------------------------
+GLOBALS_BITS = """\
+static void gs_tmain_noop_g(uint8_t *p) {
+    gs_stack_block(1);
+    gs_gl = calloc(1, sizeof(gs_globals_t));
+    if (!gs_gl) gs_panic("out of memory copying globals");
+    noop_g();
+}
+
+static void gs_tmain_faulty_g(uint8_t *p) {
+    gs_stack_block(1);
+    gs_i64 a0 = *(gs_i64u *)p; p += 8;
+    gs_gl = calloc(1, sizeof(gs_globals_t));
+    if (!gs_gl) gs_panic("out of memory copying globals");
+    faulty_g(a0);
+}
+"""
+
+
+def test_own_globals_lets_the_port_allocate_every_workers_globals():
+    c = mg.own_globals(GLOBALS_BITS)
+    assert c.startswith(mg.GLOBALS_MARK)
+    assert c.count("    gs_gl = mg_globals_alloc(sizeof(gs_globals_t));") == 2
+    # Only a board's build: the host build keeps calloc.
+    assert c.count("#ifdef MICROGOOSE\n") == 2
+    assert c.count("#else\n    gs_gl = calloc(1, sizeof(gs_globals_t));\n#endif\n") == 2
+    # Each thread entry still reserves its stacks first and checks the result.
+    body = c[c.index("gs_tmain_noop_g"):]
+    assert body.index("gs_stack_block(1);") < body.index("mg_globals_alloc") \
+        < body.index('gs_panic("out of memory copying globals")')
+
+
+def test_own_globals_leaves_a_program_without_workers_alone():
+    plain = "static gs_globals_t gs_globals_main;\nint main(void) { return 0; }\n"
+    assert mg.own_globals(plain) == mg.GLOBALS_MARK + plain
+
+
+def test_own_globals_is_idempotent():
+    once = mg.own_globals(GLOBALS_BITS)
+    assert mg.own_globals(once) == once
+
+
+def test_own_globals_refuses_an_allocation_it_does_not_know():
+    with pytest.raises(SystemExit):
+        mg.own_globals("    gs_gl = (gs_globals_t *)calloc(1, sizeof(gs_globals_t)) ;\n"
+                       "    x = calloc(1, sizeof(gs_globals_t));\n")
+
+
 # ---- collect_data / write_fs_image -------------------------------------------
 def test_data_named_relative_to_the_program(tmp_path):
     (tmp_path / "data/sub").mkdir(parents=True)

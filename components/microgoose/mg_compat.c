@@ -81,6 +81,24 @@ static uint8_t *mg_alloc_internal(size_t want) {
     return NULL;
 }
 
+/* A worker's copy of the program's globals (mg_prefix.h): calloc puts a
+   block over CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16 KB) in PSRAM, where
+   zeroing the bench's 37 KB takes 1.1 ms on the S3, against 0.05 ms in
+   internal RAM (tests/stress/spawn_costs.goose). So internal RAM first, on
+   the data stacks' terms: while it leaves MG_INTERNAL_KEEP for ESP-IDF.
+   A thread entry reserves its data stacks before its globals, so a
+   worker's own stacks come first. Without PSRAM, calloc is internal RAM
+   already. */
+void *mg_globals_alloc(size_t n) {
+#if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
+        void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (p) return p;
+    }
+#endif
+    return calloc(1, n);
+}
+
 /* Ticks to let the idle tasks run before a data stack is refused. */
 #define MG_REFUSE_RETRIES 5
 static volatile unsigned s_stack_waits;
