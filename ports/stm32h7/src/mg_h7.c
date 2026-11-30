@@ -574,26 +574,62 @@ void *_realloc_r(struct _reent *r, void *p, size_t n) {
 }
 
 /* Waiting for something an interrupt brings, in a loop that checks for it
-   again: with no worker, WFI until any interrupt or the 1 ms tick, as
-   before; otherwise the task blocks until an interrupt handler wakes it, or
-   1 ms passes, and other tasks run meanwhile. */
+   again. Each round arms the wait before it checks:
+
+       for (;;) {
+           IRQ_WAIT(w);
+           ... check, and return if it's there ...
+           irq_sleep(&w);
+       }
+
+   so an interrupt that comes between the check and the sleep still ends the
+   sleep, instead of waking nobody and leaving the wait to the next 1 ms
+   tick. With no worker, the sleep is WFI until any interrupt or the tick,
+   skipped if a handler that ends waits (wake_waiters) ran since the arming;
+   otherwise the task blocks until such a handler wakes it, or 1 ms passes,
+   and other tasks run meanwhile. A task that finds all MAX_WAITERS slots
+   taken isn't woken, and waits for the tick. */
 #define MAX_WAITERS 8
 static TaskHandle_t volatile s_waiters[MAX_WAITERS];
+static volatile uint32_t s_wakes;           /* wake_waiters calls so far: it only has to change */
 
-static void wait_for_irq(void) {
-    if (!s_workers || !rtos_running()) { __WFI(); return; }
+typedef struct { int slot; uint32_t wakes; } irq_wait_t;
+
+static irq_wait_t irq_arm(void) {
+    irq_wait_t w = { -1, s_wakes };
+    if (!s_workers || !rtos_running()) return w;
     TaskHandle_t me = xTaskGetCurrentTaskHandle();
-    int slot = -1;
     taskENTER_CRITICAL();
     for (int i = 0; i < MAX_WAITERS; i++)
-        if (!s_waiters[i]) { s_waiters[i] = me; slot = i; break; }
+        if (!s_waiters[i]) { s_waiters[i] = me; w.slot = i; break; }
     taskEXIT_CRITICAL();
-    /* One priority up while it waits, so the interrupt that ends the wait
-       switches to it at once instead of at the next time slice. */
-    vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
-    ulTaskNotifyTake(pdTRUE, 1);
-    vTaskPrioritySet(NULL, GOOSE_PRIO);
-    if (slot >= 0) s_waiters[slot] = NULL;
+    return w;
+}
+
+static void irq_disarm(irq_wait_t *w) {
+    if (w->slot >= 0) s_waiters[w->slot] = NULL;
+    w->slot = -1;
+}
+/* Arms a wait, disarmed when `w` goes out of scope. */
+#define IRQ_WAIT(w) irq_wait_t w __attribute__((cleanup(irq_disarm))) = irq_arm()
+
+static void irq_sleep(irq_wait_t *w) {
+    if (!s_workers || !rtos_running()) {
+        /* With interrupts masked, one that comes still ends the WFI, and
+           its handler runs when they're unmasked. */
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        if (s_wakes == w->wakes) __WFI();
+        __set_PRIMASK(primask);
+    } else {
+        /* One priority up while it waits, so the interrupt that ends the wait
+           switches to it at once instead of at the next time slice. If a
+           handler notified the task since irq_arm, this returns at once. */
+        vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
+        ulTaskNotifyTake(pdTRUE, 1);
+        vTaskPrioritySet(NULL, GOOSE_PRIO);
+    }
+    irq_disarm(w);
 }
 
 /* HAL calls from different tasks take turns: one recursive lock, taken
@@ -613,6 +649,7 @@ static void hal_unlock_at_exit(int *held) { if (*held) xSemaphoreGiveRecursive(s
 /* At the end of an interrupt handler that may end a wait. */
 static void wake_waiters(void) {
     BaseType_t woken = pdFALSE;
+    s_wakes++;
     for (int i = 0; i < MAX_WAITERS; i++) {
         TaskHandle_t t = s_waiters[i];
         if (t) vTaskNotifyGiveFromISR(t, &woken);
@@ -1370,6 +1407,7 @@ int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
     uint32_t t0 = HAL_GetTick();
     int64_t n = 0;
     while (n < out.len) {
+        IRQ_WAIT(w);
         int got = 0;
         {
             HAL_GUARD();
@@ -1381,7 +1419,7 @@ int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
         }
         if (got) continue;
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) break;
-        wait_for_irq();                                        /* a byte or the 1 ms tick */
+        irq_sleep(&w);                                         /* a byte or the 1 ms tick */
     }
     return (int32_t)n;
 }
@@ -1896,6 +1934,7 @@ void mg_timer_stop(int32_t id) {
 int32_t mg_event_wait(int32_t timeout_ms) {
     uint32_t t0 = HAL_GetTick();
     for (;;) {
+        IRQ_WAIT(w);
         {
             HAL_GUARD();
             if (s_ev_tail != s_ev_head) {
@@ -1905,7 +1944,7 @@ int32_t mg_event_wait(int32_t timeout_ms) {
             }
         }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
-        wait_for_irq();                                    /* an event, or the 1 ms tick */
+        irq_sleep(&w);                                     /* an event, or the 1 ms tick */
     }
 }
 
@@ -2097,6 +2136,7 @@ uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32
     if (!(flags & CAN_FLAG_RTR)) memcpy(d, data.data, (size_t)data.len);
     uint32_t t0 = HAL_GetTick();
     for (;;) {
+        IRQ_WAIT(w);
         {
             HAL_GUARD();
             if (c->h.Instance->PSR & FDCAN_PSR_BO) return 0;   /* bus off: can_recover first */
@@ -2104,7 +2144,7 @@ uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32
                 return HAL_FDCAN_AddMessageToTxFifoQ(&c->h, &hd, d) == HAL_OK;
         }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return 0;
-        wait_for_irq();
+        irq_sleep(&w);
     }
 }
 
@@ -2113,6 +2153,7 @@ int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
     if (!c) return -1;
     uint32_t t0 = HAL_GetTick();
     for (;;) {
+        IRQ_WAIT(w);
         {
             HAL_GUARD();
             if (c->rx_tail != c->rx_head) {
@@ -2124,7 +2165,7 @@ int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
             }
         }
         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
-        wait_for_irq();
+        irq_sleep(&w);
     }
 }
 
