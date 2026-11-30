@@ -1,0 +1,6 @@
+$ tinygo version
+tinygo version 0.44.0 windows/amd64 (using go version go1.27.4 and LLVM version 22.1.4)
+$ go version
+go version go1.27.4 windows/amd64
+$ tinygo build -o ~\Projects\microgoose\bench\tinygo\build\bench-tinygo-s3.elf -opt 2 -target esp32s3-generic -serial uart .
+$ tinygo build -o ~\Projects\microgoose\bench\tinygo\build\bench-tinygo-s3.bin -opt 2 -target esp32s3-generic -serial uart .

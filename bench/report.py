@@ -48,7 +48,8 @@ def runs() -> list[dict]:
         samples = json.loads((d.parent / "samples.json").read_text(encoding="utf-8"))
         out.append({"dir": d.parent.name, "env": env,
                     "summary": json.loads(summ.read_text(encoding="utf-8")),
-                    "complete": all(b["done"] for b in samples), "boots": len(samples)})
+                    "complete": all(b["done"] for b in samples), "boots": len(samples),
+                    "checks": [b["check"] for b in samples]})
     return out
 
 
@@ -76,8 +77,10 @@ def toolchain(strings: list[str]) -> str:
         if m:
             found[m.group(2)] = m.group(1)
     vers = sorted(found, key=lambda v: [int(x) for x in re.findall(r"\d+", v)[:3]], reverse=True)
-    return ", ".join(f"{'GCC' if found[v] not in ('rustc', 'clang') else found[v]} {v}"
-                     + (f" ({found[v]})" if found[v] not in ("rustc", "clang") else "") for v in vers)
+    tinygo = sorted({m.group(1) for t in strings if (m := re.match(r"TinyGo version (\S+)", t))})
+    return ", ".join([*(f"TinyGo {v}" for v in tinygo),
+                      *(f"{'GCC' if found[v] not in ('rustc', 'clang') else found[v]} {v}"
+                        + (f" ({found[v]})" if found[v] not in ("rustc", "clang") else "") for v in vers)])
 
 
 def fmt(v) -> str:
@@ -86,6 +89,15 @@ def fmt(v) -> str:
     if isinstance(v, float) and not v.is_integer():
         return f"{v:,.1f}"
     return f"{int(v):,}"
+
+
+def missing(r: dict, name: str) -> str:
+    """The cell for a benchmark with no samples: not run, or run with its
+    check printed (timer_busy's check is its missed ticks) but no values."""
+    vals = {c[g] for c in r.get("checks", []) for g in c if name.startswith(g + "_") or name == g}
+    if vals:
+        return f"no samples (check {', '.join(sorted(vals))})"
+    return "not run"
 
 
 def board_table(target: str, rs: list[dict]) -> list[str]:
@@ -145,7 +157,7 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
         for k in cols:
             s = latest[k]["summary"].get(n)
             if not s or not s["all"]:
-                row += " not run |"
+                row += f" {missing(latest[k], n)} |"
                 continue
             a = s["all"]
             cell = fmt(a["median"])

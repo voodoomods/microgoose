@@ -1,0 +1,683 @@
+{
+  "clock_1000": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 1049,
+      "p5": 1049,
+      "p25": 1050,
+      "median": 1050,
+      "p75": 1050,
+      "p90": 1050,
+      "p99": 1050,
+      "max": 1050,
+      "mean": 1049.933,
+      "stdev": 0.251,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        1050,
+        1050
+      ]
+    },
+    "boot_medians": [
+      1050,
+      1050,
+      1050,
+      1050,
+      1050
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "crc32": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 1844,
+      "p5": 1844,
+      "p25": 1844,
+      "median": 1844,
+      "p75": 1845,
+      "p90": 1845,
+      "p99": 1912,
+      "max": 1912,
+      "mean": 1848.8,
+      "stdev": 17.01,
+      "cv_pct": 0.92,
+      "median_ci95": [
+        1844,
+        1844
+      ]
+    },
+    "boot_medians": [
+      1844,
+      1844,
+      1844,
+      1844,
+      1844
+    ],
+    "check": "2263583667",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "heapsort": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 4855,
+      "p5": 4855,
+      "p25": 4856,
+      "median": 4856,
+      "p75": 4856,
+      "p90": 4856,
+      "p99": 4860,
+      "max": 4860,
+      "mean": 4856.133,
+      "stdev": 1.095,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        4856,
+        4856
+      ]
+    },
+    "boot_medians": [
+      4856,
+      4856,
+      4856,
+      4856,
+      4856
+    ],
+    "check": "3556262628",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "mandel_f64": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 256089,
+      "p5": 256089,
+      "p25": 256089,
+      "median": 256089,
+      "p75": 256090,
+      "p90": 256090,
+      "p99": 256125,
+      "max": 256125,
+      "mean": 256091.8,
+      "stdev": 8.946,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        256089,
+        256090
+      ]
+    },
+    "boot_medians": [
+      256089,
+      256089,
+      256089,
+      256089,
+      256089
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "mandel_f32": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 15008,
+      "p5": 15008,
+      "p25": 15008,
+      "median": 15008,
+      "p75": 15008,
+      "p90": 15009,
+      "p99": 15056,
+      "max": 15056,
+      "mean": 15011.333,
+      "stdev": 12.023,
+      "cv_pct": 0.08,
+      "median_ci95": [
+        15008,
+        15008
+      ]
+    },
+    "boot_medians": [
+      15008,
+      15008,
+      15008,
+      15008,
+      15008
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "matmul_f32": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 3125,
+      "p5": 3125,
+      "p25": 3125,
+      "median": 3126,
+      "p75": 3126,
+      "p90": 3126,
+      "p99": 3132,
+      "max": 3132,
+      "mean": 3126.133,
+      "stdev": 1.639,
+      "cv_pct": 0.05,
+      "median_ci95": [
+        3126,
+        3126
+      ]
+    },
+    "boot_medians": [
+      3126,
+      3126,
+      3126,
+      3126,
+      3126
+    ],
+    "check": "5",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "queue_2000": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 8377,
+      "p5": 8377,
+      "p25": 8378,
+      "median": 8378,
+      "p75": 8378,
+      "p90": 8378,
+      "p99": 8390,
+      "max": 8390,
+      "mean": 8378.6,
+      "stdev": 3.093,
+      "cv_pct": 0.04,
+      "median_ci95": [
+        8378,
+        8378
+      ]
+    },
+    "boot_medians": [
+      8378,
+      8378,
+      8378,
+      8378,
+      8378
+    ],
+    "check": "5997000",
+    "check_consistent": true,
+    "heap_after": [
+      103580,
+      103580,
+      103580,
+      103580,
+      103580
+    ]
+  },
+  "pingpong": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 16,
+      "p5": 16,
+      "p25": 16,
+      "median": 17.0,
+      "p75": 17,
+      "p90": 17,
+      "p99": 17,
+      "max": 19,
+      "mean": 16.703,
+      "stdev": 0.464,
+      "cv_pct": 2.77,
+      "median_ci95": [
+        17.0,
+        17.0
+      ]
+    },
+    "boot_medians": [
+      17.0,
+      17.0,
+      17.0,
+      17.0,
+      17.0
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      103580,
+      103580,
+      103580,
+      103580,
+      103580
+    ]
+  },
+  "spawn_wait": {
+    "unit": "us",
+    "all": {
+      "n": 250,
+      "min": 82,
+      "p5": 83,
+      "p25": 83,
+      "median": 83.0,
+      "p75": 84,
+      "p90": 84,
+      "p99": 1440,
+      "max": 1440,
+      "mean": 191.088,
+      "stdev": 365.561,
+      "cv_pct": 191.31,
+      "median_ci95": [
+        83.0,
+        83.0
+      ]
+    },
+    "boot_medians": [
+      83.0,
+      83.0,
+      83.0,
+      83.0,
+      83.0
+    ],
+    "check": "50",
+    "check_consistent": true,
+    "heap_after": [
+      103548,
+      103548,
+      103548,
+      103548,
+      103548
+    ]
+  },
+  "scale_1w": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 941677,
+      "p5": 941677,
+      "p25": 941677,
+      "median": 941677,
+      "p75": 941677,
+      "p90": 941678,
+      "p99": 943193,
+      "max": 943193,
+      "mean": 941778.133,
+      "stdev": 380.686,
+      "cv_pct": 0.04,
+      "median_ci95": [
+        941677,
+        941677
+      ]
+    },
+    "boot_medians": [
+      941677,
+      941677,
+      941677,
+      941677,
+      941677
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "scale_2w": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 941770,
+      "p5": 941770,
+      "p25": 941770,
+      "median": 941770,
+      "p75": 941771,
+      "p90": 943106,
+      "p99": 943120,
+      "max": 943120,
+      "mean": 942038.4,
+      "stdev": 539.819,
+      "cv_pct": 0.06,
+      "median_ci95": [
+        941770,
+        941771
+      ]
+    },
+    "boot_medians": [
+      941770,
+      941770,
+      941770,
+      941770,
+      941770
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "scale_4w": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 941955,
+      "p5": 941955,
+      "p25": 941955,
+      "median": 941956,
+      "p75": 943292,
+      "p90": 943292,
+      "p99": 943306,
+      "max": 943306,
+      "mean": 942401.96,
+      "stdev": 635.536,
+      "cv_pct": 0.07,
+      "median_ci95": [
+        941956,
+        941956
+      ]
+    },
+    "boot_medians": [
+      941956,
+      941956,
+      941956,
+      941956,
+      941956
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "scale_main": {
+    "unit": "us",
+    "all": {
+      "n": 75,
+      "min": 948376,
+      "p5": 948376,
+      "p25": 948376,
+      "median": 948377,
+      "p75": 948377,
+      "p90": 948377,
+      "p99": 948410,
+      "max": 948410,
+      "mean": 948378.8,
+      "stdev": 8.408,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        948376,
+        948377
+      ]
+    },
+    "boot_medians": [
+      948377,
+      948377,
+      948377,
+      948377,
+      948377
+    ],
+    "check": "220079",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "timer_idle_gap": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 1000,
+      "p5": 1000,
+      "p25": 1000,
+      "median": 1000.0,
+      "p75": 1000,
+      "p90": 1000,
+      "p99": 84000,
+      "max": 85000,
+      "mean": 5815.0,
+      "stdev": 19406.702,
+      "cv_pct": 333.74,
+      "median_ci95": [
+        1000.0,
+        1000.0
+      ]
+    },
+    "boot_medians": [
+      1000.0,
+      1000.0,
+      1000.0,
+      1000.0,
+      1000.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "timer_idle_wake": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 14,
+      "p5": 83821,
+      "p25": 87214,
+      "median": 91467.5,
+      "p75": 95727,
+      "p90": 98323,
+      "p99": 99824,
+      "max": 100006,
+      "mean": 90897.834,
+      "stdev": 9032.913,
+      "cv_pct": 9.94,
+      "median_ci95": [
+        91211.0,
+        91681.0
+      ]
+    },
+    "boot_medians": [
+      91467.5,
+      91467.5,
+      91467.5,
+      91467.5,
+      91467.5
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "timer_busy_gap": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 998,
+      "p5": 1000,
+      "p25": 1000,
+      "median": 1000.0,
+      "p75": 1000,
+      "p90": 1000,
+      "p99": 1001,
+      "max": 1002,
+      "mean": 1000.0,
+      "stdev": 0.244,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        1000.0,
+        1000.0
+      ]
+    },
+    "boot_medians": [
+      1000.0,
+      1000.0,
+      1000.0,
+      1000.0,
+      1000.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "timer_busy_wake": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 11,
+      "p5": 25,
+      "p25": 84,
+      "median": 156.0,
+      "p75": 228,
+      "p90": 272,
+      "p99": 298,
+      "max": 299,
+      "mean": 156.169,
+      "stdev": 83.831,
+      "cv_pct": 53.68,
+      "median_ci95": [
+        152.0,
+        160.0
+      ]
+    },
+    "boot_medians": [
+      156.0,
+      156.0,
+      156.0,
+      156.0,
+      156.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "_heap": {
+    "start": [
+      103612,
+      103612,
+      103612,
+      103612,
+      103612
+    ],
+    "queue_2000": [
+      103580,
+      103580,
+      103580,
+      103580,
+      103580
+    ],
+    "pingpong": [
+      103580,
+      103580,
+      103580,
+      103580,
+      103580
+    ],
+    "spawn_wait": [
+      103548,
+      103548,
+      103548,
+      103548,
+      103548
+    ],
+    "timer_idle": [
+      103468,
+      103468,
+      103468,
+      103468,
+      103468
+    ],
+    "timer_busy": [
+      95180,
+      95180,
+      95180,
+      95180,
+      95180
+    ]
+  },
+  "_meta": {
+    "impl": "tinygo",
+    "scheduler": "tasks",
+    "cpu_mhz": "160",
+    "main_core": "0",
+    "hardware_threads": "1",
+    "queue_worker_core": "0 main_core 0"
+  }
+}

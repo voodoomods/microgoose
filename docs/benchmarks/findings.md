@@ -230,6 +230,122 @@ worker, Rust and C are level at 0.55.
   Everything is static: the 2,000-message channel alone is 32 KB, and
   there is no heap.
 
+## TinyGo against C
+
+TinyGo runs the suite as Go: goroutines, channels and a garbage-collected
+heap. [Methodology](methodology.md#tinygo-benchtinygo) lists how it differs
+from C. Each board has 5 boots at `06500d6`. Every result matches C's,
+except `timer_busy` on TinyGo's multicore scheduler (below).
+
+**The WROOM runs at 160 MHz.** That's the clock TinyGo's runtime sets on
+the ESP32, against 240 MHz for C, Rust and Goose. The benchmarks that only
+compute show it. `mandel_f64` and `scale_1w` are both at 1.50 × C on the
+WROOM, which is 240 / 160: per cycle, TinyGo matches C there. On the S3,
+which TinyGo runs at 240 MHz, `mandel_f64` is at 1.00.
+
+**Compute.**
+
+| TinyGo ÷ C | S3 | WROOM (160 MHz) | H7 (software float) |
+|---|---|---|---|
+| `crc32` | 0.22 | 0.44 | 0.12 |
+| `heapsort` | 1.19 | 1.70 | 1.39 |
+| `mandel_f64` | 1.00 | 1.50 | 1.77 |
+| `mandel_f32` | 1.21 | 1.93 | 1.83 |
+| `matmul_f32` | 1.61 | 2.18 | 1.97 |
+
+- **`crc32`.** It runs at 888 µs on the S3 against C's 3,977. All three
+  TinyGo ELFs hold the standard CRC-32 table, which fits LLVM replacing the
+  bit loop with a table lookup, as it did for Rust on the H7. Unlike
+  espup's LLVM, TinyGo's (LLVM 22) does this on Xtensa too. The table
+  wasn't traced to the function.
+- **Indexed loops.** `heapsort` and `matmul_f32` are behind on every
+  board, as they are for Rust and Goose. Go checks array indexes, which
+  would explain it (hypothesis, not profiled).
+- **Floating point on the H7.** TinyGo's `cortex-m7` target uses software
+  floating point, as `c` does, and it's slower: `mandel_f64` takes
+  132,378 µs against 74,956. TinyGo's software float comes from LLVM's
+  compiler-rt, and GCC's from libgcc, which would explain the gap
+  (hypothesis, not profiled).
+
+**Goroutines and channels.**
+
+| TinyGo ÷ C | S3 | WROOM | H7 |
+|---|---|---|---|
+| `spawn_wait` | 0.62 (50 vs 81 µs) | 0.85 (83 vs 98 µs) | 0.19 (18 vs 94 µs) |
+| `pingpong` | 0.67 | 0.81 | 0.38 |
+| `queue_2000` | 1.42 | 1.77 | 0.74 |
+
+- **Medians.** A goroutine switch is cheaper than a FreeRTOS task switch,
+  and the medians show it. Starting a goroutine allocates its stack from
+  the heap, though.
+- **`spawn_wait` tail on the ESP32s.** It has spikes of about 2 ms
+  (p99 2,050 µs on the S3, 1,440 µs on the WROOM): likely the garbage
+  collector running when an allocation finds the heap full (not
+  profiled).
+- **`queue_2000`.** It's behind C on the ESP32s, but not on the H7.
+
+**Timer wake-up.**
+- **Idle, ESP32s: a TinyGo bug.** With nothing else to run, a goroutine
+  woken by the timer interrupt runs only when the scheduler's sleep ends:
+  at the 100 ms receive timeout. So `timer_idle_wake` has a median of
+  91,467 µs on both ESP32s, and most ticks are dropped while the channel
+  is full (`timer_idle_gap` p99 84,000 µs).
+  - *Why:* TinyGo's ESP32 `sleepTicks` goes back to sleep after an
+    interrupt. Its cortex-m version returns, so the H7 wakes in 4 µs. This
+    comes from reading TinyGo's source, and the measurement fits it.
+- **Busy worker.** The busy worker yields every 4,096 iterations. The tick
+  then arrives after 68 µs on the S3, 156 µs on the WROOM and 15 µs on the
+  H7. That's ahead of C (1,386, 1,357 and 663 µs) and Rust, and behind
+  Goose on the H7 (4 µs).
+
+**TinyGo's multicore scheduler (`tinygo-cores`, S3).** `-scheduler=cores`
+runs goroutines on both cores:
+- **Scaling.** 2 workers take 0.51 times as long as one, against C's 0.52.
+- **Timer wake-up.** The idle timer wakes in 13 µs.
+- **`timer_busy` gets no tick at all.** All 1,010 receives time out, in 5
+  boots of 5. An instrumented build stopped printing altogether. The likely
+  cause, from reading the source:
+  - the scheduler's lock is a spinlock taken with interrupts enabled;
+  - an interrupt handler's channel send takes the same lock;
+  - so an interrupt that lands while its own core holds the lock spins
+    forever.
+
+  This is a hypothesis, not confirmed with a debugger.
+- **Channels across cores.** `queue_2000` takes 11,989 µs, against 4,908
+  on one core.
+
+**Problems the H7 run ran into.** These are TinyGo's, and the board code
+works around them (`board_h7.go`):
+- **The RTT console was corrupted.** TinyGo's RTT control block is in
+  cached memory, and the CPU's write offset shares a cache line with the
+  debugger's read offset. An MPU region makes the block uncached.
+- **The runtime's clock sometimes ran 31 times too fast.** The timer
+  that keeps it (TIM3) lost its prescaler write in some boots: 3 of 5 in
+  the builds that showed it.
+  - *Why:* TinyGo writes the prescaler right after enabling the timer's
+    clock, a write the H7 can lose; ST's HAL reads the register back
+    first.
+  - *What the board code does:* it reruns TinyGo's timer setup when the
+    prescaler reads 0, and `@meta tim3_psc` records what each boot found.
+    No boot of the published run needed it. The runs that hit it are in
+    `results/dev`.
+
+**Memory and size.**
+- **Image:** smaller than C's on the ESP32s (83 KB against 187 KB on the
+  S3), larger on the H7 (83 KB against 22 KB).
+- **Static RAM:** about the same as C's (78 KB against 78 KB on the S3).
+  The channels and goroutine stacks are on the heap.
+- **Free heap after a collection** (first boot):
+  - *The H7 and `tinygo-cores`:* it stays within 210 bytes of its start
+    through the run.
+  - *The WROOM:* it is 8 KB lower after `timer_busy` (95,180 against
+    103,468 bytes).
+  - *The S3:* it is 16.7 KB lower after `timer_idle` and 8.4 KB lower
+    after `timer_busy` (287,911 and 296,199 against 304,631).
+
+  These are multiples of the 8 KB goroutine stack. What holds them
+  wasn't investigated.
+
 ## Correctness issues found while measuring
 
 These issues were investigated after the baseline, apart from any

@@ -1,0 +1,5 @@
+$ tinygo version
+tinygo version 0.44.0 windows/amd64 (using go version go1.27.4 and LLVM version 22.1.4)
+$ go version
+go version go1.27.4 windows/amd64
+$ tinygo build -o ~\Projects\microgoose\bench\tinygo\build\bench-tinygo-h7.elf -opt 2 -target h7/devebox-h743.json -serial rtt .

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Benchmarks in Go on all three boards (`bench/tinygo/`), built with
+  TinyGo 0.44: the same workloads and checks, with goroutines, channels and
+  `sync.WaitGroup`. `bench/run.py --impl tinygo` builds and flashes them;
+  `--impl tinygo-cores` runs the S3 build on TinyGo's multicore scheduler.
+  The findings compare them with C and describe the TinyGo problems the
+  runs ran into.
 - Benchmarks in Rust on all three boards (`bench/rust/`), on Embassy: the
   same workloads and checks as the C and Goose suites, one shared suite for
   every board, `esp-hal` with an executor per core on the ESP32s and

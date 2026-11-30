@@ -30,6 +30,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -63,7 +64,20 @@ IMPLS = {
              "elf": {"h7": "target/thumbv7em-none-eabihf/release/bench-h7",
                      "s3": "target/xtensa-esp32s3-none-elf/release/bench-esp",
                      "esp32": "target/xtensa-esp32-none-elf/release/bench-esp"}},
+    # Go built with TinyGo, on its default scheduler (see tinygo_build)
+    "tinygo": {"project": {t: BENCH / "tinygo" for t in ("s3", "esp32", "h7")},
+               "args": {"s3": ["-target", "esp32s3-generic", "-serial", "uart"],
+                        "esp32": ["-target", "esp32-generic"],
+                        "h7": ["-target", "h7/devebox-h743.json", "-serial", "rtt"]}},
+    # the same on the S3 with TinyGo's multicore scheduler
+    "tinygo-cores": {"project": {"s3": BENCH / "tinygo"},
+                     "args": {"s3": ["-target", "esp32s3-generic", "-serial", "uart",
+                                     "-scheduler", "cores"]}},
 }
+TINYGO_FILES = ["bench/tinygo/go.mod", "bench/tinygo/main.go", "bench/tinygo/sched_tasks.go",
+                "bench/tinygo/sched_cores.go"]
+# Where the ROM loads TinyGo's image from: TinyGo's image takes the bootloader's place.
+TINYGO_FLASH_AT = {"s3": "0x0", "esp32": "0x1000"}
 
 # The files that decide how a build runs, kept with its results.
 CONFIG_FILES = {
@@ -90,6 +104,12 @@ CONFIG_FILES = {
                     "bench/rust/esp/src/main.rs", "bench/rust/common/src/lib.rs",
                     "bench/rust/common/src/suite.rs"] for t in ("s3", "esp32")}},
 }
+CONFIG_FILES["tinygo"] = {
+    "s3": [*TINYGO_FILES, "bench/tinygo/board_xtensa.go", "bench/tinygo/board_esp32s3.go"],
+    "esp32": [*TINYGO_FILES, "bench/tinygo/board_xtensa.go", "bench/tinygo/board_esp32.go"],
+    "h7": [*TINYGO_FILES, "bench/tinygo/board_h7.go", "bench/tinygo/h7/board_devebox_h743.go",
+           "bench/tinygo/h7/devebox-h743.json"]}
+CONFIG_FILES["tinygo-cores"] = {"s3": CONFIG_FILES["tinygo"]["s3"]}
 ONLY = ("compute", "threads", "scaling", "timers", "faults")
 
 _HOMES = sorted({str(Path.home()), Path.home().as_posix(), str(Path.home()).replace("\\", "\\\\")},
@@ -142,6 +162,24 @@ def elf_sizes(elf: Path) -> dict:
         if flags & 0x1 and name != ".stack":               # SHF_WRITE
             ram += size
     return {"flash": {"used": flash, "of": None}, "ram": {"used": ram, "of": None}}
+
+
+def elf_symbol(elf: Path, name: str) -> int | None:
+    """A symbol's address, from a 32-bit little-endian ELF's symbol table."""
+    d = elf.read_bytes()
+    shoff, = struct.unpack_from("<I", d, 0x20)
+    shentsize, shnum = struct.unpack_from("<HH", d, 0x2E)
+    secs = [struct.unpack_from("<IIIIIIIIII", d, shoff + i * shentsize) for i in range(shnum)]
+    want = name.encode()
+    for _, typ, _, _, off, size, link, _, _, ent in secs:
+        if typ != 2:                 # SHT_SYMTAB
+            continue
+        stroff = secs[link][4]
+        for o in range(off, off + size, ent):
+            st_name, value = struct.unpack_from("<II", d, o)
+            if d[stroff + st_name:d.index(b"\0", stroff + st_name)] == want:
+                return value
+    return None
 
 
 def cargo_crates(proj: Path) -> dict:
@@ -219,12 +257,109 @@ def cargo_build(target: str) -> tuple[subprocess.CompletedProcess, Path]:
     return cargo_run(proj, script), proj / elf
 
 
+def tinygo_env() -> dict:
+    """The environment TinyGo runs in: BENCH_TINYGO and BENCH_GO, when set,
+    name the bin directories of TinyGo and Go; otherwise both come from PATH."""
+    env = dict(os.environ)
+    extra = [os.environ[v] for v in ("BENCH_TINYGO", "BENCH_GO") if os.environ.get(v)]
+    env["PATH"] = os.pathsep.join([*extra, env.get("PATH", "")])
+    return env
+
+
+def which(env: dict, name: str) -> str:
+    """name's executable on env's PATH (Windows looks on this process's own)."""
+    exe = shutil.which(name, path=env["PATH"])
+    if not exe:
+        sys.exit(f"{name} not found: put it on PATH or set BENCH_{name.upper()} to its bin directory")
+    return exe
+
+
+def tinygo_root(env: dict) -> Path:
+    """A TinyGo tree with the DevEBox H743's board file added to its machine
+    package, in build/: TinyGo has no board file for the board. Everything
+    but src/machine links to the installed tree; src/machine is copied."""
+    r = subprocess.run([which(env, "tinygo"), "env", "TINYGOROOT"], env=env, capture_output=True,
+                       text=True, check=True)
+    real = Path(r.stdout.strip())
+    root = ROOT / "build" / "tinygo-root"
+    stamp = root / "from.txt"
+    if not stamp.exists() or stamp.read_text(encoding="utf-8") != str(real):
+        if root.exists():
+            unlink_tree(root)
+        (root / "src").mkdir(parents=True)
+        for d in real.iterdir():
+            if d.is_dir() and d.name != "src":
+                link_dir(d, root / d.name)
+        for d in (real / "src").iterdir():
+            if d.name == "machine":
+                shutil.copytree(d, root / "src/machine")
+            elif d.is_dir():
+                link_dir(d, root / "src" / d.name)
+            else:
+                shutil.copy2(d, root / "src" / d.name)
+        stamp.write_text(str(real), encoding="utf-8")
+    board = BENCH / "tinygo/h7/board_devebox_h743.go"
+    shutil.copy2(board, root / "src/machine" / board.name)
+    return root
+
+
+def link_dir(src: Path, dst: Path) -> None:
+    """dst as a link to the directory src: a junction on Windows, which
+    needs no administrator, a symlink elsewhere."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(src), str(dst))
+    else:
+        dst.symlink_to(src, target_is_directory=True)
+
+
+def unlink_tree(root: Path) -> None:
+    """Removes a tree made by tinygo_root, removing its links without
+    following them into the TinyGo installation they point to."""
+    for p in root.iterdir():
+        if p.is_symlink() or (os.name == "nt" and p.is_junction()):
+            p.unlink() if p.is_symlink() else os.rmdir(p)
+        elif p.is_dir():
+            unlink_tree(p)
+        else:
+            p.unlink()
+    root.rmdir()
+
+
+def tinygo_build(impl: str, target: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """Builds the Go suite with TinyGo at -opt=2, its setting for speed (its
+    default, -opt=z, is for size); for an ESP32, also the flash image
+    beside the ELF."""
+    proj = IMPLS[impl]["project"][target]
+    env = tinygo_env()
+    if target == "h7":
+        env["TINYGOROOT"] = str(tinygo_root(env))
+    elf = proj / "build" / f"bench-{impl}-{target}.elf"
+    elf.parent.mkdir(exist_ok=True)
+    args = ["-opt", "2", *IMPLS[impl]["args"][target], "."]
+    cmds = [["tinygo", "version"], ["go", "version"], ["tinygo", "build", "-o", str(elf), *args]]
+    if target in TINYGO_FLASH_AT:
+        cmds.append(["tinygo", "build", "-o", str(elf.with_suffix(".bin")), *args])
+    logs, r = [], None
+    for c in cmds:
+        r = subprocess.run([which(env, c[0]), *c[1:]], cwd=proj, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        logs.append(f"$ {' '.join(c)}\n{r.stdout}{r.stderr}")
+        if r.returncode:
+            break
+    r.stdout, r.stderr = "".join(logs), ""
+    return r, elf
+
+
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
           out: Path | None = None) -> tuple[Path, str, Path]:
     """Builds; returns the ELF, the build log and the project directory."""
     if impl == "rust":
         proj = IMPLS[impl]["project"][target]
         r, elf = cargo_build(target)
+    elif impl.startswith("tinygo"):
+        proj = IMPLS[impl]["project"][target]
+        r, elf = tinygo_build(impl, target)
     elif impl == "goose":
         mg.ensure_goose()
         mg.emit(src, reserve, False, target)
@@ -249,10 +384,15 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
     """ESP32s: flash over USB now. The H7 flashes inside its first RTT session."""
     if mg.TARGETS[target]["console"] != "serial":
         return
+    tool = PIO_PKGS / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
+    chip = {"s3": "esp32s3", "esp32": "esp32"}[target]
     if impl == "rust":
-        tool = PIO_PKGS / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
-        r = subprocess.run([str(tool), "--chip", IMPLS[impl]["chip"][target], "--port", mg.find_port(),
+        r = subprocess.run([str(tool), "--chip", chip, "--port", mg.find_port(),
                             "--baud", "921600", "write-flash", "0x0", f"{elf}.merged.bin"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    elif impl.startswith("tinygo"):
+        r = subprocess.run([str(tool), "--chip", chip, "--port", mg.find_port(), "--baud", "921600",
+                            "write-flash", TINYGO_FLASH_AT[target], str(elf.with_suffix(".bin"))],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif impl == "goose":
         r = mg.pio(target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
@@ -268,14 +408,18 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
 
 def capture(target: str, elf: Path, seconds: float, program: bool) -> str:
     """One boot's console, from reset to @done (or the timeout)."""
-    marks = mg.END_MARKS
+    marks, rtt_at = mg.END_MARKS, mg.RTT_AT
     mg.END_MARKS = (*marks, "\n@done")
     elf_fn = mg.elf
     mg.elf = lambda t: elf          # openocd_rtt programs mg.elf(target)
+    if mg.TARGETS[target]["console"] == "rtt":
+        # TinyGo's control block is an ordinary global; the C and Rust
+        # builds put theirs at the start of DTCM
+        mg.RTT_AT = elf_symbol(elf, "_SEGGER_RTT") or rtt_at
     try:
         return mg.monitor(seconds, target, until_end=True, echo=False, program=program)
     finally:
-        mg.END_MARKS, mg.elf = marks, elf_fn
+        mg.END_MARKS, mg.elf, mg.RTT_AT = marks, elf_fn, rtt_at
 
 
 def parse(raw: str) -> dict:
@@ -336,6 +480,8 @@ def main():
         elf, log = proj / ".pio/build" / env / "firmware.elf", ""
         if a.impl == "rust":
             elf = proj / IMPLS["rust"]["elf"][a.target]
+        elif a.impl.startswith("tinygo"):
+            elf = proj / "build" / f"bench-{a.impl}-{a.target}.elf"
     else:
         src = goose_source(out, a.only) if a.impl == "goose" else None
         elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out)
@@ -354,7 +500,7 @@ def main():
                 "sha256": hashlib.sha256(elf.read_bytes()).hexdigest(),
                 "toolchain": toolchain_strings(elf)},
         "image": {"pio": sizes, "bin_bytes": binf.stat().st_size if binf.exists() else None,
-                  "elf_sections": elf_sizes(elf) if a.impl == "rust" else None},
+                  "elf_sections": None if a.impl == "goose" or a.impl.startswith("c") else elf_sizes(elf)},
         "packages": package_versions(),
         "crates": cargo_crates(proj) if a.impl == "rust" else None,
         "host": {"os": platform.platform(), "python": platform.python_version()},

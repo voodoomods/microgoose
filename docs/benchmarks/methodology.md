@@ -21,8 +21,8 @@ arithmetic, and all four are in this repository.
    conformance tests (`tests/conformance.py`) and the stress tests. Each
    change's measured effect is reported, regressions included.
 4. **Other languages.** Rust, TinyGo and MicroPython run the same workloads
-   on the same boards. Rust is in ([below](#rust-benchrust)). TinyGo and
-   MicroPython come next.
+   on the same boards. Rust ([below](#rust-benchrust)) and TinyGo
+   ([below](#tinygo-benchtinygo)) are in. MicroPython comes next.
 
 [Results](results.md) holds the tables. [Findings](findings.md) holds what
 they mean and the opportunities they point to.
@@ -152,6 +152,63 @@ Building:
   so `BENCH_CARGO=wsl:<distro>` runs cargo in WSL instead.
 - **ESP32 flash image.** `espflash save-image --merge` writes it, and
   PlatformIO's `esptool` flashes it.
+
+### TinyGo (`bench/tinygo/`)
+
+The Go suite is written the way Go is written: workers are goroutines,
+queues are buffered channels and a worker's end is a `sync.WaitGroup`. It
+is one program for every board. Each board's part is in `board_*.go`: its
+console, its cycle counter and its timer interrupt.
+
+- **Toolchain.** TinyGo 0.44.0 (LLVM 22.1.4) with Go 1.27.4, at `-opt=2`.
+  That is TinyGo's setting for speed; its default, `-opt=z`, is for size.
+  Everything else is TinyGo's default for the target, including its
+  garbage collector and its scheduler.
+- **Targets.** `esp32-generic` (WROOM), `esp32s3-generic` with
+  `-serial=uart` (the S3's CH343 is on UART0), and, on the H7, a target
+  of our own.
+- **The H7 target.** TinyGo supports the STM32H7 but has no board file for
+  the DevEBox, whose crystal is 25 MHz. `h7/devebox-h743.json` builds for
+  the `stm32h743` with `h7/board_devebox_h743.go`, which `run.py` adds to
+  the machine package of a TinyGo tree it makes in `build/tinygo-root`.
+  The rest of that tree links to the installed TinyGo.
+- **`tinygo-cores`.** The same suite on the S3 with `-scheduler=cores`,
+  TinyGo's multicore scheduler, which isn't its default.
+
+The rest differs from C as TinyGo's defaults differ:
+
+| | C | TinyGo |
+|---|---|---|
+| Clock | 240 MHz (ESP32s), 400 MHz from HSI (H7) | the runtime sets it: **160 MHz on the WROOM**, 240 MHz on the S3, 400 MHz from the HSE crystal on the H7 |
+| Cores used | both (ESP32s) | one. TinyGo's default scheduler runs every goroutine on core 0. `tinygo-cores` uses both cores of the S3 |
+| Worker | FreeRTOS task, preempted at the end of a 1 ms slice | goroutine: cooperative, runs until it blocks or yields, its stack allocated from the heap |
+| Queue | FreeRTOS queue | buffered channel with the same capacity |
+| Ending a worker | the joiner deletes the task | `sync.WaitGroup` |
+| Busy worker in `timer_busy` | preempted | calls `runtime.Gosched()` every 4,096 iterations, where it checks whether to stop, as the C worker checks its queue |
+| Periodic timer | ESP32s: GPTimer interrupt; H7: TIM5 interrupt | the same timers: TIMG1 on the ESP32s (a level-1 interrupt), and TIM5 on the H7 through TinyGo's timer API, at priority 3. The interrupt sends the tick's time on a channel with a non-blocking `select` |
+| Floating point on the H7 | software (`c`) or hardware (`c-fpu`) | software: TinyGo's `cortex-m7` target is `+soft-float` |
+| Array access | unchecked | bounds-checked, unless the compiler proves an index in range |
+| Main program | core 1 (ESP32s) | core 0 |
+| Memory | `malloc` | a garbage-collected heap. `@heap` is the free heap after a collection |
+| Code location (ESP32s) | flash, through the cache | the same. TinyGo's image takes the place of ESP-IDF's bootloader |
+
+The timed inputs that are constants (the Mandelbrot sizes) are read with
+volatile loads, so the compiler can't compute a result once for all 15
+repetitions. That is the role `black_box` plays in the Rust build.
+
+Building:
+
+- **TinyGo and Go.** `bench/run.py --impl tinygo` finds them on `PATH`, or
+  in the bin directories named by `BENCH_TINYGO` and `BENCH_GO`. They run
+  on Windows as they are, with no WSL.
+- **ESP32 flash image.** TinyGo writes it, and PlatformIO's `esptool`
+  flashes it where the ROM loads a bootloader from: 0x1000 on the WROOM,
+  0x0 on the S3.
+- **RTT on the H7.** TinyGo's RTT control block is an ordinary global, so
+  `run.py` reads its address from the ELF's `_SEGGER_RTT` symbol and has
+  OpenOCD look there. TinyGo's RTT drops what doesn't fit in its 1 KB
+  buffer, so the board's `write` waits for room while the debugger is
+  reading.
 
 ## Benchmarks
 
