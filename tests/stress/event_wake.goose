@@ -8,18 +8,20 @@
 // that loop each time. event_wake.h puts a 1 ms timer's interrupts at a
 // chosen offset after the tick; at each offset the program takes TICKS of
 // them and counts the ones it got more than LATE_US after their timestamp.
-// Two cases:
-//   idle: no worker, so event_wait sleeps in WFI
-//   busy: a worker spins, so event_wait blocks its task
+// Three cases:
+//   idle:  no worker, so event_wait sleeps in WFI
+//   busy:  a worker spins, so event_wait blocks its task
+//   busy2: two workers spin, so the task shares the CPU with two others
 // each swept over the whole millisecond in coarse steps, and over the
-// first microseconds after the tick in fine ones; busy also over the last
-// microseconds before the tick.
+// first microseconds after the tick in fine ones; busy and busy2 also over
+// the last microseconds before the tick.
 //
 // Late wakes are counted by where their offset falls. Within NEAR_NS after
 // the tick is the gap this probe is for: there should be none. Within
 // NEAR_NS before it, with a busy worker, the task that got the event can
-// lose the CPU to the worker at the tick for a whole 1 ms time slice: that
-// is reported (@slice), and doesn't fail the probe. Anywhere else, none.
+// lose the CPU to a worker at the tick for a whole 1 ms time slice (two,
+// with two workers): that is reported (@slice), and doesn't fail the probe.
+// Anywhere else, none.
 // From this folder:
 //   python ../../mg.py run event_wake.goose --target h7 --include event_wake.h --seconds 240
 import mcu;
@@ -122,13 +124,21 @@ fn main() {
     let a3, b3, e3 = sweep("busy", id, 0, PERIOD_NS, 2000);
     let a4, b4, e4 = sweep("busy", id, 0, 10000, 25);
     let a5, b5, e5 = sweep("busy", id, PERIOD_NS - 10000, PERIOD_NS, 25);
+    // busy2: the same with a second worker
+    let s2 = thread_spawn(spinner);
+    let a6, b6, e6 = sweep("busy2", id, 0, PERIOD_NS, 2000);
+    let a7, b7, e7 = sweep("busy2", id, 0, 10000, 25);
+    let a8, b8, e8 = sweep("busy2", id, PERIOD_NS - 10000, PERIOD_NS, 25);
+    qput(Stop { why: 0 });
     qput(Stop { why: 0 });
     qget<Spun>();
+    qget<Spun>();
     thread_wait(s);
+    thread_wait(s2);
     timer_stop(id);
-    after += a3 + a4 + a5;
-    slice = b3 + b4 + b5;
-    elsewhere += e3 + e4 + e5;
+    after += a3 + a4 + a5 + a6 + a7 + a8;
+    slice = b3 + b4 + b5 + b6 + b7 + b8;
+    elsewhere += e3 + e4 + e5 + e6 + e7 + e8;
     print("@event_wake after_tick ", after, " idle_before_tick ", before, " elsewhere ", elsewhere);
     print("@slice busy_before_tick ", slice);
     if after == 0 && before == 0 && elsewhere == 0 { print("@pass"); } else { print("@FAIL"); }
