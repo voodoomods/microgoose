@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The STM32H7 port uses the double-precision FPU. It used to be built for
+  software floating point. Floating-point work now runs 5.9 to 15.6 times
+  faster on the H7: Mandelbrot comes within 7% of C built for the FPU, and
+  matrix multiplication takes 1.6 times as long. FreeRTOS saves a task's
+  FPU registers at a switch, and contained workers return from an abort
+  through a `setjmp` that keeps them too. `tests/stress/fpu_registers.goose`
+  checks both.
 - Benchmarks in MicroPython on all three boards (`bench/micropython/`),
   on MicroPython 1.29.0: the same workloads and checks, with `asyncio`
   tasks, frozen into firmware built from MicroPython's source.

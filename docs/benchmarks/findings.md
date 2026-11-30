@@ -576,7 +576,8 @@ is drafted. One doesn't happen on MicroGoose.
 
 ## What the baseline points to, largest gap first
 
-1. The H7's FPU: 8.6 to 14 times on floating-point work.
+1. The H7's FPU: 8.6 to 14 times on floating-point work. Done: see
+   [Optimizations](optimizations.md#1-the-h7s-fpu).
 2. Typed queues: 5 to 18 times C.
 3. Spawning on the S3: 18 times C, and 5 times the WROOM's own time.
 4. The round trip through queues: 2 to 4.7 times C.
