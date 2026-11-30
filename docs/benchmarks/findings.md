@@ -489,12 +489,13 @@ builds, though, they move:
 
 ## Correctness issues found while measuring
 
-These issues were investigated after the baseline, apart from any
-performance work. The probes are in
+These issues were investigated apart from any performance work: the
+first four after the baseline, the fifth when a performance change made
+it show. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
 [`bench/results/correctness/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness).
-One was fixed in the H7 port. One has a fix in the ESP32 port that these
+Two were fixed in the H7 port. One has a fix in the ESP32 port that these
 runs can't confirm. One is in the Goose runtime, and a report for upstream
 is drafted. One doesn't happen on MicroGoose.
 
@@ -573,6 +574,43 @@ is drafted. One doesn't happen on MicroGoose.
    `GS_REGION_MIN`, 1 MB. MicroGoose's data stacks are 16 KB, so the first
    refusal ends the program instead (`region_shrink.goose`). The suspected
    overflow can't happen.
+5. **`realloc` read past the block it grew on the H7 (fixed).** The H7
+   port builds with GNU Arm Embedded 7-2017-q4-major. Its newlib-nano
+   `realloc` moves a block to grow it with `memcpy(new, old, new_size)`,
+   so it reads `new_size - old_size` bytes past the old block's end.
+   newlib fixed this in 4.0.0, with
+   [ce4044adeebf](https://github.com/mirror/newlib-cygwin/commit/ce4044adeebf),
+   "don't read past source in nano_realloc".
+   - **Effect.** Usually the read only copies whatever follows into the
+     new block's unused tail. But a worker's native stack begins with a
+     32-byte MPU guard, and the block in front of one can be a block the
+     runtime grows: its bits for aborted workers, or a task's array of
+     thread-local variables. Then the copy faults. It showed up while
+     changing the runtime's locks. In that build, `abort_records.goose`
+     faulted in every run, in `memcpy` called from `_realloc_r`, with
+     the fault address at the guard of the running worker's own stack.
+     Main's layout didn't put those two blocks together, and its runs
+     passed.
+   - **Fix.** The port defines `_realloc_r` itself: the toolchain's, with
+     newlib's fix. It copies only what the old block holds.
+   - **Test.** `realloc_copy.goose` grows an 8-byte block, with a 32-byte
+     block just after it, to 128 bytes. Then it checks whether the second
+     block's bytes came across. On main, on the H7, they did. With the
+     fix, only the old block's bytes do. The S3 and the WROOM, whose
+     `realloc` is ESP-IDF's, pass without it.
+   - **Cost.** In the full suite, 5 boots, every median was within 0.17%
+     of main's, and every check matched. Conformance (22 samples) and the
+     other stress programs give main's results. In `queue_2000`, the race
+     in item 2 held one finished worker (16.5 KB) after 3 of 5 boots,
+     against 1 of 5 for main. One boot ended `queue_2000` with 12 bytes
+     less free, which these runs don't explain.
+   - **Where a program is built from matters to `abort_records`.** These
+     runs were built in git worktrees, main's and the fix's alike. There,
+     the 50 unwaited aborts keep 9,552 bytes and the 50 plain waits
+     9,944: 28 bytes more per abort than item 1's table, which was built
+     in the main checkout. Each kept message ends with the source file's
+     absolute path, and a worktree's path is 29 or 30 characters longer.
+     newlib-nano rounds a block up to 4 bytes, which makes that 28.
 
 ## What the baseline points to, largest gap first
 

@@ -551,6 +551,28 @@ void __malloc_unlock(struct _reent *r) { (void)r; if (tasks_on()) (void)xTaskRes
 void *pvPortMalloc(size_t n) { return malloc(n); }
 void vPortFree(void *p) { free(p); }
 
+/* newlib-nano's realloc, in this toolchain, copies the new size out of the
+   old block when it moves one to grow it, so it reads past the old block's
+   end: into the next block, and when that is a worker's stack, into the
+   stack's guard, which faults. newlib fixed it in 4.0.0 ("don't read past
+   source in nano_realloc"); this is the toolchain's realloc with that fix,
+   which copies what the old block holds. tests/stress/realloc_copy.goose */
+void *_realloc_r(struct _reent *r, void *p, size_t n) {
+    if (!p) return _malloc_r(r, n);
+    if (!n) {
+        _free_r(r, p);
+        return NULL;
+    }
+    size_t had = _malloc_usable_size_r(r, p);
+    if (n <= had) return p;
+    void *q = _malloc_r(r, n);
+    if (q) {
+        memcpy(q, p, had);
+        _free_r(r, p);
+    }
+    return q;
+}
+
 /* Waiting for something an interrupt brings, in a loop that checks for it
    again: with no worker, WFI until any interrupt or the 1 ms tick, as
    before; otherwise the task blocks until an interrupt handler wakes it, or

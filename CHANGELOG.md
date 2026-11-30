@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- On the STM32H7, `realloc` no longer reads past the end of the block it
+  grows. newlib-nano's, in the toolchain the port builds with, copied the
+  new size out of the old block. Past the end can be a worker's stack,
+  which begins with an MPU guard, and then the copy faulted: the runtime
+  grows blocks for contained aborts and for each task's thread-local
+  variables. The port now has its own `realloc`, the toolchain's with
+  newlib 4.0.0's fix. `tests/stress/realloc_copy.goose` checks it.
 - The STM32H7 port uses the double-precision FPU. It used to be built for
   software floating point. Floating-point work now runs 5.9 to 15.6 times
   faster on the H7: Mandelbrot comes within 7% of C built for the FPU, and
