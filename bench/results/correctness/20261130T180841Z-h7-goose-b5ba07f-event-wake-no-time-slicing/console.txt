@@ -1,0 +1,40 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include event_wake.h ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\event_wake.goose
+[mg] event_wake.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\mg_h7.o
+Compiling .pio\build\h743\src\mg_sync.o
+Compiling .pio\build\h743\FreeRTOS\list.o
+Compiling .pio\build\h743\FreeRTOS\portable\GCC\ARM_CM4F\port.o
+Compiling .pio\build\h743\FreeRTOS\queue.o
+Compiling .pio\build\h743\FreeRTOS\tasks.o
+Archiving .pio\build\h743\libFreeRTOS.a
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   3.2% (used 16568 bytes from 524288 bytes)
+Flash: [          ]   2.2% (used 46844 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 2.85 seconds =========================
+[mg] RTT console via ST-Link for up to 240s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 487 KB free)
+@sweep idle 0..1000000 ns step 2000: 500 offsets, 0 with late wakes; late 0 after the tick, 0 before it, 0 elsewhere, of 10000; worst 1 us
+@sweep idle 0..5000 ns step 10: 500 offsets, 0 with late wakes; late 0 after the tick, 0 before it, 0 elsewhere, of 10000; worst 1 us

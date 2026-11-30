@@ -1,0 +1,96 @@
+diff --git a/ports/stm32h7/include/FreeRTOSConfig.h b/ports/stm32h7/include/FreeRTOSConfig.h
+index 79df8bf..5e68c2d 100644
+--- a/ports/stm32h7/include/FreeRTOSConfig.h
++++ b/ports/stm32h7/include/FreeRTOSConfig.h
+@@ -63,3 +63,6 @@ void mg_rtos_assert(const char *file, int line);
+    calls xPortSysTickHandler once the scheduler runs. */
+ #define vPortSVCHandler    SVC_Handler
+ #define xPortPendSVHandler PendSV_Handler
++/* TEMPORARY TRACE */
++extern void mg_tr_in(void);
++#define traceTASK_SWITCHED_IN() mg_tr_in()
+diff --git a/ports/stm32h7/src/mg_h7.c b/ports/stm32h7/src/mg_h7.c
+index db0d5fb..6d7302f 100644
+--- a/ports/stm32h7/src/mg_h7.c
++++ b/ports/stm32h7/src/mg_h7.c
+@@ -472,7 +472,9 @@ void HardFault_Handler(void) { fault_report("HardFault"); }
+ void BusFault_Handler(void) { fault_report("BusFault"); }
+ void UsageFault_Handler(void) { fault_report("UsageFault"); }
+ extern void xPortSysTickHandler(void);
++void mg_tr(uint16_t code);   /* TEMPORARY TRACE */
+ void SysTick_Handler(void) {
++    mg_tr(0x600);
+     HAL_IncTick();
+     (void)cycles64();
+     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) xPortSysTickHandler();
+@@ -594,6 +596,12 @@ static TaskHandle_t volatile s_waiters[MAX_WAITERS];
+ static volatile uint32_t s_wakes;           /* wake_waiters calls so far: it only has to change */
+ 
+ typedef struct { int slot; uint32_t wakes; } irq_wait_t;
++/* TEMPORARY TRACE (not for commit) */
++volatile uint32_t mg_tr_t[512]; volatile uint16_t mg_tr_c[512]; volatile uint32_t mg_tr_n; volatile int mg_tr_on = 1;
++static TaskHandle_t s_tr_main;
++void mg_tr(uint16_t code) { if (!mg_tr_on) return; uint32_t pm = __get_PRIMASK(); __disable_irq();
++    uint32_t k = mg_tr_n++ & 511; mg_tr_t[k] = DWT->CYCCNT; mg_tr_c[k] = code; __set_PRIMASK(pm); }
++void mg_tr_in(void) { mg_tr(0x700 | (xTaskGetCurrentTaskHandle() == s_tr_main ? 1 : 2)); }
+ 
+ static irq_wait_t irq_arm(void) {
+     irq_wait_t w = { -1, s_wakes };
+@@ -603,6 +611,7 @@ static irq_wait_t irq_arm(void) {
+     for (int i = 0; i < MAX_WAITERS; i++)
+         if (!s_waiters[i]) { s_waiters[i] = me; w.slot = i; break; }
+     taskEXIT_CRITICAL();
++    mg_tr(0x100 | (w.slot & 0xff));
+     return w;
+ }
+ 
+@@ -626,8 +635,11 @@ static void irq_sleep(irq_wait_t *w) {
+            switches to it at once instead of at the next time slice. If a
+            handler notified the task since irq_arm, this returns at once. */
+         vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
+-        ulTaskNotifyTake(pdTRUE, 1);
++        mg_tr(0x300);
++        uint32_t tv = ulTaskNotifyTake(pdTRUE, 1);
++        mg_tr(0x400 | (tv & 0xff));
+         vTaskPrioritySet(NULL, GOOSE_PRIO);
++        mg_tr(0x800);
+     }
+     irq_disarm(w);
+ }
+@@ -650,10 +662,12 @@ static void hal_unlock_at_exit(int *held) { if (*held) xSemaphoreGiveRecursive(s
+ static void wake_waiters(void) {
+     BaseType_t woken = pdFALSE;
+     s_wakes++;
++    int tn = 0;
+     for (int i = 0; i < MAX_WAITERS; i++) {
+         TaskHandle_t t = s_waiters[i];
+-        if (t) vTaskNotifyGiveFromISR(t, &woken);
++        if (t) { vTaskNotifyGiveFromISR(t, &woken); tn++; }
+     }
++    mg_tr(0x500 | tn | (woken ? 0x10 : 0));
+     portYIELD_FROM_ISR(woken);
+ }
+ 
+@@ -1938,11 +1952,13 @@ int32_t mg_event_wait(int32_t timeout_ms) {
+         {
+             HAL_GUARD();
+             if (s_ev_tail != s_ev_head) {
++                mg_tr(0x201);
+                 s_ev_last = s_ev[s_ev_tail];
+                 s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
+                 return s_ev_last.src;
+             }
+         }
++        mg_tr(0x200);
+         if (timeout_ms >= 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms) return -1;
+         irq_sleep(&w);                                     /* an event, or the 1 ms tick */
+     }
+@@ -2332,7 +2348,7 @@ int main(void) {
+     static StaticSemaphore_t hal;
+     s_hal = xSemaphoreCreateRecursiveMutexStatic(&hal);
+     static StaticTask_t tcb;
+-    xTaskCreateStatic(goose_task, "main", (PSP_STACK_HI - PSP_STACK_LO) / sizeof(StackType_t), NULL,
++    s_tr_main = xTaskCreateStatic(goose_task, "main", (PSP_STACK_HI - PSP_STACK_LO) / sizeof(StackType_t), NULL,
+                       GOOSE_PRIO, (StackType_t *)PSP_STACK_LO, &tcb);
+     vTaskStartScheduler();
+     return 0;
