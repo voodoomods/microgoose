@@ -483,7 +483,7 @@ mg_sync none ended early. The findings list it as item 7.
   `free` take 6 µs on the S3, 9 to 10 µs on the WROOM and 1.0 µs on
   the H7, against `qput`'s 6.1, 7.7 and 1.3 µs. Every message
   allocates a node, and `qget`'s caller frees it. That's the next
-  change.
+  change. Done: [section 3](#3-queues-the-message-nodes).
 - **`memset` on the H7.** newlib-nano's writes a byte at a time, and
   where the linker puts it decides about 130 µs of every spawn: gained
   by accident in section 1, lost here. A `memset` that neither depends
@@ -499,4 +499,379 @@ mg_sync none ended early. The findings list it as item 7.
   the S3 it takes 4.3 µs, less than half of that. On both boards the probe
   reports the worker on core 0 and main on core 1, so their work could
   overlap. On the S3 it apparently does, and on the WROOM it apparently
-  doesn't. Why isn't measured.
+  doesn't. Why isn't measured. With queue nodes from a cache it takes
+  3.0 to 3.2 µs ([section 3](#3-queues-the-message-nodes)).
+
+## 3. Queues: the message nodes
+
+**Cause.** Each message through a queue is a node: `qput` mallocs it and
+copies the value in, and `qget`'s caller copies the value out and frees it.
+The new `tests/stress/alloc_costs.goose` times what a 32-byte `malloc` and
+`free` are made of on main (`c11151a`). It runs four rounds of 2,000: two
+alone, and two with a worker waiting, as a queue's producer would be. The
+ranges below cover all four, in nanoseconds:
+
+| main | S3 | WROOM | H7 |
+|---|---|---|---|
+| `malloc` and `free`, one at a time | 6,178–6,180 | 9,924–9,929 | 994–1,017 |
+| one `malloc` of 500 in a row | 4,906–4,955 | 6,532–6,542 | 498–542 |
+| then one `free` of 500 | 2,794–2,797 | 3,425–3,436 | 489–505 |
+| `heap_caps_malloc` and `heap_caps_free`, internal RAM | 5,889–5,891 | 9,621–9,624 | — |
+| `multi_heap_malloc` and `multi_heap_free`, on a heap of the probe's own | 2,887–2,917 | 3,515–3,570 | — |
+| the allocator's lock, taken and given back | 761–763 | 923–925 | 425–451 |
+| this core's interrupts masked and unmasked | 129–132 | 125–127 | 75 |
+| a compare-and-swap that succeeds, and one back | 263–265 | 305–311 | 113 |
+
+- **The ESP32s.** A small `malloc` goes to `heap_caps_malloc` for internal
+  RAM. With `heap_caps_free` that takes 5.9 µs on the S3 and 9.6 on the
+  WROOM. The same allocator (ESP-IDF's `multi_heap`) on a heap of the
+  probe's own takes 2.9 and 3.5 µs. From ESP-IDF's source: `heap_caps_malloc`
+  looks through the registered heaps for one with the memory asked for,
+  and `heap_caps_free` looks for the heap that holds the block. That search
+  would be the difference, but it wasn't timed alone. Each heap has a lock,
+  which takes 0.76 µs to take and give back on the S3 and 0.92 on the WROOM.
+- **The H7.** newlib-nano's `malloc` and `free` take 1.0 µs together. The
+  port's lock around them suspends the scheduler and takes 0.43 to 0.45 µs
+  of that.
+
+**Change.** `components/microgoose/mg_qnode.c` keeps queue nodes in a
+cache, on all three boards:
+
+- **Size classes.** Nodes up to 128 bytes, header included, come from the
+  cache, in one size class for each 16 bytes. `queue_2000`'s 16-byte
+  message makes a 32-byte node. Larger nodes come from `malloc`.
+- **Free.** A free pushes the node onto its class's shared list with one
+  compare-and-swap, from any core.
+- **Alloc.** An alloc takes a node from its own core's list, with that
+  core's interrupts masked, so no other task runs there in between. When
+  that list is empty, it takes the whole shared list with one
+  compare-and-swap. Nothing ever takes a single node off the shared list.
+  That rules out the ABA problem, where a lock-free list hands out a node
+  that's in use.
+- **Chunks.** When both lists are empty, the cache mallocs a 512-byte chunk
+  and cuts it into nodes. It takes 8 chunks at most (4 KB) and keeps them
+  until reset. Past that, nodes come from `malloc` as before. The 4 KB
+  limit was chosen before the suite ran, and wasn't changed after. It is
+  about 1.2% of the S3's free internal RAM at boot and 1.7% of the WROOM's
+  (333,491 and 243,696 bytes, from `alloc_costs`).
+- **Hooks.** `core.py` adds `#include "mg_qnode.h"` right after the queue
+  declarations, in the runtime and in the generated program, in a board's
+  build with threads. From there on in those files:
+  - `free` is `mg_qnode_free`. It knows the cache's nodes by their address
+    and passes anything else to the C library.
+  - `qput`'s `malloc` is `mg_qnode_alloc`.
+  - The build stops if the runtime's text isn't where `core.py` expects
+    it.
+
+On the branch, the same probe times the cache's own alloc and free of a
+32-byte node, freed and taken back as a message's node is. That takes
+672–698 ns on the S3, 862–892 on the WROOM and 311–312 on the H7: about
+a ninth, an eleventh and a third of what `malloc` and `free` take on
+main.
+
+**The first version lost on the H7.** The suite with the first version
+(`e74ea37`) took `queue_2000` from 8,417 to 4,731 µs on the S3 and from
+25,734 to 5,725 on the WROOM. But on the H7 it went from 4,465 to 4,756 µs:
+6.5% slower, in every boot.
+
+- **Where its nodes came from.** The new `tests/stress/qnode_flow.goose`
+  runs `queue_2000`'s pattern 17 times and counts where each run's nodes
+  came from. On the H7, 1,320 to 1,645 of each run's 2,000 nodes came
+  from `malloc` because the cache was full. With one core, more messages
+  wait at once than the cache's 128 nodes of 32 bytes.
+- **What a node from `malloc` cost.** It paid for the cache's work first.
+  The alloc counted it with a compare-and-swap, and the free compared it
+  with all 8 chunks.
+- **`queue_costs`** keeps 2,000 messages waiting on one thread, so most of
+  its nodes come from `malloc`. In ns:
+
+  | H7 | main | first version | second version |
+  |---|---|---|---|
+  | `qput`, on one thread | 1,281–1,444 | 1,616–1,733 | 1,504–1,636 |
+  | `qget`, on one thread | 838–839 | 997–1,058 | 839–842 |
+  | a message from a worker to main | 2,027–2,062 | 2,251–2,449 | 2,095–2,177 |
+
+- **The second version (`8fa701f`)** makes a node from `malloc` cost little
+  more than `malloc`:
+  - The alloc counts it under the mask it already holds, with no
+    compare-and-swap.
+  - The free first checks the one address range that holds every chunk,
+    and a node outside it goes straight to the C library. The range's low
+    end only goes down and its high end only up. A free that races with a
+    new chunk can only see a range that's too wide, never one that misses
+    its node's chunk.
+
+  The second version is the one measured below. The first version's runs
+  are in `bench/results/dev/`.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of the same length.
+
+- **S3.** Before:
+  [20261130T204336Z-s3-goose-c11151a-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T204336Z-s3-goose-c11151a-main).
+  First version:
+  [20261130T205204Z-s3-goose-e74ea37](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T205204Z-s3-goose-e74ea37).
+  After:
+  [20261130T215426Z-s3-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T215426Z-s3-goose-8fa701f).
+- **WROOM.** Before:
+  [20261130T205204Z-esp32-goose-c11151a-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T205204Z-esp32-goose-c11151a-main).
+  First version:
+  [20261130T204336Z-esp32-goose-e74ea37](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T204336Z-esp32-goose-e74ea37).
+  After:
+  [20261130T215426Z-esp32-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T215426Z-esp32-goose-8fa701f).
+  As in every WROOM run, each boot stops at `scale_2w` for lack of memory
+  (findings item 3).
+- **H7.** Before:
+  [20261130T210926Z-h7-goose-c11151a-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T210926Z-h7-goose-c11151a-main).
+  First version:
+  [20261130T211148Z-h7-goose-e74ea37](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T211148Z-h7-goose-e74ea37).
+  After:
+  [20261130T213202Z-h7-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T213202Z-h7-goose-8fa701f).
+- **`8fa701f`**, where every board's "after" was built, holds this
+  change's code. Later commits add only results and docs.
+
+| S3, medians | before (µs) | first version (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,815 | 4,815 | 4,815 | 1.000 | 1.99 |
+| `mandel_f64` | 166,166 | 166,166 | 166,166 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,451 | 7,451 | 1.000 | 1.03 |
+| `matmul_f32` | 3,874 | 3,874 | 3,874 | 1.000 | 3.00 |
+| `queue_2000` | 8,417 | 4,731 | 4,238 | 0.504 | 1.23 |
+| `pingpong` | 38 | 28 | 28 | 0.737 | 1.87 |
+| `spawn_wait` | 1,422 | 1,449 | 1,430 | 1.006 | 17.65 |
+| `scale_1w` | 628,983 | 629,031 | 628,998 | 1.000 | 1.03 |
+| `scale_2w` | 326,876 | 326,937 | 326,923 | 1.000 | 1.04 |
+| `scale_4w` | 330,617 | 330,648 | 330,664 | 1.000 | 1.05 |
+| `scale_main` | 631,150 | 631,150 | 631,150 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 13 | 13 | 13 | 1.000 | 1.62 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 362 | 65 | 556 | 1.536 | 0.40 |
+| `fault_contained` | 1,593 | 1,650 | 1,639.5 | 1.029 | — |
+
+| WROOM, medians | before (µs) | first version (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,614 | 5,614 | 5,614 | 1.000 | 1.96 |
+| `mandel_f64` | 171,323 | 171,323 | 171,323 | 1.000 | 1.00 |
+| `mandel_f32` | 8,432 | 8,432 | 8,432 | 1.000 | 1.08 |
+| `matmul_f32` | 4,976 | 4,976 | 4,976 | 1.000 | 3.47 |
+| `queue_2000` | 25,734 | 5,725 | 5,721 | 0.222 | 1.21 |
+| `pingpong` | 52 | 36 | 37 | 0.712 | 1.76 |
+| `spawn_wait` | 262 | 284 | 275 | 1.050 | 2.81 |
+| `scale_1w` | 653,076 | 653,133 | 653,112 | 1.000 | 1.04 |
+
+| H7, medians | before (µs) | first version (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|---|
+| `clock_1000` | 754 | 754 | 753 | 0.999 | 3.07 |
+| `crc32` | 1,723 | 1,723 | 1,723 | 1.000 | 0.71 |
+| `heapsort` | 1,799 | 1,802 | 1,802 | 1.002 | 2.18 |
+| `mandel_f64` | 7,258 | 7,258 | 7,259 | 1.000 | 1.04 |
+| `mandel_f32` | 3,391 | 3,391 | 3,391 | 1.000 | 0.92 |
+| `matmul_f32` | 970 | 970 | 970 | 1.000 | 1.60 |
+| `queue_2000` | 4,465 | 4,756 | 4,400 | 0.985 | 2.39 |
+| `pingpong` | 11 | 9 | 9 | 0.818 | 1.12 |
+| `spawn_wait` | 320 | 321 | 320 | 1.000 | 3.40 |
+| `scale_1w` | 26,807 | 26,808 | 26,806 | 1.000 | 1.05 |
+| `scale_2w` | 27,138 | 27,137 | 27,136 | 1.000 | 1.05 |
+| `scale_4w` | 27,780 | 27,781 | 27,780 | 1.000 | 1.07 |
+| `scale_main` | 26,479 | 26,479 | 26,479 | 1.000 | 1.04 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 5 | 5 | 4 | 0.800 | 0.01 |
+| `fault_contained` | 341 | 345 | 344 | 1.009 | — |
+
+**Against the other implementations.** Medians in µs. Goose is after this
+change; the others are their latest runs, in [Results](results.md):
+
+| | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 `queue_2000` | 4,238 | 3,456 | 1,963 | 4,909 | 275,329 |
+| S3 `pingpong` | 28 | 15 | 6 | 10 | 1,029 |
+| WROOM `queue_2000` | 5,721 | 4,726 | 2,297 | 8,378 | 905,506 |
+| WROOM `pingpong` | 37 | 21 | 7 | 17 | 2,526 |
+| H7 `queue_2000` | 4,400 | 1,841 | 556 | 1,372 | 99,881 |
+| H7 `pingpong` | 9 | 8 | 2 | 3 | 659 |
+
+H7's C is `c-fpu`.
+
+- **The ESP32s.** Goose's `queue_2000` is now 1.23 and 1.21 times C's, and
+  less than TinyGo's. It's still 2.2 and 2.5 times Rust's. `pingpong` is
+  1.87 and 1.76 times C's, and behind Rust's and TinyGo's.
+- **The H7.** `queue_2000` is still 2.39 times C's, 3.2 times TinyGo's and
+  7.9 times Rust's.
+
+**Where `queue_2000`'s nodes come from.** `qnode_flow` runs
+`queue_2000`'s pattern 17 times after boot, with nothing else before it.
+The cache keeps its chunks from one run to the next.
+
+| `qnode_flow`, after this change | S3 | WROOM | H7 |
+|---|---|---|---|
+| median of the 17 runs (µs) | 3,655 | 5,656 | 4,367 |
+| runs with no node from `malloc` | 12 | 11 | 0 |
+| their times (µs) | 3,261–4,433 | 4,736–7,344 | — |
+| nodes from `malloc` in the other runs | 100–372 | 8–579 | 1,360–1,616 |
+| their times (µs) | 4,715–6,461 | 4,021–9,776 | 4,242–4,710 |
+
+- **S3.** The first 11 runs needed 5 chunks and took 3,261 to 3,889 µs.
+  The 12th filled the cache, took 372 nodes from `malloc` and 6,461 µs.
+  After that, runs took 0 to 202 nodes from `malloc`, in 4,433 to
+  4,954 µs.
+- **WROOM.** The first 11 runs needed 2 to 4 chunks and took 4,736 to
+  7,344 µs. The 12th and 13th filled the cache, with 258 and 579 nodes
+  from `malloc`, in 7,350 and 9,776 µs. The last four took 8 to 26 nodes
+  from `malloc` and were the fastest of the 17, at 4,021 to 4,561 µs.
+  Why isn't measured.
+- **H7.** Every run filled the cache: 1,360 to 1,616 of its 2,000 nodes
+  came from `malloc`. With one core, more messages wait at once than the
+  cache holds.
+
+**Other movements.**
+- **Spawning on the ESP32s: slower in the suite, not alone.** In the suite,
+  `spawn_wait` took 8 µs longer on the S3 and 13 µs on the WROOM, and the
+  S3's `fault_contained` 46.5 µs longer, in every boot. Both come after
+  `queue_2000` in the suite. So they were run again, 5 boots each, with
+  nothing using a queue before them. For `spawn_wait`, the threads group
+  ran with `spawn_wait` first. `fault_contained` ran alone
+  (`--only faults`). The runs are in `bench/results/dev/`, each with its
+  `experiment.patch`:
+
+  | medians (µs) | main | this change |
+  |---|---|---|
+  | S3 `spawn_wait`, in the suite | 1,422 | 1,430 |
+  | S3 `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224706Z-s3-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224826Z-s3-goose-8fa701f-spawn-first)) | 1,426.5 | 1,425 |
+  | S3 `fault_contained`, in the suite | 1,593 | 1,639.5 |
+  | S3 `fault_contained`, alone ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-s3-goose-c11151a-faults-only), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-s3-goose-8fa701f-faults-only)) | 1,590 | 1,598 |
+  | WROOM `spawn_wait`, in the suite | 262 | 275 |
+  | WROOM `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-esp32-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-esp32-goose-8fa701f-spawn-first)) | 268 | 269 |
+
+  - Run first, `spawn_wait` takes the same time with and without the
+    cache, within 1.5 µs.
+    Alone, `fault_contained` took 8 µs (0.5%) longer, in every boot. Why
+    isn't measured.
+  - So most of the suite's difference comes from running after
+    `queue_2000`. A hypothesis: the chunks the cache keeps from then on
+    change where a spawn's allocations land in the heap. That wasn't
+    tested.
+  - `queue_2000` moves with the order too. With `spawn_wait` first, it took
+    4,443 µs on the S3 and 5,526 on the WROOM, against 4,238 and 5,721 in
+    the suite. Main's took 8,449 and 25,599, against 8,417 and 25,734.
+- **The H7's `heapsort` and `fault_contained`.** `heapsort` went from 1,799
+  to 1,802 µs (0.2%), and `fault_contained` from 341 to 344 (0.9%), in
+  every boot. Neither uses a queue. The cache's code moves what the
+  linker places after it, which section 2 found can move timings, but
+  that wasn't checked here.
+- **A message from a worker to main** (`queue_costs`) takes 2.1 to 2.3 µs
+  on the S3, against 4.2 on main, and 3.0 to 3.2 on the WROOM, against
+  13.0. On the H7 it takes 2.1 to 2.2 µs, against 2.0 to 2.1.
+- **Many messages waiting: slower.** `queue_costs` puts 2,000 messages on a
+  queue before it takes any, on one thread. More messages wait than the
+  cache holds, so most nodes come from `malloc`, after the cache's check.
+  In ns:
+
+  | `queue_costs` | main | this change |
+  |---|---|---|
+  | S3 `qput` | 6,105–6,109 | 6,381–6,556 |
+  | S3 `qget` | 3,538–3,540 | 3,760–3,860 |
+  | WROOM `qput` | 7,686–7,687 | 7,943–8,209 |
+  | WROOM `qget` | 4,292–4,301 | 4,252–4,384 |
+  | H7 `qput` | 1,281–1,444 | 1,504–1,636 |
+  | H7 `qget` | 838–839 | 839–842 |
+
+  That's 3 to 9% more on the ESP32s for `qput` and the S3's `qget`. A
+  program that keeps more messages waiting than the cache holds pays it.
+  How much of it is the cache's check isn't measured. On the H7, `malloc`
+  itself is slower on the branch (see "What it leaves").
+- **A worker held after `queue_2000` on the H7: in 0 of 5 boots** (main: 4
+  of 5), about 16.5 KB. It's the race in findings item 2, which this
+  change doesn't touch. Section 2's runs held one in 5 of 5 boots.
+- **`timer_busy_wake` on the S3** went from 362 to 556 µs in the suite. Its
+  boot medians spread from 200 to 536 µs on main, and from 36 to 802 after
+  the change. Section 2 found that the suite's number depends on what ran
+  before it.
+- **Free heap.**
+  - At the start, 192 bytes less on the S3, 208 on the WROOM and 92 on the
+    H7.
+  - After `queue_2000`, 4,320 bytes less than main on the S3, 4,336 on the
+    WROOM and 4,248 on the H7 (against main's one boot that held no
+    worker). Less what was missing at the start, that's 4,128, 4,128 and
+    4,156 bytes: the cache's 8 chunks of 512 bytes, and the allocator's
+    headers. In one WROOM boot the cache took 6 chunks, and 3,096 bytes.
+  - The cache keeps them until reset.
+- **Size.**
+  - The S3's image went from 251,904 to 252,464 bytes, and its static RAM
+    from 59,824 to 60,016.
+  - The WROOM's went from 232,256 to 232,896 bytes, and 57,228 to 57,436.
+  - The H7's went from 57,564 to 58,176 bytes, and 53,588 to 53,744.
+
+**Checks.**
+- **Results:** every benchmark's result matches C's, in every boot on
+  every board.
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and 21
+  of 21 on the WROOM, on the boards, and 22 of 22 on the H7 in Renode
+  (`--emulate`).
+- **The cache under load** (`tests/stress/qnode_stress.goose`, new):
+
+  | | S3 | WROOM | H7 |
+  |---|---|---|---|
+  | 24,000 messages with nodes of 32, 64, 128 and 136 bytes, 2 producers, a consumer for each size, queues of 32: count, sum and each producer's order | right | right | right |
+  | main sends itself 1,000 messages before taking any, twice: nodes from `malloc` | 968, 968 | 978, 978 | 968, 968 |
+  | 200 rounds of 10 blocks from `malloc`, `calloc` and `realloc`, 1 to 600 bytes, freed through the cache's `free`: bytes wrong | 0 | 0 | 0 |
+  | nodes from the cache / from `malloc`, cache full / from `malloc`, larger than 128 bytes | 11,554 / 8,898 / 6,093 | 11,863 / 8,570 / 6,108 | 12,430 / 7,757 / 6,111 |
+  | the whole heap's check (`heap_caps_check_integrity_all`) | passes | passes | — |
+
+  The bursts' messages all came back intact and in order. The counts
+  include the `qput`s that found their queue full, which free their node
+  and try again: that's why more than 6,000 nodes came from `malloc` for
+  being too large.
+- **Locks under load** (`sync_stress`, from section 2) passes on all three
+  boards.
+- **Stress programs**, against main built from a path of the same length:
+  - **`abort_records`:** its numbers differ from main's by steps of 16,492
+    bytes (a finished worker not yet freed) and by 4 to 104 bytes.
+    - On the WROOM, an abort after 4,000 to 16,000 spawns costs 28 to 32
+      bytes more than on main, in each of the four rounds: about what it
+      costs on the S3 and the H7.
+    - The 50 unwaited aborts keep 8 more bytes on both ESP32s.
+    - The 50 plain waits keep 68 more on the WROOM, 4 more on the H7 and
+      8 fewer on the S3.
+    - Why isn't measured.
+  - **`spawn_reclaim`** ends within 4 bytes of where main does, on every
+    board. Its lowest free heap moves in the same 16.5 KB steps on the
+    ESP32s. On the H7 it was 16,716 bytes below the start, against
+    main's 16,696.
+  - **`region_shrink`** ends with the same error as main on every board.
+    It sends a message before its first measure, and from there it has
+    668 to 828 bytes less free than main. On the H7 it ends with 512 bytes
+    more in use than main: one chunk. A hypothesis: the cache's first chunk
+    is most of the difference. It wasn't counted byte by byte.
+- **Unit tests** (`tests/test_fs.py`, `tests/test_fixes.py`) check the
+  build's hooks: the include comes before every queue call in the runtime
+  and the program, adding it twice changes nothing, and an unknown
+  runtime stops the build.
+- **Raw data.** Every probe, stress and conformance log behind this
+  section is in
+  [bench/results/probes/20261130-queue-nodes](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-queue-nodes).
+
+**What it leaves.**
+- **The H7's `queue_2000`** is still 2.39 times C's. Most of its nodes
+  come from `malloc`, because one core lets more messages wait than the
+  cache holds. A larger cap would help this benchmark, but the cap was set
+  before the suite ran, and isn't tuned to it. Where the rest of the time
+  goes isn't profiled.
+- **Nodes on one core's list** can't be used by the other core. When the
+  shared list is empty, a core grows the cache or falls back to `malloc`,
+  even while the other core holds free nodes.
+- **The chunks stay** until reset: up to 4 KB the rest of the program
+  can't use after a burst has passed.
+- **Many messages waiting** cost 3 to 9% more on the ESP32s, as above.
+- **`malloc` on the H7 is slower on the branch.** `alloc_costs` times a
+  `malloc` and `free` at 1,062 to 1,089 ns, against 994 to 1,017 on main,
+  and one `malloc` of 500 in a row at 575 to 616 ns, against 498 to 542.
+  Nothing in the cache runs in those. Why isn't measured.
+- **Spawning after `queue_2000`** is slower on the ESP32s. Whether the
+  chunks are why wasn't tested.

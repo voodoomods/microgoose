@@ -1,0 +1,13 @@
+diff --git a/bench/goose/bench.goose b/bench/goose/bench.goose
+index 84d6e56..796674d 100644
+--- a/bench/goose/bench.goose
++++ b/bench/goose/bench.goose
+@@ -500,7 +500,7 @@ fn main() {
+     print("@meta only ", ONLY);
+     heap("start");
+     if ONLY == "" || ONLY == "compute" { compute(); }
+-    if ONLY == "" || ONLY == "threads" { queue_tput(); pingpong(); spawn_wait(); }
++    if ONLY == "" || ONLY == "threads" { spawn_wait(); queue_tput(); pingpong(); }
+     if ONLY == "" || ONLY == "scaling" { scaling(); }
+     if ONLY == "" || ONLY == "timers" { timers(); }
+     if ONLY == "" || ONLY == "faults" { faults(); }
