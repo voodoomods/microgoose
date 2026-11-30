@@ -43,6 +43,34 @@ def test_small_stack_io_refuses_unknown_runtime():
         mg.small_stack_io("int main(void) { return 0; }\n")
 
 
+# ---- own_sync ---------------------------------------------------------------
+SYNC_BITS = """\
+#include <pthread.h>
+
+typedef pthread_mutex_t gs_mutex;
+#define gs_mutex_lock(m)   pthread_mutex_lock(m)
+"""
+
+
+def test_own_sync_includes_mg_sync_after_pthread():
+    c = mg.own_sync(SYNC_BITS)
+    assert c.startswith(mg.SYNC_MARK)
+    body = c[len(mg.SYNC_MARK):]
+    assert body.index("#include <pthread.h>") < body.index('#include "mg_sync.h"') \
+        < body.index("typedef pthread_mutex_t gs_mutex;")
+    assert "#ifdef MICROGOOSE" in body       # the host build keeps the PC's pthreads
+
+
+def test_own_sync_is_idempotent():
+    once = mg.own_sync(SYNC_BITS)
+    assert mg.own_sync(once) == once
+
+
+def test_own_sync_refuses_unknown_runtime():
+    with pytest.raises(SystemExit):
+        mg.own_sync("int main(void) { return 0; }\n")
+
+
 # ---- collect_data / write_fs_image -------------------------------------------
 def test_data_named_relative_to_the_program(tmp_path):
     (tmp_path / "data/sub").mkdir(parents=True)

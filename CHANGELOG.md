@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Queues are faster on every board: the runtime's mutexes and condition
+  variables are MicroGoose's own (`mg_sync.c`), in place of ESP-IDF's
+  pthreads on the ESP32s and the port's FreeRTOS mutexes on the H7.
+  Taking and giving back a mutex nobody waits for is one compare-and-swap
+  each, and a signal with nobody waiting is one load. `queue_2000` now
+  takes 0.19 of its time on the S3, 0.30 on the WROOM and 0.45 on the
+  H7, and `pingpong` 0.54 on the ESP32s and 0.69 on the H7.
+  `tests/stress/sync_stress.goose` checks mutual exclusion, wakes,
+  timed waits and queues. On the H7, spawning got slower in this
+  build (`spawn_wait` 323 to 454 µs), because the linker placed
+  newlib-nano's byte-at-a-time `memset` 4 bytes off an 8-byte
+  boundary. A test with `memset` placed on one put it back at 319 µs.
+- On the STM32H7, a timed wait on a condition variable no longer times
+  out before its deadline. The port's `pthread_cond_timedwait` counted
+  1 ms ticks from when it started, so it could end up to a tick early.
+  Goose's own queue waits checked the time again and weren't affected.
+  C code that waited directly was.
+- On the ESP32s, a timed queue wait (`qget<T>(ms)`) works after the wall
+  clock is set (`ntp_sync`). ESP-IDF compared the runtime's deadline,
+  which counts from boot, with the wall clock. Once the clock was set, the
+  wait spun holding the queue's mutex until its deadline, so a message
+  couldn't arrive during it. `tests/stress/wall_clock.goose` checks it.
 - On the STM32H7, `realloc` no longer reads past the end of the block it
   grows. newlib-nano's, in the toolchain the port builds with, copied the
   new size out of the old block. Past the end can be a worker's stack,
