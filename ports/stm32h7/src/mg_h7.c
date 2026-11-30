@@ -790,125 +790,13 @@ int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
 int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { a->detachstate = s; return 0; }
 int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { a->stacksize = (int)s; return 0; }
 
-/* Mutexes: a FreeRTOS mutex each, made on first use when statically
-   initialized (PTHREAD_MUTEX_INITIALIZER). */
-#define UNMADE(v) ((v) == 0 || (v) == 0xFFFFFFFFu)
-static SemaphoreHandle_t mutex_of(pthread_mutex_t *m) {
-    if (UNMADE(*m)) {
-        SemaphoreHandle_t h = xSemaphoreCreateMutex();
-        if (!h) abort();
-        uint32_t k = crit_enter();
-        if (UNMADE(*m)) { *m = (pthread_mutex_t)h; h = NULL; }
-        crit_exit(k);
-        if (h) vSemaphoreDelete(h);
-    }
-    return (SemaphoreHandle_t)*m;
-}
-int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) {
-    (void)a;
-    *m = 0xFFFFFFFFu;
-    return 0;
-}
-int pthread_mutex_destroy(pthread_mutex_t *m) {
-    if (!UNMADE(*m)) vSemaphoreDelete((SemaphoreHandle_t)*m);
-    *m = 0xFFFFFFFFu;
-    return 0;
-}
-int pthread_mutex_lock(pthread_mutex_t *m) {
-    if (!rtos_running()) return 0;
-    return xSemaphoreTake(mutex_of(m), portMAX_DELAY) == pdTRUE ? 0 : EINVAL;
-}
-int pthread_mutex_unlock(pthread_mutex_t *m) {
-    if (!rtos_running()) return 0;
-    return xSemaphoreGive(mutex_of(m)) == pdTRUE ? 0 : EPERM;
-}
-
-/* Condition variables: a list of waiting tasks, each woken by a task
-   notification. A waiter is on the list before it lets go of the mutex, so
-   no signal is lost, and it counts only a wake that took it off the list, so
-   a stray notification (from wait_for_irq's handlers) wakes nothing. */
-typedef struct cv_waiter { struct cv_waiter *next; TaskHandle_t task; volatile int woken; } cv_waiter_t;
-typedef struct { cv_waiter_t *head; } cv_t;
-
-static cv_t *cv_of(pthread_cond_t *c) {
-    if (UNMADE(*c)) {
-        cv_t *v = calloc(1, sizeof *v);
-        if (!v) abort();
-        uint32_t k = crit_enter();
-        if (UNMADE(*c)) { *c = (pthread_cond_t)v; v = NULL; }
-        crit_exit(k);
-        free(v);
-    }
-    return (cv_t *)*c;
-}
-int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *a) { (void)a; *c = 0xFFFFFFFFu; return 0; }
-int pthread_cond_destroy(pthread_cond_t *c) {
-    if (!UNMADE(*c)) free((void *)*c);
-    *c = 0xFFFFFFFFu;
-    return 0;
-}
-
-/* Waits until signalled or until `deadline` (TickType_t ticks from now,
-   portMAX_DELAY for none): 0, or ETIMEDOUT. */
-static int cv_wait(pthread_cond_t *c, pthread_mutex_t *m, TickType_t ticks, int timed) {
-    if (!rtos_running()) return timed ? ETIMEDOUT : 0;   /* nothing else could signal */
-    cv_t *v = cv_of(c);
-    cv_waiter_t me = { NULL, xTaskGetCurrentTaskHandle(), 0 };
-    taskENTER_CRITICAL();
-    me.next = v->head;
-    v->head = &me;
-    taskEXIT_CRITICAL();
-    pthread_mutex_unlock(m);
-    TickType_t start = xTaskGetTickCount();
-    for (;;) {
-        TickType_t left = portMAX_DELAY;
-        if (timed) {
-            TickType_t gone = xTaskGetTickCount() - start;
-            left = gone >= ticks ? 0 : ticks - gone;
-        }
-        if (me.woken || (timed && left == 0)) break;
-        ulTaskNotifyTake(pdTRUE, left);
-    }
-    taskENTER_CRITICAL();
-    int woken = me.woken;
-    if (!woken)
-        for (cv_waiter_t **p = &v->head; *p; p = &(*p)->next)
-            if (*p == &me) { *p = me.next; break; }
-    taskEXIT_CRITICAL();
-    /* thread_wait wakes here once a worker has finished: free what has
-       finished now, rather than at the next spawn or when the idle task
-       gets to run, so a burst of workers isn't held after it's waited for. */
-    if (s_finished) reap_workers();
-    pthread_mutex_lock(m);
-    return woken ? 0 : ETIMEDOUT;
-}
-
-int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { return cv_wait(c, m, portMAX_DELAY, 0); }
-int pthread_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    int64_t ns = ((int64_t)t->tv_sec - now.tv_sec) * 1000000000 + (t->tv_nsec - now.tv_nsec);
-    if (ns <= 0) return cv_wait(c, m, 0, 1);
-    int64_t ticks = (ns + 999999) / 1000000;            /* a tick is 1 ms; round up */
-    return cv_wait(c, m, ticks > 0x7FFFFFFF ? 0x7FFFFFFF : (TickType_t)ticks, 1);
-}
-
-static int cv_wake(pthread_cond_t *c, int all) {
-    if (UNMADE(*c)) return 0;                            /* no one ever waited */
-    cv_t *v = (cv_t *)*c;
-    taskENTER_CRITICAL();
-    while (v->head) {
-        cv_waiter_t *w = v->head;
-        v->head = w->next;
-        w->woken = 1;
-        xTaskNotifyGive(w->task);
-        if (!all) break;
-    }
-    taskEXIT_CRITICAL();
-    return 0;
-}
-int pthread_cond_signal(pthread_cond_t *c) { return rtos_running() ? cv_wake(c, 0) : 0; }
-int pthread_cond_broadcast(pthread_cond_t *c) { return rtos_running() ? cv_wake(c, 1) : 0; }
+/* Mutexes and condition variables: mg_sync.c (shared with the ESP32s),
+   which asks the port these two things. */
+int mg_port_tasks_running(void) { return rtos_running(); }
+/* thread_wait wakes from a wait once a worker has finished: free what has
+   finished now, rather than at the next spawn or when the idle task gets
+   to run, so a burst of workers isn't held after it's waited for. */
+void mg_port_after_wait(void) { if (s_finished) reap_workers(); }
 int pthread_condattr_init(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_destroy(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_setclock(pthread_condattr_t *a, int c) { (void)a; (void)c; return 0; }
