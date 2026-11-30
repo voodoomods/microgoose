@@ -613,6 +613,29 @@ static void irq_disarm(irq_wait_t *w) {
 /* Arms a wait, disarmed when `w` goes out of scope. */
 #define IRQ_WAIT(w) irq_wait_t w __attribute__((cleanup(irq_disarm))) = irq_arm()
 
+/* Back to GOOSE_PRIO after a wait, keeping the CPU. Lowering the running
+   task's priority yields, and puts the task behind the others of
+   GOOSE_PRIO: the next of them then has the CPU until the next tick, and
+   the wait ends a tick late. That happens when the task didn't block (the
+   interrupt came after irq_arm, so ulTaskNotifyTake returned at once), and
+   when it did but two or more other tasks are ready. The yield is a PendSV,
+   held pending inside the critical section, so it's dropped there; unless
+   a task above GOOSE_PRIO is ready, which can only be another waiter, woken
+   while this one had the CPU. */
+static void unboost(void) {
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    taskENTER_CRITICAL();
+    vTaskPrioritySet(NULL, GOOSE_PRIO);
+    int above = 0;
+    for (int i = 0; i < MAX_WAITERS; i++) {
+        TaskHandle_t t = s_waiters[i];
+        if (t && t != me && uxTaskPriorityGet(t) > GOOSE_PRIO && eTaskGetState(t) == eReady)
+            above = 1;
+    }
+    if (!above) SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
+    taskEXIT_CRITICAL();
+}
+
 static void irq_sleep(irq_wait_t *w) {
     if (!s_workers || !rtos_running()) {
         /* With interrupts masked, one that comes still ends the WFI, and
@@ -627,7 +650,7 @@ static void irq_sleep(irq_wait_t *w) {
            handler notified the task since irq_arm, this returns at once. */
         vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
         ulTaskNotifyTake(pdTRUE, 1);
-        vTaskPrioritySet(NULL, GOOSE_PRIO);
+        unboost();
     }
     irq_disarm(w);
 }
