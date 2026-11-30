@@ -9,6 +9,11 @@
   FPU registers at a switch, and contained workers return from an abort
   through a `setjmp` that keeps them too. `tests/stress/fpu_registers.goose`
   checks both.
+- The ESP32 and ESP32-S3 builds recompile the runtime, the rest of the
+  `microgoose` component and the program when `compat/mg_prefix.h`, which
+  they get with `-include`, changes, or a header it includes (`mg_fs.h`).
+  They used to compile nothing and link the objects from before the change.
+  ESP-IDF's own objects don't depend on it.
 - Benchmarks in MicroPython on all three boards (`bench/micropython/`),
   on MicroPython 1.29.0: the same workloads and checks, with `asyncio`
   tasks, frozen into firmware built from MicroPython's source.
