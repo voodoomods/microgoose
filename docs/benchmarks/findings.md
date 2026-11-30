@@ -764,11 +764,16 @@ is drafted. One doesn't happen on MicroGoose.
        same code as main, held it in 5 of 5 too. The image grew by 216
        bytes of flash (56,668 to 56,884), and static RAM stayed at
        53,588.
-     - **Conformance: only partly run.** On the board, `01_tour`,
-       `03_strings` and `04_errors` passed, and `02_memory` is skipped on
-       the H7 as before. Then the ST-Link stopped answering between
-       back-to-back flashes, twice, and the emulator (Renode) couldn't
-       run on the machine used. The other samples are still to run.
+     - **Checks**
+       ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T194559Z-h7-goose-0b52e83-event-wait-checks)).
+       - **Conformance:** 22 of 22 pass in Renode, as on main's port in
+         the same emulator. On the board, the three samples it reached
+         passed, before the ST-Link stopped answering between
+         back-to-back flashes.
+       - **`sync_stress`, on the board:** it passes. None of the 60
+         timed waits ended early, and the latest ended 1,001 µs after
+         its deadline. Renode can't run it, on main's port either: the
+         port's clock counts with the DWT, which Renode doesn't model.
 
 ## What the baseline points to, largest gap first
 

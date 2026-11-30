@@ -1,0 +1,29 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\01_tour.goose
+[mg] 01_tour.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+01_tour          PASS  exit 0                                   differing lines:   0  app 42 KB  (6s)
+02_memory        SKIP  a 1.2 MB array in one of 10 data stacks; 500 KB of RAM
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\03_strings.goose
+[mg] 03_strings.goose: 16 data stacks, 16 main regions, 0 per worker; 16 KB each -> 257 KB for main
+03_strings       PASS  exit 0                                   differing lines:   0  app 47 KB  (6s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\04_errors.goose
+[mg] 04_errors.goose: 4 data stacks, 4 main regions, 0 per worker; 16 KB each -> 64 KB for main
+04_errors        PASS  exit 0                                   differing lines:   0  app 41 KB  (6s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\05_shapes.goose
+[mg] 05_shapes.goose: 4 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+xPack Open On-Chip Debugger 0.12.0+dev-02228-ge5888bda3-dirty (2025-10-04-22:44)
+
+Licensed under GNU GPL v2
+
+For bug reports, read
+
+	http://openocd.org/doc/doxygen/bugs.html
+
+Warn : DEPRECATED! use 'transport select swd', not 'transport select dapdirect_swd'
+
+Info : STLINK V9J34S32 (API v0) VID:PID 0800:0100
+
+Error: init mode failed (unable to connect to the target)
+
+
+
+openocd exited before RTT came up

@@ -1,0 +1,23 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\01_tour.goose
+[mg] 01_tour.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+01_tour          PASS  exit 0                                   differing lines:   0  app 42 KB  (6s)
+02_memory        SKIP  a 1.2 MB array in one of 10 data stacks; 500 KB of RAM
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\elated-galileo-b5b3f3\build\stage\03_strings.goose
+[mg] 03_strings.goose: 16 data stacks, 16 main regions, 0 per worker; 16 KB each -> 257 KB for main
+xPack Open On-Chip Debugger 0.12.0+dev-02228-ge5888bda3-dirty (2025-10-04-22:44)
+
+Licensed under GNU GPL v2
+
+For bug reports, read
+
+	http://openocd.org/doc/doxygen/bugs.html
+
+Warn : DEPRECATED! use 'transport select swd', not 'transport select dapdirect_swd'
+
+Info : STLINK V2J45S7 (API v2) VID:PID 0483:3748
+
+Error: init mode failed (unable to connect to the target)
+
+
+
+openocd exited before RTT came up
