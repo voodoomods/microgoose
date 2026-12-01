@@ -14,8 +14,9 @@
    - A condition variable's word counts the tasks waiting on it, so a
      signal with nobody waiting is one load.
    - A task that has to wait joins one list, shared by every mutex and
-     condition variable and kept under a critical section, and sleeps on
-     its task notification until a wake takes it off the list.
+     condition variable and kept under a critical section, and sleeps
+     until a wake takes it off the list: on ESP-IDF on a binary semaphore
+     of its own, on the H7 on its task notification.
 
    There's no priority inheritance: every Goose task runs at one priority.
    Timed waits take a deadline on CLOCK_MONOTONIC, the clock the runtime
@@ -34,7 +35,14 @@
 #ifdef ESP_PLATFORM
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_cpu.h"
+
+/* A waiter sleeps on a binary semaphore of its own, made in its frame for
+   the wait: on ESP-IDF a task blocked on a semaphore wakes sooner, woken
+   from the other core, than one blocked on its task notification
+   (tests/stress/pingpong_costs.goose). */
+#define MG_SEM 1
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define ENTER() portENTER_CRITICAL(&s_mux)
@@ -55,6 +63,7 @@ static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
 #include "FreeRTOS.h"
 #include "task.h"
 
+#define MG_SEM 0                         /* the task notification is faster here */
 #define ENTER() taskENTER_CRITICAL()
 #define EXIT()  taskEXIT_CRITICAL()
 static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
@@ -74,12 +83,49 @@ typedef struct mg_waiter {
     volatile uint32_t *on;               /* the mutex or condition variable */
     int cond;                            /* `on` is a condition variable's count */
     volatile int woken;                  /* a wake took it off the list and notified it */
+#if MG_SEM
+    SemaphoreHandle_t sem;
+    StaticSemaphore_t sem_mem;
+#else
     TaskHandle_t task;
+#endif
 } mg_waiter;
 
 /* The tasks waiting, oldest first. Under ENTER, as is the writing of a
    waiter's `woken`. */
 static mg_waiter *s_head, *s_tail;
+
+/* What a waiter sleeps on, for one wait: w_begin before it joins the list,
+   w_end once it's off it and done. */
+static void w_begin(mg_waiter *w) {
+#if MG_SEM
+    w->sem = xSemaphoreCreateBinaryStatic(&w->sem_mem);
+#else
+    w->task = xTaskGetCurrentTaskHandle();
+#endif
+}
+static void w_end(mg_waiter *w) {
+#if MG_SEM
+    vSemaphoreDelete(w->sem);
+#else
+    (void)w;
+#endif
+}
+static inline void w_give(mg_waiter *w) {
+#if MG_SEM
+    xSemaphoreGive(w->sem);
+#else
+    xTaskNotifyGive(w->task);
+#endif
+}
+/* Whether a give came within `ticks`. */
+static inline int w_take(mg_waiter *w, TickType_t ticks) {
+#if MG_SEM
+    return xSemaphoreTake(w->sem, ticks) == pdTRUE;
+#else
+    return ulTaskNotifyTake(pdFALSE, ticks) != 0;
+#endif
+}
 
 static void join(mg_waiter *w) {
     w->next = NULL;
@@ -96,16 +142,16 @@ static void leave(mg_waiter *prev, mg_waiter *w) {
 }
 
 /* Wakes the oldest task waiting for `on`, or every one. `woken` is set
-   after the notification is given, and nothing here touches the waiter
-   after it: a waiter that sees it set can go at once (sleep_on), and its
-   notification is already on its way, even on the other core. */
+   after the give, and nothing here touches the waiter after it: a waiter
+   that sees it set can go at once (sleep_on), and the give is already on
+   its way, even on the other core. */
 static void wake(volatile uint32_t *on, int all) {
     ENTER();
     for (mg_waiter *prev = NULL, *w = s_head, *next; w; w = next) {
         next = w->next;
         if (w->on != on) { prev = w; continue; }
         leave(prev, w);
-        xTaskNotifyGive(w->task);
+        w_give(w);
         __atomic_store_n(&w->woken, 1, __ATOMIC_RELEASE);
         if (!all) break;
     }
@@ -120,8 +166,9 @@ static int64_t now_ns(void) {
 
 /* Sleeps until a wake takes w off the list (1), or until `deadline` (ns on
    CLOCK_MONOTONIC; 0 for none), when it takes itself off (0). Each wake
-   gives one notification, and each is taken here, so none is left for
-   later; one meant for something else only goes round the loop again. */
+   gives once, and each give is taken here, so none is left for later; a
+   task notification meant for something else only goes round the loop
+   again. */
 static int sleep_on(mg_waiter *w, int64_t deadline) {
     for (;;) {
         TickType_t ticks = portMAX_DELAY;
@@ -131,8 +178,8 @@ static int sleep_on(mg_waiter *w, int64_t deadline) {
                   : left >= 0x7FFFFFFFLL * NS_PER_TICK ? 0x7FFFFFFF
                   : (TickType_t)((left + NS_PER_TICK - 1) / NS_PER_TICK);
         }
-        uint32_t got = ticks ? ulTaskNotifyTake(pdFALSE, ticks) : 0;
-        /* Woken: the wake is done with w, and has given its notification. */
+        int got = ticks ? w_take(w, ticks) : 0;
+        /* Woken: the wake is done with w, and has given. */
         if (got && __atomic_load_n(&w->woken, __ATOMIC_ACQUIRE)) return 1;
         ENTER();
         int woken = w->woken;
@@ -143,7 +190,7 @@ static int sleep_on(mg_waiter *w, int64_t deadline) {
         }
         EXIT();
         if (woken) {
-            if (!got) ulTaskNotifyTake(pdFALSE, 0);   /* the wake's, which came late */
+            if (!got) w_take(w, 0);               /* the wake's, which came late */
             return 1;
         }
         if (!ticks) return 0;
@@ -172,18 +219,21 @@ int mg_mutex_destroy(pthread_mutex_t *m) {
 
 static __attribute__((noinline)) int lock_slow(volatile uint32_t *s) {
     if (cas(s, UNSET, 1)) return 0;               /* a static one's first use */
-    mg_waiter w = { .on = s, .task = xTaskGetCurrentTaskHandle() };
+    mg_waiter w = { .on = s };
+    w_begin(&w);
     for (;;) {
         ENTER();
         uint32_t was = swap(s, 2);
         if (was == 0 || was == UNSET) {
             EXIT();
-            return 0;
+            break;
         }
         join(&w);
         EXIT();
         sleep_on(&w, 0);
     }
+    w_end(&w);
+    return 0;
 }
 
 int mg_mutex_lock(pthread_mutex_t *m) {
@@ -214,7 +264,8 @@ int mg_cond_destroy(pthread_cond_t *c) {
 static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t deadline) {
     if (!tasks_running()) return deadline ? ETIMEDOUT : 0;   /* nothing could signal */
     volatile uint32_t *n = (volatile uint32_t *)c;
-    mg_waiter w = { .on = n, .cond = 1, .task = xTaskGetCurrentTaskHandle() };
+    mg_waiter w = { .on = n, .cond = 1 };
+    w_begin(&w);
     /* On the list before it lets go of the mutex, so no signal is lost. */
     ENTER();
     if (*n == UNSET) *n = 0;
@@ -222,6 +273,7 @@ static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t deadline) {
     EXIT();
     mg_mutex_unlock(m);
     int woken = sleep_on(&w, deadline);
+    w_end(&w);
     after_wait();
     mg_mutex_lock(m);
     return woken ? 0 : ETIMEDOUT;
