@@ -1,0 +1,28 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 974bc26..0da1734 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -97,11 +97,20 @@ static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
+ void *mg_globals_alloc(size_t n) {
+ #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+     if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+-    if (s_has_psram &&
+-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
++    /* EXPERIMENT: report where a worker's globals land, each time it changes */
++    static int s_last = -1;
++    size_t mg_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++    if (s_has_psram && mg_free >= n + MG_INTERNAL_KEEP) {
+         void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        if (p) return p;
++        if (p) {
++            if (s_last != 1) esp_rom_printf("@mgglobals internal free %u\n", (unsigned)mg_free);
++            s_last = 1;
++            return p;
++        }
+     }
++    if (s_last != 0) esp_rom_printf("@mgglobals calloc free %u need %u\n", (unsigned)mg_free,
++                                    (unsigned)(n + MG_INTERNAL_KEEP));
++    s_last = 0;
+ #endif
+     return calloc(1, n);
+ }

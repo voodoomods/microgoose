@@ -897,7 +897,10 @@ parts of a spawn alone. On main (`7bd4af2`), in µs:
   with `gs_gl = calloc(1, sizeof(gs_globals_t))`: a zeroed copy of every
   global in the program. The globals the worker's program uses are then
   copied in from the spawn (Goose's spec, §11.2). So every spawn zeroes
-  36,864 bytes, even for `spawn_wait`'s empty worker, which uses none.
+  at least the arrays' 36,864 bytes, even for `spawn_wait`'s empty worker,
+  which uses none. In the suite's program the whole struct is 37,136
+  bytes (measured on the WROVER-E, below). The probe times blocks of
+  36,864.
 - **The S3.** ESP-IDF puts a `malloc` or `calloc` over 16 KB in PSRAM
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384`), and the S3's PSRAM runs
   at 40 MHz. Zeroing 36,864 bytes there takes 1,135.5 µs, about 31 ns a byte.
@@ -1176,7 +1179,83 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
   section is in
   [bench/results/probes/20261130-spawning](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-spawning).
 
+**The WROVER-E, measured after the merge: no gain in the suite.** The
+WROVER-E runs the WROOM's image, but it has 8 MB of PSRAM on a 40 MHz
+quad SPI bus. So it's the one board where this change's PSRAM path runs
+on the classic ESP32. Its boot log shows ESP-IDF finding the PSRAM. It
+isn't one of the boards in [Results](results.md), so its runs are in
+`bench/results/dev/`.
+
+- **The probe gains.** `spawn_costs`, in µs:
+
+  | WROVER-E | main | after |
+  |---|---|---|
+  | spawn and wait, median of 200 | 2,287 | 297 |
+  | `calloc` and `free` of 36,864 bytes (PSRAM) | 1,836.2 | 1,834.3 |
+  | the same in internal RAM | 58.7 | 58.9 |
+  | `memset` of 36,864 bytes (PSRAM) | 1,747.9 | 1,747.4 |
+  | an empty pthread, started and waited for | 106.1 | 106.6 |
+
+  Zeroing in its PSRAM costs about 47 ns a byte, against 31 on the S3.
+  With the change, the probe's worker gets its globals from internal RAM.
+- **The suite doesn't.** 5 boots each, before
+  ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T002958Z-esp32-goose-7bd4af2-wrover-main))
+  and after
+  ([`0ab7aa1`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T003236Z-esp32-goose-0ab7aa1-wrover)):
+
+  | WROVER-E, medians | before (µs) | after (µs) | after ÷ before |
+  |---|---|---|---|
+  | `clock_1000` | 584 | 584 | 1.000 |
+  | `crc32` | 3,702 | 3,702 | 1.000 |
+  | `heapsort` | 5,614 | 5,614 | 1.000 |
+  | `mandel_f64` | 171,324 | 171,324 | 1.000 |
+  | `mandel_f32` | 8,432 | 8,432 | 1.000 |
+  | `matmul_f32` | 4,976 | 4,976 | 1.000 |
+  | `queue_2000` | 6,408 | 6,331 | 0.988 |
+  | `pingpong` | 37 | 37 | 1.000 |
+  | `spawn_wait` | 2,330.5 | 2,326 | 0.998 |
+  | `scale_1w` | 652,690 | 652,715 | 1.000 |
+  | `scale_2w` | 366,163 | 366,125 | 1.000 |
+
+  `queue_2000`'s boot medians overlap (5,822 to 6,565 before, 6,267 to
+  6,390 after).
+- **Why.** One more boot printed where each worker's globals landed
+  ([run, with its `experiment.patch`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T005041Z-esp32-goose-0ab7aa1-wrover-globals-where)).
+  - When the first worker started, 97,999 bytes of internal RAM were
+    free. The globals need 37,136, plus the 64 KB kept free: 102,672.
+    So every worker's globals went to PSRAM, as on main.
+  - The suite's program keeps 96 KB of data stacks for main, against
+    16 KB in the probe. The probe started with 214,003 bytes of internal
+    RAM free.
+  - That boot's own times aren't used: its build has the extra code.
+- **The WROOM is faster here.** With the same chip and image, the WROOM
+  spawns in 279 µs in the suite: without PSRAM, `calloc` takes internal
+  RAM, whatever is left. On the WROVER the reserve sends the globals to
+  PSRAM, so spawning takes 8 times as long.
+- **Every boot stops at `scale_4w`,** before and after: ESP-IDF couldn't
+  create the fourth worker's task (`pthread: Failed to create task`).
+  Task stacks come from internal RAM. The WROOM stops one step earlier,
+  at `scale_2w`.
+- **Checks.**
+  - Every result matches C's, in every boot.
+  - Conformance passes 21 of 21, the WROOM's set.
+  - `sync_stress` and `qnode_stress` pass. `memset` had no wrong byte.
+  - `abort_records`: an abort measured 36 to 44 bytes more than main in
+    each round. From one round's start to the next, the free heap fell by
+    the same bytes as on main. The 50 plain waits kept 84 more.
+  - `spawn_reclaim` ends with 68 bytes more free than main. Its lowest
+    point was 49,584 bytes below the start, against main's 16,672: two
+    finished workers not yet freed, at spawns 796 and 797.
+  - `region_shrink` ends with main's error.
+  - The logs are in the probes folder above, named `-wrover-`.
+
 **What it leaves.**
+- **The WROVER-E's reserve.** On a classic ESP32 with PSRAM, a program
+  whose main keeps less internal RAM, like the probe, gets the gain. The
+  suite's program doesn't. Letting the globals into the 64 KB reserve, as
+  `calloc` does on the WROOM, would leave less internal RAM for
+  ESP-IDF, whose WiFi needs it. That would be a change of its own, not
+  made here.
 - **The globals are still zeroed whole.** On the S3 that's 56.5 µs of a
   212 µs spawn, in internal RAM. On the H7 the `calloc` and `free` take
   41.3 µs of 102, and on the WROOM 58.5 of 291. The generated code zeroes
