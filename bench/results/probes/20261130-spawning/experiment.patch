@@ -1,0 +1,110 @@
+Experiment, not part of the change: stamps the time at each step of a
+spawn in the generated runtime (components/microgoose/goose_runtime.c,
+generated from Goose v2026.4 at 7bd4af2), for tests/stress/spawn_costs.goose
+to print as @mark lines. A script made these edits after a build had
+generated the runtime; this is their diff.
+
+Marks: 0 thread_spawn begins (gs_thread_start, main); 1 before
+pthread_create; 2 after it (main); 3 the worker begins (gs_thread_main);
+4 after its registry and native stack setup; 5 gs_reserve_region begins
+(its data stack); 6 it returns; 7 the thread program has returned (its
+entry thunk: stack block, the globals' calloc, the body, stats); 8 after
+release and the arguments' free; 9 after gs_release_regions; 10 after the
+completion broadcast and unlock (worker); 11 thread_wait begins (main);
+12 it returns (main).
+
+--- a/components/microgoose/goose_runtime.c
++++ b/components/microgoose/goose_runtime.c
+@@ -1907,7 +1907,19 @@
+    sooner. Workers racing through a refusal may each halve the size once
+    more than needed, or restore a larger one for a moment; it only ever
+    settles downward. */
++/* SPAWN MARKS EXPERIMENT */
++#ifdef ESP_PLATFORM
++#include "esp_timer.h"
++static inline uint32_t mg_spawn_now(void) { return (uint32_t)esp_timer_get_time(); }
++const uint32_t mg_spawn_mark_per_us = 1;
++#else
++static inline uint32_t mg_spawn_now(void) { return *(volatile uint32_t *)0xE0001004u; }  /* DWT */
++const uint32_t mg_spawn_mark_per_us = 400;
++#endif
++volatile uint32_t mg_spawn_mark[16];
++#define MG_MARK(k) (mg_spawn_mark[k] = mg_spawn_now())
+ GS_API uint8_t *gs_reserve_region(gs_stack *stack) {
++    MG_MARK(5);
+     if (gs_nregions >= gs_regions_cap)
+         gs_panic("too many data stack regions");
+     size_t usable = gs_region_usable;
+@@ -1927,6 +1939,7 @@
+     gs_regions[i].stack = stack;
+     gs_regions[i].committed = p;
+     gs_nregions = i + 1;  /* Publish only the initialized entry. */
++    MG_MARK(6);
+     return p;
+ }
+ 
+@@ -3290,17 +3303,22 @@
+ static void *gs_thread_main(void *p)
+ #endif
+ {
++    MG_MARK(3);
+     gs_thread *t = (gs_thread *)p;
+     gs_regions_begin(gs_workerregions);
+     gs_native_stack_init();
++    MG_MARK(4);
+     gs_current_thread_id = t->id;
+     int aborted = 0;
+     gs_contained contain;
+     if (t->contained) aborted = gs_run_contained(t, &contain);
+     else t->run(t->entry, t->args);
++    MG_MARK(7);
+     t->release();
+     free(t->args);
++    MG_MARK(8);
+     gs_release_regions();
++    MG_MARK(9);
+ 
+     /* Publish completion only after all Goose storage has been released.
+        No waiter retains a pointer to this record. The detached native thread
+@@ -3313,6 +3331,7 @@
+     free(t);
+     gs_cond_broadcast(&gs_threads_done);
+     gs_mutex_unlock(&gs_threads_mutex);
++    MG_MARK(10);
+     #ifdef _WIN32
+         return 0;
+     #else
+@@ -3323,6 +3342,7 @@
+ GS_API int64_t gs_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
+                                void (*release)(void), void (*entry)(uint8_t *),
+                                const void *args, int64_t argsize, int contained) {
++    MG_MARK(0);
+     if (argsize < 0 || (uint64_t)argsize > SIZE_MAX)
+         gs_panic("invalid thread argument size");
+     gs_thread *t = (gs_thread *)malloc(sizeof(gs_thread));
+@@ -3356,7 +3376,9 @@
+         failed = pthread_attr_init(&attr);
+         if (!failed) {
+             failed = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
++            MG_MARK(1);
+             if (!failed) failed = pthread_create(&handle, &attr, gs_thread_main, t);
++            MG_MARK(2);
+             pthread_attr_destroy(&attr);
+         }
+     #endif
+@@ -3374,6 +3396,7 @@
+ 
+ GS_API uint8_t gs_thread_wait(int64_t id, uint8_t **msg, int64_t *len,
+                                const char *file, int line) {
++    MG_MARK(11);
+     gs_mutex_lock(&gs_threads_mutex);
+     int err = id < 0 || id >= gs_numthreads ? GS_E_THREADID
+             : id == gs_current_thread_id    ? GS_E_THREADSELF : -1;
+@@ -3404,6 +3427,7 @@
+             }
+     }
+     gs_mutex_unlock(&gs_threads_mutex);
++    MG_MARK(12);
+     return returned;
+ }
+ 

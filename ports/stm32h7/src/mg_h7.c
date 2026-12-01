@@ -551,6 +551,37 @@ void __malloc_unlock(struct _reent *r) { (void)r; if (tasks_on()) (void)xTaskRes
 void *pvPortMalloc(size_t n) { return malloc(n); }
 void vPortFree(void *p) { free(p); }
 
+/* A worker's copy of the program's globals (mg_prefix.h): one heap here. */
+void *mg_globals_alloc(size_t n) { return calloc(1, n); }
+
+/* newlib-nano's memset writes a byte at a time: 2 or 3 cycles a byte,
+   depending on where the linker puts it (Optimizations, sections 1 and 2).
+   A spawn zeroes the worker's copy of the globals with it (calloc), 37 KB
+   in the bench, and FreeRTOS fills the worker's 16 KB stack with it
+   (configUSE_TRACE_FACILITY). This one writes aligned words, 32 bytes a
+   loop. The attribute keeps GCC from turning its loops back into a call to
+   memset. tests/stress/spawn_costs.goose times it. */
+typedef uint32_t __attribute__((may_alias)) mg_word;
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void *memset(void *dst, int c, size_t n) {
+    uint8_t *p = dst;
+    uint8_t b = (uint8_t)c;
+    while (n && ((uintptr_t)p & 3u)) {
+        *p++ = b;
+        n--;
+    }
+    mg_word w = 0x01010101u * b;
+    mg_word *q = (mg_word *)(void *)p;
+    for (; n >= 32; n -= 32, q += 8) {
+        q[0] = w; q[1] = w; q[2] = w; q[3] = w;
+        q[4] = w; q[5] = w; q[6] = w; q[7] = w;
+    }
+    for (; n >= 4; n -= 4) *q++ = w;
+    p = (uint8_t *)q;
+    while (n--) *p++ = b;
+    return dst;
+}
+
 /* newlib-nano's realloc, in this toolchain, copies the new size out of the
    old block when it moves one to grow it, so it reads past the old block's
    end: into the next block, and when that is a worker's stack, into the

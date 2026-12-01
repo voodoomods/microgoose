@@ -133,6 +133,32 @@ def test_queue_nodes_are_freed_through_the_cache(tmp_path):
 
 
 @needs_goose
+def test_every_workers_globals_come_from_the_port(tmp_path):
+    """Each worker's thread entry allocates its copy of the globals through
+    mg_globals_alloc in a board's build, after reserving its stacks; none is
+    left calling calloc there."""
+    src = tmp_path / "g.goose"
+    src.write_text("var BIG: u8[20000] = [0; 20000];\n"
+                   "var N: i64 = 3;\n"
+                   "thread_fn a() { print(N); }\n"
+                   "thread_fn b(k: i64) { BIG[0] = 1; print(k); }\n"
+                   "fn main() {\n"
+                   "    thread_wait(thread_spawn(a));\n"
+                   "    thread_wait(thread_spawn(b, 2));\n"
+                   "    print(BIG[0]);\n"
+                   "}\n", encoding="utf-8")
+    out = tmp_path / "g.c"
+    mg.generate_program(src, out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    board = re.sub(r"#else\n[^#]*#endif\n", "", c)          # what MICROGOOSE compiles
+    assert board.count("gs_gl = mg_globals_alloc(sizeof(gs_globals_t));") == 2
+    assert "calloc(1, sizeof(gs_globals_t))" not in board
+    for name in ("gs_tmain_a_g", "gs_tmain_b_g"):
+        body = board[board.index(f"static void {name}(uint8_t *p) {{"):]
+        assert body.index("gs_stack_block(") < body.index("mg_globals_alloc(")
+
+
+@needs_goose
 def test_runtime_version_matches_compiler(tmp_path):
     rt = tmp_path / "rt.c"
     mg.generate_runtime(rt)

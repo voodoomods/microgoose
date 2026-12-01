@@ -7,7 +7,7 @@ Medians of every sample from every boot of the latest run of each implementation
 
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
 |---|---|---|---|---|---|
-| `goose` [20261130T215426Z-s3-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T215426Z-s3-goose-8fa701f) | `8fa701f` | 5 | yes | 252,003 / 60,016 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
+| `goose` [20261130T235109Z-s3-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T235109Z-s3-goose-0ab7aa1) | `0ab7aa1` | 5 | yes | 252,127 / 60,032 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
 | `goose @ perf-baseline` [20261129T203433Z-s3-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203433Z-s3-goose-d9d2275) | `d9d2275` | 5 | yes | 251,243 / 59,792 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
 | `c` [20261129T203932Z-s3-c-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203932Z-s3-c-d9d2275) | `d9d2275` | 5 | yes | 186,919 / 77,616 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
 | `micropython` [20261130T005609Z-s3-micropython-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T005609Z-s3-micropython-ea0bed6) | `ea0bed6` | 5 | yes | 1,727,627 / 53,164 B | MicroPython 1.29.0, GCC 14.2.0 (crosstool-NG esp-14.2.0_20251107), GCC 11.2.0 (crosstool-NG esp-2022r1), GCC 8.4.0 (crosstool-NG esp-2021r1), GCC 5.2.0 (crosstool-NG crosstool-ng-1.22.0-102-g8fa0e44) |
@@ -24,22 +24,22 @@ Medians of every sample from every boot of the latest run of each implementation
 | mandel_f64 | us | 166,166 | 166,166 | 165,847 | 2,210,978 | 1,936,135 | 166,782 | 166,246 | 167,480 | 1.00 | 1.00 | 13.33 | 11.67 | 1.01 | 1.00 | 1.01 | 1.00 |
 | mandel_f32 | us | 7,451 | 7,451 | 7,251 | 2,210,201 | 1,936,407 | 8,540 | 8,754 | 8,755 | 1.03 | 1.03 | 304.81 | 267.05 | 1.18 | 1.21 | 1.21 | 1.00 |
 | matmul_f32 | us | 3,874 | 3,874 | 1,292 | 701,836 | 605,744 | 3,339 | 2,080 | 1,947 | 3.00 | 3.00 | 543.22 | 468.84 | 2.58 | 1.61 | 1.51 | 1.00 |
-| queue_2000 | us | 4,238 | 44,967 | 3,456 | 275,329 | 274,370 | 1,963 | 4,909 | 11,989 | 1.23 | 13.01 | 79.67 | 79.39 | 0.57 | 1.42 | 3.47 | 0.09 |
-| pingpong | us | 28 (p99 33, max 41) | 71 (p99 83, max 84) | 15 (p99 22, max 23) | 1,029 (p99 1,579, max 3,022) | 1,022 (p99 1,571, max 3,015) | 6 (p99 6, max 6) | 10 (p99 10, max 10) | 15 (p99 16, max 16) | 1.87 | 4.73 | 68.60 | 68.13 | 0.40 | 0.67 | 1.00 | 0.39 |
-| spawn_wait | us | 1,430 (p99 1,463, max 1,472) | 1,465 (p99 1,483, max 1,512) | 81 (p99 86, max 86) | 187 (p99 224, max 224) | 187 (p99 218, max 218) | 4 (p99 5, max 5) | 50 (p99 2,050, max 2,050) | 56 (p99 2,118, max 2,118) | 17.65 | 18.09 | 2.31 | 2.31 | 0.05 | 0.62 | 0.69 | 0.98 |
+| queue_2000 | us | 3,912 | 44,967 | 3,456 | 275,329 | 274,370 | 1,963 | 4,909 | 11,989 | 1.13 | 13.01 | 79.67 | 79.39 | 0.57 | 1.42 | 3.47 | 0.09 |
+| pingpong | us | 28 (p99 35, max 41) | 71 (p99 83, max 84) | 15 (p99 22, max 23) | 1,029 (p99 1,579, max 3,022) | 1,022 (p99 1,571, max 3,015) | 6 (p99 6, max 6) | 10 (p99 10, max 10) | 15 (p99 16, max 16) | 1.87 | 4.73 | 68.60 | 68.13 | 0.40 | 0.67 | 1.00 | 0.39 |
+| spawn_wait | us | 208 (p99 215, max 215) | 1,465 (p99 1,483, max 1,512) | 81 (p99 86, max 86) | 187 (p99 224, max 224) | 187 (p99 218, max 218) | 4 (p99 5, max 5) | 50 (p99 2,050, max 2,050) | 56 (p99 2,118, max 2,118) | 2.57 | 18.09 | 2.31 | 2.31 | 0.05 | 0.62 | 0.69 | 0.14 |
 | scale_main | us | 631,150 | 631,150 | 610,570 | 6,622,963 ⚠ result 220022 ≠ c's 220079 | 5,646,354 ⚠ result 220022 ≠ c's 220079 | 616,129 | 614,163 | 618,754 | 1.03 | 1.03 | 10.85 | 9.25 | 1.01 | 1.01 | 1.01 | 1.00 |
-| scale_1w | us | 628,998 | 629,067 | 611,554 | 6,589,961 ⚠ result 220022 ≠ c's 220079 | 5,613,319 ⚠ result 220022 ≠ c's 220079 | 616,134 | 616,111 | 617,054 | 1.03 | 1.03 | 10.78 | 9.18 | 1.01 | 1.01 | 1.01 | 1.00 |
-| scale_2w | us | 326,923 | 326,987 | 314,997 | 6,596,419 ⚠ result 220022 ≠ c's 220079 | 5,618,900 ⚠ result 220022 ≠ c's 220079 | 313,589 | 616,166 | 315,970 | 1.04 | 1.04 | 20.94 | 17.84 | 1.00 | 1.96 | 1.00 | 1.00 |
-| scale_4w | us | 330,664 | 330,801 | 315,937 | 6,608,082 ⚠ result 220022 ≠ c's 220079 | 5,630,755 ⚠ result 220022 ≠ c's 220079 | 313,615 | 616,276 | 315,990 | 1.05 | 1.05 | 20.92 | 17.82 | 0.99 | 1.95 | 1.00 | 1.00 |
-| timer_idle_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,861, max 2,161) | 1,000 (p99 1,844, max 2,160) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 84,000, max 84,001) | 1,000 (p99 1,000, max 1,000) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| timer_idle_wake | us | 13 (p99 13, max 13) | 13 (p99 13, max 13) | 8 (p99 8, max 8) | 497 (p99 651, max 791) | 491 (p99 647, max 1,706) | 8 (p99 8, max 14) | 91,467 (p99 99,821, max 99,995) | 13 (p99 13, max 13) | 1.62 | 1.62 | 62.12 | 61.38 | 1.00 | 11433.38 | 1.62 | 1.00 |
-| timer_busy_gap | us | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,002) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 12,000, max 12,997) | 1,000 (p99 13,000, max 13,003) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | no samples (check 1010) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | — | 1.00 |
-| timer_busy_wake | us | 556 (p99 1,794, max 1,795) | 147 (p99 1,554, max 1,554) | 1,385.5 (p99 1,884, max 1,885) | 8,048 (p99 15,865, max 15,967) | 7,954.5 (p99 15,855, max 16,003) | 261 (p99 345, max 349) | 68 (p99 129, max 131) | no samples (check 1010) | 0.40 | 0.11 | 5.81 | 5.74 | 0.19 | 0.05 | — | 3.78 |
-| fault_contained | us | 1,639.5 (p99 1,906, max 1,913) | 1,693 (p99 1,961, max 1,961) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.97 |
+| scale_1w | us | 627,785 | 629,067 | 611,554 | 6,589,961 ⚠ result 220022 ≠ c's 220079 | 5,613,319 ⚠ result 220022 ≠ c's 220079 | 616,134 | 616,111 | 617,054 | 1.03 | 1.03 | 10.78 | 9.18 | 1.01 | 1.01 | 1.01 | 1.00 |
+| scale_2w | us | 323,031 | 326,987 | 314,997 | 6,596,419 ⚠ result 220022 ≠ c's 220079 | 5,618,900 ⚠ result 220022 ≠ c's 220079 | 313,589 | 616,166 | 315,970 | 1.03 | 1.04 | 20.94 | 17.84 | 1.00 | 1.96 | 1.00 | 0.99 |
+| scale_4w | us | 327,970 | 330,801 | 315,937 | 6,608,082 ⚠ result 220022 ≠ c's 220079 | 5,630,755 ⚠ result 220022 ≠ c's 220079 | 313,615 | 616,276 | 315,990 | 1.04 | 1.05 | 20.92 | 17.82 | 0.99 | 1.95 | 1.00 | 0.99 |
+| timer_idle_gap | us | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,861, max 2,161) | 1,000 (p99 1,844, max 2,160) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 84,000, max 84,001) | 1,000 (p99 1,000, max 1,000) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| timer_idle_wake | us | 13 (p99 13, max 14) | 13 (p99 13, max 13) | 8 (p99 8, max 8) | 497 (p99 651, max 791) | 491 (p99 647, max 1,706) | 8 (p99 8, max 14) | 91,467 (p99 99,821, max 99,995) | 13 (p99 13, max 13) | 1.62 | 1.62 | 62.12 | 61.38 | 1.00 | 11433.38 | 1.62 | 1.00 |
+| timer_busy_gap | us | 1,000 (p99 1,000, max 1,019) | 1,000 (p99 1,000, max 1,002) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 12,000, max 12,997) | 1,000 (p99 13,000, max 13,003) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | no samples (check 1010) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | — | 1.00 |
+| timer_busy_wake | us | 14 (p99 265, max 266) | 147 (p99 1,554, max 1,554) | 1,385.5 (p99 1,884, max 1,885) | 8,048 (p99 15,865, max 15,967) | 7,954.5 (p99 15,855, max 16,003) | 261 (p99 345, max 349) | 68 (p99 129, max 131) | no samples (check 1010) | 0.01 | 0.11 | 5.81 | 5.74 | 0.19 | 0.05 | — | 0.10 |
+| fault_contained | us | 333 (p99 724, max 724) | 1,693 (p99 1,961, max 1,961) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.20 |
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:
 
-- `goose`: 8,606,895 at the start, 8,585,987 at the lowest
+- `goose`: 8,606,879 at the start, 8,588,035 at the lowest
 - `goose @ perf-baseline`: 8,605,447 at the start, 8,588,467 at the lowest
 - `c`: 8,665,647 at the start, 8,664,819 at the lowest
 - `micropython`: 8,310,560 at the start, 8,234,640 at the lowest
@@ -51,7 +51,7 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
 |---|---|---|---|---|---|
-| `goose` [20261130T215426Z-esp32-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T215426Z-esp32-goose-8fa701f) | `8fa701f` | 5 | **no** | 232,426 / 57,436 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
+| `goose` [20261130T234623Z-esp32-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T234623Z-esp32-goose-0ab7aa1) | `0ab7aa1` | 5 | **no** | 232,586 / 57,436 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `goose @ perf-baseline` [20261129T204322Z-esp32-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T204322Z-esp32-goose-d9d2275) | `d9d2275` | 5 | **no** | 231,518 / 57,220 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `goose @ perf-baseline`, only faults † [20261129T205714Z-esp32-goose-d9d2275-faults](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T205714Z-esp32-goose-d9d2275-faults) | `d9d2275` | 5 | yes | — | — |
 | `goose @ perf-baseline`, only timers † [20261129T205621Z-esp32-goose-d9d2275-timers](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T205621Z-esp32-goose-d9d2275-timers) | `d9d2275` | 5 | yes | — | — |
@@ -71,11 +71,11 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 | mandel_f64 | us | 171,323 | 171,324 | 170,700 | 3,694,695 | 3,256,088 | 171,007 | 256,089 | 1.00 | 1.00 | 21.64 | 19.07 | 1.00 | 1.50 | 1.00 |
 | mandel_f32 | us | 8,432 | 8,432 | 7,791 | 3,694,908 | 3,257,598 | 9,816 | 15,008 | 1.08 | 1.08 | 474.25 | 418.12 | 1.26 | 1.93 | 1.00 |
 | matmul_f32 | us | 4,976 | 4,976 | 1,432 | 829,481 | 1,228,644 | 3,608 | 3,126 | 3.47 | 3.47 | 579.25 | 857.99 | 2.52 | 2.18 | 1.00 |
-| queue_2000 | us | 5,721 | 87,104 | 4,726 | 905,506 | 915,853 | 2,297 | 8,378 | 1.21 | 18.43 | 191.60 | 193.79 | 0.49 | 1.77 | 0.07 |
-| pingpong | us | 37 (p99 44, max 58) | 96 (p99 113, max 152) | 21 (p99 34, max 42) | 2,526 (p99 3,798, max 5,874) | 2,351 (p99 3,743, max 5,829) | 7 (p99 7, max 7) | 17 (p99 17, max 19) | 1.76 | 4.57 | 120.29 | 111.95 | 0.33 | 0.81 | 0.39 |
-| spawn_wait | us | 275 (p99 599, max 1,350) | 306 (p99 322, max 324) | 98 (p99 103, max 103) | 976 (p99 1,018, max 1,027) | 964 (p99 1,028, max 1,030) | 4 (p99 5, max 5) | 83 (p99 1,440, max 1,440) | 2.81 | 3.12 | 9.96 | 9.84 | 0.04 | 0.85 | 0.90 |
+| queue_2000 | us | 5,629 | 87,104 | 4,726 | 905,506 | 915,853 | 2,297 | 8,378 | 1.19 | 18.43 | 191.60 | 193.79 | 0.49 | 1.77 | 0.06 |
+| pingpong | us | 37 (p99 44, max 67) | 96 (p99 113, max 152) | 21 (p99 34, max 42) | 2,526 (p99 3,798, max 5,874) | 2,351 (p99 3,743, max 5,829) | 7 (p99 7, max 7) | 17 (p99 17, max 19) | 1.76 | 4.57 | 120.29 | 111.95 | 0.33 | 0.81 | 0.39 |
+| spawn_wait | us | 279 (p99 348, max 583) | 306 (p99 322, max 324) | 98 (p99 103, max 103) | 976 (p99 1,018, max 1,027) | 964 (p99 1,028, max 1,030) | 4 (p99 5, max 5) | 83 (p99 1,440, max 1,440) | 2.85 | 3.12 | 9.96 | 9.84 | 0.04 | 0.85 | 0.91 |
 | scale_main | us | not run | not run | 628,740 | 10,946,588 ⚠ result 220022 ≠ c's 220079 | 9,301,757 ⚠ result 220022 ≠ c's 220079 | 630,583 | 948,377 | — | — | 17.41 | 14.79 | 1.00 | 1.51 | — |
-| scale_1w | us | 653,112 | 653,198 | 626,081 | 10,892,157 ⚠ result 220022 ≠ c's 220079 | 9,246,457 ⚠ result 220022 ≠ c's 220079 | 630,589 | 941,677 | 1.04 | 1.04 | 17.40 | 14.77 | 1.01 | 1.50 | 1.00 |
+| scale_1w | us | 653,131 | 653,198 | 626,081 | 10,892,157 ⚠ result 220022 ≠ c's 220079 | 9,246,457 ⚠ result 220022 ≠ c's 220079 | 630,589 | 941,677 | 1.04 | 1.04 | 17.40 | 14.77 | 1.01 | 1.50 | 1.00 |
 | scale_2w | us | not run | not run | 344,006 | 10,901,419 ⚠ result 220022 ≠ c's 220079 | 9,255,338 ⚠ result 220022 ≠ c's 220079 | 343,735 | 941,770 | — | — | 31.69 | 26.90 | 1.00 | 2.74 | — |
 | scale_4w | us | not run | not run | 344,339 | 10,920,356 ⚠ result 220022 ≠ c's 220079 | 9,274,809 ⚠ result 220022 ≠ c's 220079 | 344,227 | 941,956 | — | — | 31.71 | 26.94 | 1.00 | 2.74 | — |
 | timer_idle_gap | us | not run | 1,000 (p99 1,000, max 1,000) † | 1,000 (p99 1,000, max 1,000) | 1,005 (p99 1,182, max 2,812) | 1,007 (p99 1,154, max 2,699) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 84,000, max 85,000) | — | 1.00 | 1.00 | 1.01 | 1.00 | 1.00 | — |
@@ -86,7 +86,7 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:
 
-- `goose`: 131,704 at the start, 127,464 at the lowest
+- `goose`: 131,704 at the start, 129,012 at the lowest
 - `goose @ perf-baseline`: 130,212 at the start, 129,892 at the lowest
 - `c`: 187,728 at the start, 170,408 at the lowest
 - `micropython`: 155,616 at the start, 142,704 at the lowest
@@ -97,7 +97,7 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
 |---|---|---|---|---|---|
-| `goose` [20261130T213202Z-h7-goose-8fa701f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T213202Z-h7-goose-8fa701f) | `8fa701f` | 5 | yes | 57,488 / 53,744 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
+| `goose` [20261130T234715Z-h7-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T234715Z-h7-goose-0ab7aa1) | `0ab7aa1` | 5 | yes | 57,616 / 53,744 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
 | `goose @ perf-baseline` [20261129T203433Z-h7-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203433Z-h7-goose-d9d2275) | `d9d2275` | 5 | yes | 60,292 / 53,572 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
 | `c` [20261129T203650Z-h7-c-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203650Z-h7-c-d9d2275) | `d9d2275` | 5 | yes | 22,340 / 63,216 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
 | `c-fpu` [20261129T203904Z-h7-c-fpu-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203904Z-h7-c-fpu-d9d2275) | `d9d2275` | 5 | yes | 18,492 / 63,216 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
@@ -108,24 +108,24 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 
 | benchmark | unit | goose median | goose @ perf-baseline median | c median | c-fpu median | micropython median | micropython-native median | rust median | tinygo median | goose ÷ c | goose @ perf-baseline ÷ c | c-fpu ÷ c | micropython ÷ c | micropython-native ÷ c | rust ÷ c | tinygo ÷ c | goose ÷ perf-baseline | goose ÷ c-fpu |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| clock_1000 | us | 753 | 753 | 260 | 245 | 1,520 | 1,494 | 40 | 1,004 | 2.90 | 2.90 | 0.94 | 5.85 | 5.75 | 0.15 | 3.86 | 1.00 | 3.07 |
+| clock_1000 | us | 751 | 753 | 260 | 245 | 1,520 | 1,494 | 40 | 1,004 | 2.89 | 2.90 | 0.94 | 5.85 | 5.75 | 0.15 | 3.86 | 1.00 | 3.07 |
 | crc32 | us | 1,723 | 1,723 | 2,171 | 2,425 | 794,658 | 670,100 | 268 | 257 | 0.79 | 0.79 | 1.12 | 366.03 | 308.66 | 0.12 | 0.12 | 1.00 | 0.71 |
-| heapsort | us | 1,802 | 1,776 | 820 | 826 | 239,989 | 184,545 | 955 | 1,141 | 2.20 | 2.17 | 1.01 | 292.67 | 225.05 | 1.16 | 1.39 | 1.01 | 2.18 |
-| mandel_f64 | us | 7,259 | 75,450 | 74,956 | 6,961 | 682,164 | 554,259 | 7,000 | 132,378 | 0.10 | 1.01 | 0.09 | 9.10 | 7.39 | 0.09 | 1.77 | 0.10 | 1.04 |
+| heapsort | us | 1,799 | 1,776 | 820 | 826 | 239,989 | 184,545 | 955 | 1,141 | 2.19 | 2.17 | 1.01 | 292.67 | 225.05 | 1.16 | 1.39 | 1.01 | 2.18 |
+| mandel_f64 | us | 7,258 | 75,450 | 74,956 | 6,961 | 682,164 | 554,259 | 7,000 | 132,378 | 0.10 | 1.01 | 0.09 | 9.10 | 7.39 | 0.09 | 1.77 | 0.10 | 1.04 |
 | mandel_f32 | us | 3,391 | 53,074 | 51,052 | 3,683 | 682,108 | 554,270 | 3,875 | 93,326 | 0.07 | 1.04 | 0.07 | 13.36 | 10.86 | 0.08 | 1.83 | 0.06 | 0.92 |
-| matmul_f32 | us | 970 | 5,633 | 5,250 | 607 | 191,019 | 153,103 | 626 | 10,317 | 0.18 | 1.07 | 0.12 | 36.38 | 29.16 | 0.12 | 1.97 | 0.17 | 1.60 |
-| queue_2000 | us | 4,400 | 9,648 | 1,850 | 1,841 | 99,881 | 98,738 | 556 | 1,372 | 2.38 | 5.22 | 1.00 | 53.99 | 53.37 | 0.30 | 0.74 | 0.46 | 2.39 |
-| pingpong | us | 9 (p99 10, max 10) | 16 (p99 17, max 21) | 8 (p99 8, max 9) | 8 (p99 9, max 9) | 659 (p99 1,103, max 1,114) | 632 (p99 1,075, max 1,086) | 2 (p99 3, max 3) | 3 (p99 4, max 4) | 1.12 | 2.00 | 1.00 | 82.38 | 79.00 | 0.25 | 0.38 | 0.56 | 1.12 |
-| spawn_wait | us | 320 (p99 327, max 327) | 455 (p99 461, max 462) | 94 (p99 95, max 95) | 94 (p99 95, max 95) | 78 (p99 88, max 89) | 80 (p99 89, max 89) | 1 (p99 2, max 2) | 18 (p99 19, max 19) | 3.40 | 4.84 | 1.00 | 0.83 | 0.85 | 0.01 | 0.19 | 0.70 | 3.40 |
-| scale_main | us | 26,479 | 279,900 | 279,158 | 25,544 | 2,494,216 | 2,027,588 | 25,629 | 501,737 | 0.09 | 1.00 | 0.09 | 8.93 | 7.26 | 0.09 | 1.80 | 0.09 | 1.04 |
-| scale_1w | us | 26,806 | 280,249 | 279,249 | 25,639 | 2,507,556 | 2,031,820 | 23,563 | 498,309 | 0.10 | 1.00 | 0.09 | 8.98 | 7.28 | 0.08 | 1.78 | 0.10 | 1.05 |
-| scale_2w | us | 27,136 | 280,808 | 279,454 | 25,745 | 2,508,198 | 2,032,348 | 23,564 | 497,620 | 0.10 | 1.00 | 0.09 | 8.98 | 7.27 | 0.08 | 1.78 | 0.10 | 1.05 |
-| scale_4w | us | 27,780 | 281,735 | 279,649 | 25,932 | 2,507,684 | 2,032,744 | 23,566 | 497,697 | 0.10 | 1.01 | 0.09 | 8.97 | 7.27 | 0.08 | 1.78 | 0.10 | 1.07 |
+| matmul_f32 | us | 969 | 5,633 | 5,250 | 607 | 191,019 | 153,103 | 626 | 10,317 | 0.18 | 1.07 | 0.12 | 36.38 | 29.16 | 0.12 | 1.97 | 0.17 | 1.60 |
+| queue_2000 | us | 4,244 | 9,648 | 1,850 | 1,841 | 99,881 | 98,738 | 556 | 1,372 | 2.29 | 5.22 | 1.00 | 53.99 | 53.37 | 0.30 | 0.74 | 0.44 | 2.31 |
+| pingpong | us | 9 (p99 10, max 14) | 16 (p99 17, max 21) | 8 (p99 8, max 9) | 8 (p99 9, max 9) | 659 (p99 1,103, max 1,114) | 632 (p99 1,075, max 1,086) | 2 (p99 3, max 3) | 3 (p99 4, max 4) | 1.12 | 2.00 | 1.00 | 82.38 | 79.00 | 0.25 | 0.38 | 0.56 | 1.12 |
+| spawn_wait | us | 104 (p99 116, max 116) | 455 (p99 461, max 462) | 94 (p99 95, max 95) | 94 (p99 95, max 95) | 78 (p99 88, max 89) | 80 (p99 89, max 89) | 1 (p99 2, max 2) | 18 (p99 19, max 19) | 1.11 | 4.84 | 1.00 | 0.83 | 0.85 | 0.01 | 0.19 | 0.23 | 1.11 |
+| scale_main | us | 26,477 | 279,900 | 279,158 | 25,544 | 2,494,216 | 2,027,588 | 25,629 | 501,737 | 0.09 | 1.00 | 0.09 | 8.93 | 7.26 | 0.09 | 1.80 | 0.09 | 1.04 |
+| scale_1w | us | 26,580 | 280,249 | 279,249 | 25,639 | 2,507,556 | 2,031,820 | 23,563 | 498,309 | 0.10 | 1.00 | 0.09 | 8.98 | 7.28 | 0.08 | 1.78 | 0.09 | 1.04 |
+| scale_2w | us | 26,701 | 280,808 | 279,454 | 25,745 | 2,508,198 | 2,032,348 | 23,564 | 497,620 | 0.10 | 1.00 | 0.09 | 8.98 | 7.27 | 0.08 | 1.78 | 0.10 | 1.04 |
+| scale_4w | us | 26,915 | 281,735 | 279,649 | 25,932 | 2,507,684 | 2,032,744 | 23,566 | 497,697 | 0.10 | 1.01 | 0.09 | 8.97 | 7.27 | 0.08 | 1.78 | 0.10 | 1.04 |
 | timer_idle_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| timer_idle_wake | us | 1 (p99 1, max 2) | 1 (p99 1, max 1) | 2 (p99 2, max 2) | 2 (p99 3, max 3) | 169 (p99 171, max 655) | 171 (p99 173, max 674) | 1 (p99 1, max 2) | 4 (p99 5, max 5) | 0.50 | 0.50 | 1.00 | 84.50 | 85.50 | 0.50 | 2.00 | 1.00 | 0.50 |
-| timer_busy_gap | us | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| timer_idle_wake | us | 1 (p99 1, max 1) | 1 (p99 1, max 1) | 2 (p99 2, max 2) | 2 (p99 3, max 3) | 169 (p99 171, max 655) | 171 (p99 173, max 674) | 1 (p99 1, max 2) | 4 (p99 5, max 5) | 0.50 | 0.50 | 1.00 | 84.50 | 85.50 | 0.50 | 2.00 | 1.00 | 0.50 |
+| timer_busy_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | timer_busy_wake | us | 4 (p99 5, max 5) | 4 (p99 4, max 5) | 663 (p99 965, max 965) | 514 (p99 717, max 717) | 4,444.5 (p99 8,773, max 8,898) | 4,415.5 (p99 8,759, max 8,905) | 32 (p99 42, max 43) | 15 (p99 26, max 27) | 0.01 | 0.01 | 0.78 | 6.70 | 6.66 | 0.05 | 0.02 | 1.00 | 0.01 |
-| fault_contained | us | 344 (p99 349, max 351) | 478 (p99 485, max 485) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.72 | — |
+| fault_contained | us | 128 (p99 136, max 136) | 478 (p99 485, max 485) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.27 | — |
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:
 

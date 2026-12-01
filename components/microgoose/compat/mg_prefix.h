@@ -48,3 +48,10 @@ int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *o
 
 /* Goose's file functions work on MicroGoose's RAM filesystem (mg_fs.c). */
 #include "mg_fs.h"
+
+/* A worker's copy of the program's globals, zeroed, as calloc(1, n) gives
+   it: the generated thread entry asks for one at every spawn (own_globals
+   in core.py). The port chooses where it comes from: mg_compat.c on the
+   ESP32s, mg_h7.c on the H7. */
+#include <stddef.h>
+void *mg_globals_alloc(size_t n);

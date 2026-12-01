@@ -307,6 +307,34 @@ def own_qnode(c: str, runtime: bool) -> str:
     return QNODE_MARK + c
 
 
+GLOBALS_MARK = "/* microgoose: own-globals applied */\n"
+GLOBALS_ALLOC = re.compile(r"^( *)gs_gl = calloc\(1, sizeof\(gs_globals_t\)\);\n", re.M)
+GLOBALS_OWN = (r"#ifdef MICROGOOSE\n"
+               r"\1gs_gl = mg_globals_alloc(sizeof(gs_globals_t));   /* the board's port */\n"
+               r"#else\n"
+               r"\1gs_gl = calloc(1, sizeof(gs_globals_t));\n"
+               r"#endif\n")
+
+
+def own_globals(c: str) -> str:
+    """Let the board's port allocate each worker's copy of the globals.
+
+    A worker's thread entry callocs a copy of all the program's globals at
+    every spawn, and fills in the ones it uses. On the S3, calloc puts a
+    block over 16 KB in PSRAM, where zeroing it is about 20 times slower
+    than in internal RAM: the bench's 37 KB took 1.2 ms of a 1.4 ms spawn.
+    mg_globals_alloc (mg_compat.c, mg_h7.c) returns the same zeroed block,
+    from where the port chooses. Only a board's build sees it: the host
+    build keeps calloc.
+    """
+    if GLOBALS_MARK in c[:400]:
+        return c
+    c, n = GLOBALS_ALLOC.subn(GLOBALS_OWN, c)
+    if c.count("calloc(1, sizeof(gs_globals_t))") != n:
+        sys.exit("own_globals: a worker's globals were allocated where not expected")
+    return GLOBALS_MARK + c
+
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -328,7 +356,7 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    out.write_text(fix32(own_qnode(c, runtime=False)), encoding="utf-8")
+    out.write_text(fix32(own_globals(own_qnode(c, runtime=False))), encoding="utf-8")
     return c
 
 

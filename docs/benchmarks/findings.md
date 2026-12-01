@@ -786,6 +786,10 @@ is drafted. One doesn't happen on MicroGoose.
    times C on the S3, 1.21 on the WROOM and 2.39 on the H7, where most
    of `queue_2000`'s nodes still come from `malloc`.
 3. Spawning on the S3: 18 times C, and 5 times the WROOM's own time.
+   Done: see
+   [Optimizations, section 4](optimizations.md#4-spawning-a-workers-copy-of-the-globals).
+   `spawn_wait` is now 2.57 times C on the S3, 2.85 on the WROOM and
+   1.11 on the H7.
 4. The round trip through queues: 2 to 4.7 times C. After the locks, 2.5
    on both ESP32s and 1.4 on the H7. After the message nodes, 1.87 on the
    S3, 1.76 on the WROOM and 1.12 on the H7.
