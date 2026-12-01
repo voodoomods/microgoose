@@ -17,6 +17,8 @@
      condition variable and kept under a critical section, and sleeps
      until a wake takes it off the list: on ESP-IDF on a binary semaphore
      of its own, on the H7 on its task notification.
+   - On the ESP32s, before a lock sleeps, it watches the mutex for a few
+     microseconds while it's held and nobody waits for it (spin()).
 
    There's no priority inheritance: every Goose task runs at one priority.
    Timed waits take a deadline on CLOCK_MONOTONIC, the clock the runtime
@@ -38,6 +40,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_cpu.h"
+#include "esp_rom_sys.h"
 #include "soc/soc.h"
 #include "xt_utils.h"
 
@@ -45,6 +48,14 @@
    semaphore wakes sooner, woken from the other core, than one blocked on
    its task notification (tests/stress/pingpong_costs.goose). */
 #define MG_SEM 1
+
+/* How long a lock watches a held mutex before it sleeps (spin()): on two
+   cores only, where the holder can run meanwhile. */
+#if portNUM_PROCESSORS > 1
+#define SPIN_NS 4000
+#else
+#define SPIN_NS 0
+#endif
 
 /* Compare-and-swap, between memory barriers: the chip's own instruction,
    inline, in internal RAM; in PSRAM, where that doesn't work and a queue
@@ -94,6 +105,7 @@ static inline void leave_cs(void) {
 #include "task.h"
 
 #define MG_SEM 0                         /* the task notification is faster here */
+#define SPIN_NS 0                        /* one core: the holder can't run meanwhile */
 #define ENTER() taskENTER_CRITICAL()
 #define EXIT()  taskEXIT_CRITICAL()
 static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
@@ -289,8 +301,30 @@ int mg_mutex_destroy(pthread_mutex_t *m) {
     return 0;
 }
 
+/* Watches a mutex held by a task, with none waiting for it, for up to
+   SPIN_NS, and takes it if it's let go meanwhile: whether it did. The
+   runtime holds its mutexes for a few steps, and on two cores the holder
+   is likely running on the other one. A sleep costs more: the wake that
+   ends it takes the waker about 4 µs on the S3, its give alone
+   (pingpong_costs), and a wake that finds the mutex held again sends
+   the task back to sleep. It stops when a task is already waiting for
+   the mutex. */
+static int spin(volatile uint32_t *s) {
+#if SPIN_NS
+    uint32_t t0 = esp_cpu_get_cycle_count();
+    uint32_t n = SPIN_NS / 1000 * esp_rom_get_cpu_ticks_per_us();
+    for (uint32_t v; (v = *s) <= 1;) {
+        if (v == 0 && cas(s, 0, 1)) return 1;
+        if (esp_cpu_get_cycle_count() - t0 >= n) break;
+    }
+#endif
+    (void)s;
+    return 0;
+}
+
 static __attribute__((noinline)) int lock_slow(volatile uint32_t *s) {
     if (cas(s, UNSET, 1)) return 0;               /* a static one's first use */
+    if (spin(s)) return 0;
     mg_waiter w = { .on = s };
     for (;;) {
         ENTER();
