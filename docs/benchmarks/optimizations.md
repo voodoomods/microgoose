@@ -489,7 +489,7 @@ mg_sync none ended early. The findings list it as item 7.
   by accident in section 1, lost here. A `memset` that neither depends
   on its placement nor writes a byte at a time belongs to the spawning
   work (item 3 in the findings' list of gaps), measured as a change of its
-  own.
+  own. Done: [section 4](#4-spawning-a-workers-copy-of-the-globals).
 - **The H7's `event_wait`** may wake a tick late, as in
   `timer_busy_wake` above. That's for the port, to confirm and fix
   apart from this change. Done:
@@ -875,3 +875,325 @@ The cache keeps its chunks from one run to the next.
   Nothing in the cache runs in those. Why isn't measured.
 - **Spawning after `queue_2000`** is slower on the ESP32s. Whether the
   chunks are why wasn't tested.
+
+## 4. Spawning: a worker's copy of the globals
+
+**Cause.** The new `tests/stress/spawn_costs.goose` has the suite's
+globals: 36,864 bytes, in `BUF`, `A`, `MA`, `MB` and `MC`. It spawns an
+empty worker and waits for it 200 times, after 5 warm-ups, then times the
+parts of a spawn alone. On main (`7bd4af2`), in µs:
+
+| main | S3 | WROOM | H7 |
+|---|---|---|---|
+| spawn and wait, median of 200 | 1,402 | 317 | 316 |
+| `calloc` and `free` of 36,864 bytes (PSRAM on the S3) | 1,183.1 | 58.5 | 186.4 |
+| the same in internal RAM | 56.5 | — | — |
+| `memset` of 36,864 bytes (PSRAM on the S3) | 1,135.5 | 48.7 | 184.6 |
+| the same in internal RAM | 48.5 | — | — |
+| an empty pthread, started and waited for | 81.8 | 101.6 | 95.5 |
+| an empty FreeRTOS task, started and waited for | 68.5 | 92.9 | 88.7 |
+
+- **The globals.** Each worker's entry, as Goose generates it, starts
+  with `gs_gl = calloc(1, sizeof(gs_globals_t))`: a zeroed copy of every
+  global in the program. The globals the worker's program uses are then
+  copied in from the spawn (Goose's spec, §11.2). So every spawn zeroes
+  36,864 bytes, even for `spawn_wait`'s empty worker, which uses none.
+- **The S3.** ESP-IDF puts a `malloc` or `calloc` over 16 KB in PSRAM
+  (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384`), and the S3's PSRAM runs
+  at 40 MHz. Zeroing 36,864 bytes there takes 1,135.5 µs, about 31 ns a byte.
+  In internal RAM it takes 48.5.
+- **The H7.** newlib-nano's `memset` writes a byte at a time: 184.6 µs
+  for 36,864 bytes. FreeRTOS also fills each new task's stack with it,
+  16 KB for a worker, because the port sets `configUSE_TRACE_FACILITY`.
+- **The WROOM** has no PSRAM, and its `memset` is ESP-IDF's: zeroing the
+  globals takes 48.7 µs of its 317.
+
+An experiment stamped the time at each step of a spawn in the generated
+runtime (`experiment.patch`, not part of the change). Means of 200, in µs,
+on main:
+
+| main, with the marks | S3 | WROOM | H7 |
+|---|---|---|---|
+| `thread_spawn` until `pthread_create` | 7.6 | 9.8 | 1.7 |
+| `pthread_create` until the worker runs | 75.9 | 91.8 | 90.6 |
+| the worker's setup, until it reserves its data stack | 10.3 | 35.1 | 9.8 |
+| its data stack (`gs_reserve_region`) | 35.8 | 48.0 | 3.8 |
+| its thread program: the globals' `calloc`, the empty body | 1,224.8 | 59.3 | 189.1 |
+| its release and completion | 34.2 | 34.2 | 9.9 |
+| until `thread_wait` returns on main | 6.6 | 10.0 | 11.4 |
+| total | 1,395.3 | 288.2 | 316.1 |
+
+In the first table, the globals' `calloc` and `free` are 84% of a spawn
+and wait on the S3, 59% on the H7 and 18% on the WROOM.
+
+**Change.**
+- **The hook.** `core.py` changes each worker entry's `calloc` of the
+  globals into `mg_globals_alloc(sizeof(gs_globals_t))`, in a board's
+  build. The build stops if a worker allocates its globals any other way.
+- **The ESP32s** (`components/microgoose/mg_compat.c`). Where PSRAM was
+  found, `mg_globals_alloc` takes the globals from internal RAM while that
+  leaves 64 KB free, the rule data stacks already follow. A worker
+  reserves its data stack first, so its own stack keeps its place.
+  Otherwise, or with data stacks set to PSRAM
+  (`CONFIG_MICROGOOSE_STACKS_IN_PSRAM`), it calls `calloc` as before. The
+  WROOM's build has PSRAM support but finds none, so it calls `calloc`.
+  The first version (`5e59547`) also asked for internal RAM there, where
+  `calloc` takes it anyway. The second (`0ab7aa1`) leaves `calloc` to
+  choose where no PSRAM was found.
+- **The H7** (`ports/stm32h7/src/mg_h7.c`). `mg_globals_alloc` is
+  `calloc`, and the port has its own `memset`, which writes 4 bytes at a
+  time, 32 per loop, after up to 3 single bytes to reach a word boundary.
+  It replaces newlib-nano's in the whole image, the stacks FreeRTOS fills
+  included. GCC is told not to turn its loops back into a call to
+  `memset`. This is the `memset` section 2 left for this work.
+
+The same probe, after the change (`0ab7aa1`), in µs:
+
+| after | S3 | WROOM | H7 |
+|---|---|---|---|
+| spawn and wait, median of 200 | 212 | 291 | 102 |
+| `memset` of 36,864 bytes | 1,135.5 (PSRAM), 48.5 (internal) | 48.8 | 39.9 |
+| an empty pthread, started and waited for | 81.8 | 101.2 | 29.7 |
+| an empty FreeRTOS task, started and waited for | 68.7 | 92.9 | 24.3 |
+
+The probe's own `calloc` still puts 36,864 bytes in PSRAM on the S3: only
+a worker's globals go through `mg_globals_alloc`.
+
+**The WROOM: the same code, and a spread between builds.** On the WROOM
+the change adds a call and the check of a static. Even so, its spawn
+moved with each build, both ways:
+
+| WROOM, spawn and wait, medians (µs) | main | first version | second version |
+|---|---|---|---|
+| the suite's `spawn_wait`, 5 boots | 275 | — | 279 |
+| `spawn_costs` | 317, 317 | 307 | 290, 291 |
+
+- **The suite** took 4 µs (1.5%) longer after the change, in every boot.
+- **`spawn_costs`** took 26 to 27 µs less, in each of its two runs.
+- **With no code change.** Main built with the probe's first version, which
+  lacks only its `memset` check, took 278 µs, against 317 with the
+  current one. Its empty FreeRTOS task took 81.7 µs against 92.9, and
+  that task's code didn't change.
+
+So on the WROOM, a build that changes code elsewhere in the image moves a
+spawn by up to 39 µs. A hypothesis: where the code lands changes what the
+flash cache holds. That wasn't tested. The suite's 4 µs is reported as a
+loss.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of the same length.
+
+- **S3.** Before:
+  [20261130T234623Z-s3-goose-7bd4af2-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T234623Z-s3-goose-7bd4af2-main).
+  After:
+  [20261130T235109Z-s3-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T235109Z-s3-goose-0ab7aa1).
+- **WROOM.** Before:
+  [20261130T235109Z-esp32-goose-7bd4af2-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T235109Z-esp32-goose-7bd4af2-main).
+  After:
+  [20261130T234623Z-esp32-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T234623Z-esp32-goose-0ab7aa1).
+  As in every WROOM run, each boot stops at `scale_2w` for lack of memory
+  (findings item 3).
+- **H7.** Before:
+  [20261130T234623Z-h7-goose-7bd4af2-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261130T234623Z-h7-goose-7bd4af2-main).
+  After:
+  [20261130T234715Z-h7-goose-0ab7aa1](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T234715Z-h7-goose-0ab7aa1).
+- **`0ab7aa1`**, where every board's "after" was built, holds this
+  change's code. Later commits add only results and docs.
+- **The "before" runs** list `tests/stress/spawn_costs.goose` and
+  `spawn_costs.h` as untracked files: they were copied in to run the
+  probe on main. The suite doesn't build them.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,815 | 4,815 | 1.000 | 1.99 |
+| `mandel_f64` | 166,166 | 166,166 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,451 | 1.000 | 1.03 |
+| `matmul_f32` | 3,874 | 3,874 | 1.000 | 3.00 |
+| `queue_2000` | 4,227 | 3,912 | 0.925 | 1.13 |
+| `pingpong` | 28 | 28 | 1.000 | 1.87 |
+| `spawn_wait` | 1,429 | 208 | 0.146 | 2.57 |
+| `scale_1w` | 628,998 | 627,785 | 0.998 | 1.03 |
+| `scale_2w` | 326,918 | 323,031 | 0.988 | 1.03 |
+| `scale_4w` | 330,667 | 327,970 | 0.992 | 1.04 |
+| `scale_main` | 631,151 | 631,150 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 13 | 13 | 1.000 | 1.62 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 356 | 14 | 0.039 | 0.01 |
+| `fault_contained` | 1,630.5 | 333 | 0.204 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,614 | 5,614 | 1.000 | 1.96 |
+| `mandel_f64` | 171,324 | 171,323 | 1.000 | 1.00 |
+| `mandel_f32` | 8,432 | 8,432 | 1.000 | 1.08 |
+| `matmul_f32` | 4,976 | 4,976 | 1.000 | 3.47 |
+| `queue_2000` | 5,815 | 5,629 | 0.968 | 1.19 |
+| `pingpong` | 37 | 37 | 1.000 | 1.76 |
+| `spawn_wait` | 275 | 279 | 1.015 | 2.85 |
+| `scale_1w` | 653,078 | 653,131 | 1.000 | 1.04 |
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 753 | 751 | 0.997 | 3.07 |
+| `crc32` | 1,723 | 1,723 | 1.000 | 0.71 |
+| `heapsort` | 1,802 | 1,799 | 0.998 | 2.18 |
+| `mandel_f64` | 7,259 | 7,258 | 1.000 | 1.04 |
+| `mandel_f32` | 3,391 | 3,391 | 1.000 | 0.92 |
+| `matmul_f32` | 970 | 969 | 0.999 | 1.60 |
+| `queue_2000` | 4,400 | 4,244 | 0.965 | 2.31 |
+| `pingpong` | 9 | 9 | 1.000 | 1.12 |
+| `spawn_wait` | 320 | 104 | 0.325 | 1.11 |
+| `scale_1w` | 26,806 | 26,580 | 0.992 | 1.04 |
+| `scale_2w` | 27,137 | 26,701 | 0.984 | 1.04 |
+| `scale_4w` | 27,780 | 26,915 | 0.969 | 1.04 |
+| `scale_main` | 26,479 | 26,477 | 1.000 | 1.04 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 5 | 4 | 0.800 | 0.01 |
+| `fault_contained` | 344 | 128 | 0.372 | — |
+
+**Against the other implementations.** `spawn_wait`, medians in µs.
+Goose is after this change; the others are their latest runs, in
+[Results](results.md):
+
+| | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 | 208 | 81 | 4 | 50 | 187 |
+| WROOM | 279 | 98 | 4 | 83 | 976 |
+| H7 | 104 | 94 | 1 | 18 | 78 |
+
+H7's C is `c-fpu`, which spawns as fast as `c`.
+
+- **Goose** now takes 2.57 times C's time on the S3, 2.85 on the WROOM and
+  1.11 on the H7. Before this change it took 17.6 times on the S3.
+- **MicroPython** still spawns faster than Goose on the S3 and the H7. On
+  the WROOM it takes 3.5 times Goose's time.
+- **Rust and TinyGo** don't start an RTOS task: Embassy reuses a task slot
+  and a goroutine is TinyGo's own (findings). Goose and C both start one.
+
+**Other movements.**
+- **The `scale` runs and `fault_contained` include spawns.** `scale_1w`,
+  `scale_2w` and `scale_4w` time from before the first spawn to after the
+  last wait.
+  - **H7.** They took 226, 436 and 865 µs less with 1, 2 and 4 workers:
+    216 to 226 µs a worker. `spawn_wait` saved 216.
+  - **S3.** They took 1,213, 3,887 and 2,697 µs less. With one worker
+    that's about what `spawn_wait` saved (1,221 µs). With 2 and 4 workers
+    on two cores, spawns overlap the workers' work, and how much of each
+    gain is the spawns wasn't measured.
+  - **`fault_contained`** spawns a worker that faults. It took 1,297.5 µs
+    less on the S3 and 216 less on the H7. The WROOM's suite stops before
+    it.
+- **`queue_2000`** is timed from after its worker has started, so it
+  doesn't include the spawn.
+  - **H7.** It went from 4,400 to 4,244 µs (3.5%), in every boot. The new
+    `memset` replaces newlib-nano's everywhere, and it moves what the
+    linker places after the port's code. Which of those is the cause
+    wasn't checked.
+  - **S3.** It has two modes. Boots that ended it with 2,176 bytes less
+    free than at the start took 3,844 to 3,846 µs. Boots that ended it
+    with 2,692 to 4,240 bytes less took 4,111 to 4,704. The differences
+    are steps of 516 bytes, one of the queue node cache's chunks
+    (section 3): the fast boots took 4 chunks, the others 5 or 8. So the
+    slower boots had more messages waiting at once.
+    - The fast mode came in 1 boot of 5 on main and 4 of 5 after the
+      change. Boots 2 and 4 of each run printed the same bytes, so that's
+      1 of 4 and 3 of 4 distinct boots. Why the change shifts the modes
+      isn't measured.
+  - **WROOM.** It went from 5,815 to 5,629 µs, but the boot medians
+    overlap (5,633 to 5,950 before, 5,606 to 5,954 after).
+- **`timer_busy_wake` on the S3: no change.** In the suite it went from
+  356 to 14 µs. Its boot medians spread from 159 to 861 µs on main, and
+  from 14 to 265 after the change. Run alone (`--only timers`, 5 boots
+  each), it took 1,094.5 µs on
+  [main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T001311Z-s3-goose-7bd4af2-main-timers)
+  and 1,093.5 with
+  [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T001454Z-s3-goose-0ab7aa1-timers),
+  with every boot's median between 1,093 and 1,094.5. As section 2 found,
+  the suite's number depends on what ran before it.
+- **The WROOM's slow spawns.** In one boot after the change, 2 of 50
+  spawns took 554 and 583 µs, as in findings item 3. None did on main in
+  this run.
+- **The H7's other benchmarks.** `clock_1000`, `heapsort`, `matmul_f32`,
+  `mandel_f64` and `scale_main` took 1 to 3 µs less, in every boot. They
+  don't spawn. The new `memset` replaced newlib-nano's in the whole image
+  and moved the code after it. Whether they call `memset`, or the layout
+  moved them, wasn't checked.
+- **Free heap.**
+  - **S3:** 16 bytes less at the start, which is the 16 bytes more of
+    static RAM.
+  - **H7:** the same as main at every point, in every boot.
+  - **WROOM:** the same at the start. After `queue_2000`, main had
+    127,464 bytes free in every boot. After the change it had 127,464 to
+    129,012, which is the cache's chunks again.
+- **Size.**
+  - The S3's image went from 252,464 to 252,592 bytes, and its static RAM
+    from 60,016 to 60,032.
+  - The WROOM's went from 232,896 to 233,056 bytes, with the same 57,436
+    of static RAM.
+  - The H7's went from 58,176 to 58,304 bytes, with the same 53,744.
+
+**Checks.**
+- **Results:** every benchmark's result matches C's, in every boot on
+  every board.
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and 21
+  of 21 on the WROOM, on the boards, and 22 of 22 on the H7 in Renode
+  (`--emulate`).
+- **`memset`:** `spawn_costs` checks it at every start offset from 0 to 7,
+  every length from 0 to 200 and three byte values, between guard bytes.
+  No byte was wrong on any board. On the ESP32s that's ESP-IDF's
+  `memset`, as a control.
+- **Stress programs**, against main built from a path of the same length:
+  - **`sync_stress` and `qnode_stress`** (sections 2 and 3) pass on all
+    three boards.
+  - **`abort_records`:** the H7's numbers match main's.
+    - An abort after 4,000 to 16,000 spawns measured 32 bytes less than
+      main on the S3, in each of the four rounds. On the WROOM it measured
+      68 more in three rounds. In the other, four finished workers were
+      freed during the round, and the rest matched main.
+    - From one round's start to the next, the free heap fell by the same
+      bytes as on main, on both boards. So the difference is in when 32
+      or 68 bytes were held, not in what an abort keeps.
+    - The other differences are 16,492 bytes, a finished worker not yet
+      freed, and 12 to 36 bytes. Why isn't measured.
+  - **`spawn_reclaim`** ends where main does on every board. Its lowest
+    free heap moves in 16.5 KB steps on the ESP32s, one finished worker
+    at a time: after the change it was 66,072 bytes below the start on the
+    S3 (main: 82,564) and 16,664 on the WROOM (main: 66,072). On the H7 it
+    was 16,704 (main: 16,716).
+  - **`region_shrink`** ends with the same error as main on every board.
+- **Unit tests** (`tests/test_fs.py`, `tests/test_fixes.py`): every
+  worker's globals go through `mg_globals_alloc`, after it reserves its
+  stacks; changing a program twice changes nothing; and a worker whose
+  globals are allocated another way stops the build.
+- **Raw data.** Every probe, stress and conformance log behind this
+  section is in
+  [bench/results/probes/20261130-spawning](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-spawning).
+
+**What it leaves.**
+- **The globals are still zeroed whole.** On the S3 that's 56.5 µs of a
+  212 µs spawn, in internal RAM. On the H7 the `calloc` and `free` take
+  41.3 µs of 102, and on the WROOM 58.5 of 291. The generated code zeroes
+  them before it copies in the ones the worker uses. Skipping that would
+  need to know that nothing reads a global the spawn didn't copy, which
+  isn't established, so the zeroing stays.
+- **Internal RAM is shared on the S3.** Each running worker's globals now
+  take internal RAM that a later worker's data stack would have used. A
+  program with more workers running at once, or larger globals, gets data
+  stacks in PSRAM sooner. In the suite, `scale_4w` got faster, but where
+  its four workers' memory landed wasn't recorded. A worker whose globals
+  don't fit goes to PSRAM, as before, at the old cost.
+- **Starting the thread on the ESP32s.** From `pthread_create` until the
+  worker runs takes 76 µs of a spawn on the S3 and 92 on the WROOM, and an
+  empty pthread costs 82 and 101 µs. Their data stacks take another 36
+  and 48 µs. The H7's takes 3.8.
+- **The WROOM** gains nothing from this change. Its spawn is 2.85 times
+  C's, and its worker's setup takes 35 µs before the data stack, against
+  10 on the S3. Why isn't measured.
+- **newlib-nano's `memcpy`** on the H7 is left as it is. It wasn't timed.

@@ -1,0 +1,694 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 --include spawn_costs.h ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\spawn_costs.goose
+[mg] spawn_costs.goose: 1 data stacks, 1 main regions, 1 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware -e esp32
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\core\libtfpsacrypto.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\libmbedtls.a
+Compiling .pio\build\esp32\goose_runtime.c.o
+Compiling .pio\build\esp32\mg_sftp.c.o
+Compiling .pio\build\esp32\mg_ssh_esp.c.o
+Compiling .pio\build\esp32\monocypher.c.o
+Compiling .pio\build\esp32\monocypher-ed25519.c.o
+Compiling .pio\build\esp32\mg_fs_flash.c.o
+Compiling .pio\build\esp32\lfs.c.o
+Compiling .pio\build\esp32\lfs_util.c.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_api.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_cxx_api.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_item_hash_list.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_page.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_pagemanager.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_storage.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_handle_simple.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_handle_locked.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_partition.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_partition_lookup.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_partition_manager.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_types.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_platform.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_bootloader.c.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_encrypted_partition.cpp.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_bootloader_aes.c.o
+Compiling .pio\build\esp32\nvs_flash\src\nvs_bootloader_xts_aes.c.o
+Compiling .pio\build\esp32\nvs_sec_provider\nvs_sec_provider.c.o
+Archiving .pio\build\esp32\esp-idf\microgoose\libmicrogoose.a
+Compiling .pio\build\esp32\perfmon\xtensa_perfmon_access.c.o
+Compiling .pio\build\esp32\perfmon\xtensa_perfmon_apis.c.o
+Archiving .pio\build\esp32\esp-idf\nvs_sec_provider\libnvs_sec_provider.a
+Compiling .pio\build\esp32\perfmon\xtensa_perfmon_masks.c.o
+Compiling .pio\build\esp32\protobuf-c\protobuf-c\protobuf-c\protobuf-c.c.o
+Compiling .pio\build\esp32\protocomm\src\common\protocomm.c.o
+Compiling .pio\build\esp32\protocomm\proto-c\constants.pb-c.c.o
+Compiling .pio\build\esp32\protocomm\proto-c\sec0.pb-c.c.o
+Compiling .pio\build\esp32\protocomm\proto-c\sec1.pb-c.c.o
+Compiling .pio\build\esp32\protocomm\proto-c\sec2.pb-c.c.o
+Compiling .pio\build\esp32\protocomm\proto-c\session.pb-c.c.o
+Compiling .pio\build\esp32\protocomm\src\transports\protocomm_console.c.o
+Archiving .pio\build\esp32\esp-idf\perfmon\libperfmon.a
+Compiling .pio\build\esp32\protocomm\src\transports\protocomm_httpd.c.o
+Compiling .pio\build\esp32\protocomm\src\security\security2.c.o
+Compiling .pio\build\esp32\protocomm\src\crypto\srp6a\esp_srp.c.o
+Archiving .pio\build\esp32\esp-idf\nvs_flash\libnvs_flash.a
+Compiling .pio\build\esp32\protocomm\src\crypto\srp6a\esp_srp_mpi.c.o
+Compiling .pio\build\esp32\pthread\pthread.c.o
+Compiling .pio\build\esp32\pthread\pthread_cond_var.c.o
+Compiling .pio\build\esp32\pthread\pthread_local_storage.c.o
+Compiling .pio\build\esp32\pthread\pthread_rwlock.c.o
+Compiling .pio\build\esp32\pthread\pthread_semaphore.c.o
+Compiling .pio\build\esp32\rt\FreeRTOS_POSIX_mqueue.c.o
+Compiling .pio\build\esp32\rt\FreeRTOS_POSIX_utils.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_cmd.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_common.c.o
+Archiving .pio\build\esp32\esp-idf\protobuf-c\libprotobuf-c.a
+Compiling .pio\build\esp32\sdmmc\sdmmc_init.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_mmc.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_sd.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_blockdev.c.o
+Compiling .pio\build\esp32\sdmmc\sd_pwr_ctrl\sd_pwr_ctrl.c.o
+Compiling .pio\build\esp32\sdmmc\sdmmc_io.c.o
+Archiving .pio\build\esp32\esp-idf\pthread\libpthread.a
+Archiving .pio\build\esp32\esp-idf\rt\librt.a
+Compiling .pio\build\esp32\soc\lldesc.c.o
+Archiving .pio\build\esp32\esp-idf\protocomm\libprotocomm.a
+Compiling .pio\build\esp32\soc\dport_access_common.c.o
+Compiling .pio\build\esp32\soc\esp32\interrupts.c.o
+Compiling .pio\build\esp32\soc\esp32\gpio_periph.c.o
+Compiling .pio\build\esp32\soc\esp32\dport_access.c.o
+Compiling .pio\build\esp32\soc\esp32\mpi_periph.c.o
+Compiling .pio\build\esp32\soc\esp32\power_supply_periph.c.o
+Compiling .pio\build\esp32\spi_flash\flash_brownout_hook.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_drivers.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_generic.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_issi.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_mxic.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_gd.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_winbond.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_boya.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_mxic_opi.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_chip_th.c.o
+Compiling .pio\build\esp32\spi_flash\memspi_host_driver.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_blockdev.c.o
+Compiling .pio\build\esp32\spi_flash\cache_utils.c.o
+Archiving .pio\build\esp32\esp-idf\sdmmc\libsdmmc.a
+Compiling .pio\build\esp32\spi_flash\flash_mmap.c.o
+Archiving .pio\build\esp32\esp-idf\soc\libsoc.a
+Compiling .pio\build\esp32\spi_flash\flash_ops.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_wrap.c.o
+Compiling .pio\build\esp32\spi_flash\esp_flash_api.c.o
+Compiling .pio\build\esp32\spi_flash\esp_flash_spi_init.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_os_func_app.c.o
+Compiling .pio\build\esp32\spi_flash\spi_flash_os_func_noos.c.o
+Compiling .pio\build\esp32\spiffs\spiffs_api.c.o
+Compiling .pio\build\esp32\spiffs\spiffs\src\spiffs_cache.c.o
+Compiling .pio\build\esp32\spiffs\spiffs\src\spiffs_check.c.o
+Compiling .pio\build\esp32\spiffs\spiffs\src\spiffs_gc.c.o
+Compiling .pio\build\esp32\spiffs\spiffs\src\spiffs_hydrogen.c.o
+Compiling .pio\build\esp32\spiffs\spiffs\src\spiffs_nucleus.c.o
+Compiling .pio\build\esp32\spiffs\esp_spiffs.c.o
+Compiling .pio\build\esp32\tcp_transport\transport.c.o
+Compiling .pio\build\esp32\tcp_transport\transport_ssl.c.o
+Compiling .pio\build\esp32\tcp_transport\transport_internal.c.o
+Compiling .pio\build\esp32\tcp_transport\transport_socks_proxy.c.o
+Compiling .pio\build\esp32\tcp_transport\transport_ws.c.o
+Compiling .pio\build\esp32\unity\unity\src\unity.c.o
+Archiving .pio\build\esp32\esp-idf\spi_flash\libspi_flash.a
+Compiling .pio\build\esp32\unity\unity_compat.c.o
+Compiling .pio\build\esp32\unity\unity_runner.c.o
+Compiling .pio\build\esp32\unity\unity_utils_freertos.c.o
+Compiling .pio\build\esp32\unity\unity_utils_cache.c.o
+Compiling .pio\build\esp32\unity\unity_utils_memory.c.o
+Compiling .pio\build\esp32\unity\unity_port_esp32.c.o
+Compiling .pio\build\esp32\unity\port\esp\unity_utils_memory_esp.c.o
+Compiling .pio\build\esp32\vfs\vfs.c.o
+Archiving .pio\build\esp32\esp-idf\spiffs\libspiffs.a
+Compiling .pio\build\esp32\vfs\vfs_calls.c.o
+Compiling .pio\build\esp32\vfs\vfs_eventfd.c.o
+Compiling .pio\build\esp32\vfs\vfs_semihost.c.o
+Compiling .pio\build\esp32\vfs\nullfs.c.o
+Compiling .pio\build\esp32\wear_levelling\Partition.cpp.o
+Archiving .pio\build\esp32\esp-idf\tcp_transport\libtcp_transport.a
+Compiling .pio\build\esp32\wear_levelling\BDL_Access.cpp.o
+Compiling .pio\build\esp32\wear_levelling\SPI_Flash.cpp.o
+Compiling .pio\build\esp32\wear_levelling\WL_Ext_Perf.cpp.o
+Compiling .pio\build\esp32\wear_levelling\WL_Ext_Safe.cpp.o
+Compiling .pio\build\esp32\wear_levelling\WL_Flash.cpp.o
+Compiling .pio\build\esp32\wear_levelling\crc32.cpp.o
+Compiling .pio\build\esp32\wear_levelling\wear_levelling.cpp.o
+Compiling .pio\build\esp32\wear_levelling\wl_blockdev.cpp.o
+Archiving .pio\build\esp32\esp-idf\unity\libunity.a
+Compiling .pio\build\esp32\wpa_supplicant\port\os_xtensa.c.o
+Archiving .pio\build\esp32\esp-idf\vfs\libvfs.a
+Compiling .pio\build\esp32\wpa_supplicant\port\eloop.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\ap_config.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\ieee802_1x.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\wpa_auth.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\wpa_auth_ie.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\pmksa_cache_auth.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\sta_info.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\ieee802_11.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\ap\comeback_token.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\common\sae.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\common\dragonfly.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\common\wpa_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\bitfield.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\aes-siv.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha256-kdf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\ccmp.c.o
+Archiving .pio\build\esp32\esp-idf\wear_levelling\libwear_levelling.a
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\aes-gcm.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\crypto_ops.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\dh_group5.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\dh_groups.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\ms_funcs.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha1-tlsprf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha256-tlsprf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha384-tlsprf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha256-prf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha1-prf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha384-prf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\md4-internal.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\sha1-tprf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_common\eap_wsc_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\common\ieee802_11_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\chap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_mschapv2.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_peap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_peap_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_tls.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_tls_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_ttls.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\mschapv2.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_fast.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_fast_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\eap_peer\eap_fast_pac.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\rsn_supp\pmksa_cache.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\rsn_supp\wpa.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\rsn_supp\wpa_ie.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\base64.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\ext_password.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\uuid.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\wpabuf.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\wpa_debug.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\utils\json.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_attr_build.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_attr_parse.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_attr_process.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_dev_attr.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\wps\wps_enrollee.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\common\sae_pk.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_eap_client.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_wpa2_api_port.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_wpa_main.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_wpas_glue.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_common.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_wps.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_wpa3.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_owe.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_nan_supplicant.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\esp_hostap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\tls_mbedtls.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-bignum.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-rsa.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-ec.c.o
+Compiling .pio\build\esp32\wpa_supplicant\esp_supplicant\src\crypto\fastpbkdf2.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\rc4.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\des-internal.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\aes-wrap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\aes-unwrap.c.o
+Compiling .pio\build\esp32\wpa_supplicant\src\crypto\aes-ccm.c.o
+Compiling .pio\build\esp32\xtensa\eri.c.o
+Compiling .pio\build\esp32\xtensa\xt_trax.c.o
+Compiling .pio\build\esp32\xtensa\xtensa_context.S.o
+Compiling .pio\build\esp32\xtensa\xtensa_intr_asm.S.o
+Compiling .pio\build\esp32\xtensa\xtensa_intr.c.o
+Compiling .pio\build\esp32\xtensa\xtensa_vectors.S.o
+Compiling .pio\build\esp32\managed_components\espressif__mqtt\lib\mqtt_outbox.c.o
+Compiling .pio\build\esp32\managed_components\espressif__mqtt\lib\mqtt_utils\mqtt_utils.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\debug.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\mps_reader.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\mps_trace.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_cache.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_ciphersuites.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_client.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_cookie.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_debug_helpers_generated.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_msg.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_ticket.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls.c.o
+Archiving .pio\build\esp32\esp-idf\wpa_supplicant\libwpa_supplicant.a
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls12_client.c.o
+Archiving .pio\build\esp32\esp-idf\xtensa\libxtensa.a
+Archiving .pio\build\esp32\esp-idf\espressif__mqtt\lib\mqtt_utils\libmqtt_utils_lib.a
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls12_server.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls13_keys.c.o
+Archiving .pio\build\esp32\esp-idf\espressif__mqtt\lib\mqtt_outbox\libmqtt_outbox_lib.a
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls13_server.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls13_client.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\ssl_tls13_generic.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\timing.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\version.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\version_features.c.o
+Compiling .pio\build\esp32\mbedtls\port\mbedtls_debug.c.o
+Compiling .pio\build\esp32\mbedtls\port\esp_platform_time.c.o
+Compiling .pio\build\esp32\mbedtls\port\esp_timing.c.o
+Compiling .pio\build\esp32\mbedtls\port\esp_psa_crypto_init.c.o
+Compiling .pio\build\esp32\mbedtls\port\net_sockets.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\error.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\mbedtls_config.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\pkcs7.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509_create.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509_crl.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509_crt.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509_csr.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509_oid.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509write.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509write_crt.c.o
+Compiling .pio\build\esp32\mbedtls\mbedtls\library\x509write_csr.c.o
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\drivers\builtin\libmbed-builtin.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\drivers\everest\libeverest.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\library\libmbedtls.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\extras\libextras.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\drivers\p256-m\libp256-m.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\platform\libplatform.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\drivers\pqcp\libpqcp.a
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\tf-psa-crypto\utilities\libutilities.a
+Compiling .pio\build\esp32\bootloader\xtensa\eri.c.o
+Compiling .pio\build\esp32\bootloader\xtensa\xt_trax.c.o
+Compiling .pio\build\esp32\bootloader\bootloader\subproject\main\bootloader_start.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_common.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_common_loader.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_clock_init.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_mem.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_random.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_efuse.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\flash_encrypt.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\secure_boot.c.o
+Archiving .pio\build\esp32\esp-idf\mbedtls\mbedtls\library\libmbedx509.a
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_random_esp32.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\bootloader_flash\src\bootloader_flash.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\bootloader_flash\src\flash_qio_mode.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\bootloader_flash\src\bootloader_flash_config_esp32.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_utility.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\xtensa\libxtensa.a
+Archiving .pio\build\esp32\bootloader\esp-idf\main\libmain.a
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\flash_partitions.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\esp_image_format.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_sha.c.o
+Generating project linker script .pio\build\esp32\sections.ld
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_reset_common.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_init.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_clock_loader.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_console.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_console_loader.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\esp32\bootloader_soc.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\esp32\bootloader_esp32.c.o
+Compiling .pio\build\esp32\bootloader\bootloader_support\src\bootloader_panic.c.o
+Compiling .pio\build\esp32\bootloader\efuse\esp32\esp_efuse_table.c.o
+Compiling .pio\build\esp32\bootloader\efuse\esp32\esp_efuse_fields.c.o
+Compiling .pio\build\esp32\bootloader\efuse\esp32\esp_efuse_utility.c.o
+Compiling .pio\build\esp32\bootloader\efuse\src\esp_efuse_api.c.o
+Compiling .pio\build\esp32\bootloader\efuse\src\esp_efuse_fields.c.o
+Compiling .pio\build\esp32\bootloader\efuse\src\esp_efuse_utility.c.o
+Compiling .pio\build\esp32\bootloader\efuse\src\efuse_controller\keys\without_key_purposes\three_key_blocks\esp_efuse_api_key.c.o
+Compiling .pio\build\esp32\bootloader\esp_bootloader_format\esp_bootloader_desc.c.o
+Compiling .pio\build\esp32\bootloader\esp_common\src\esp_err_to_name.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_ana_conv\esp32\adc_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_ana_conv\adc_hal_common.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_ana_conv\adc_oneshot_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_ana_conv\adc_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_ana_conv\esp32\dac_periph.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\bootloader_support\libbootloader_support.a
+Compiling .pio\build\esp32\bootloader\esp_hal_clock\esp32\clk_tree_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpio\gpio_hal.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_bootloader_format\libesp_bootloader_format.a
+Compiling .pio\build\esp32\bootloader\esp_hal_gpio\rtc_io_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpio\esp32\rtc_io_periph.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_common\libesp_common.a
+Compiling .pio\build\esp32\bootloader\esp_hal_gpio\sdm_hal.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\efuse\libefuse.a
+Compiling .pio\build\esp32\bootloader\esp_hal_gpio\esp32\sdm_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpspi\esp32\spi_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpspi\spi_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpspi\spi_hal_iram.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_gpspi\spi_slave_hal.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_ana_conv\libesp_hal_ana_conv.a
+Compiling .pio\build\esp32\bootloader\esp_hal_gpspi\spi_slave_hal_iram.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_i2s\i2s_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_i2s\esp32\i2s_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_mspi\esp32\mspi_periph.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_clock\libesp_hal_clock.a
+Compiling .pio\build\esp32\bootloader\esp_hal_pmu\brownout_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_security\mpu_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_timg\timer_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_timg\esp32\timer_periph.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_gpio\libesp_hal_gpio.a
+Compiling .pio\build\esp32\bootloader\esp_hal_uart\uart_hal.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_uart\uart_hal_iram.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_uart\esp32\uart_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_wdt\esp32\mwdt_periph.c.o
+Compiling .pio\build\esp32\bootloader\esp_hal_wdt\wdt_hal_iram.c.o
+Compiling .pio\build\esp32\bootloader\esp_hw_support\cpu.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_mspi\libesp_hal_mspi.a
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_gpspi\libesp_hal_gpspi.a
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\esp_cpu_intr.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_pmu\libesp_hal_pmu.a
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_i2s\libesp_hal_i2s.a
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_security\libesp_hal_security.a
+Compiling .pio\build\esp32\bootloader\esp_hw_support\esp_memory_utils.c.o
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\cpu_region_protect.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_timg\libesp_hal_timg.a
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\rtc_clk.c.o
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\rtc_clk_init.c.o
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\rtc_init.c.o
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\rtc_sleep.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_uart\libesp_hal_uart.a
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\rtc_time.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hal_wdt\libesp_hal_wdt.a
+Compiling .pio\build\esp32\bootloader\esp_hw_support\port\esp32\chip_info.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_sys.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_print.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_crc.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_serial_output.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_spiflash.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_efuse.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_gpio.c.o
+Compiling .pio\build\esp32\bootloader\esp_rom\patches\esp_rom_longjmp.S.o
+Compiling .pio\build\esp32\bootloader\esp_security\src\esp_crypto_lock.c.o
+Compiling .pio\build\esp32\bootloader\esp_security\src\esp_crypto_periph_clk.c.o
+Compiling .pio\build\esp32\bootloader\esp_security\src\esp32\esp_crypto_clk.c.o
+Compiling .pio\build\esp32\bootloader\esp_system\esp_err.c.o
+Compiling .pio\build\esp32\bootloader\hal\hal_utils.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_hw_support\libesp_hw_support.a
+Compiling .pio\build\esp32\bootloader\hal\efuse_hal.c.o
+Compiling .pio\build\esp32\bootloader\hal\esp32\efuse_hal.c.o
+Compiling .pio\build\esp32\bootloader\hal\mmu_hal.c.o
+Compiling .pio\build\esp32\bootloader\hal\esp32\cache_hal_esp32.c.o
+Compiling .pio\build\esp32\bootloader\log\src\noos\log_timestamp.c.o
+Compiling .pio\build\esp32\bootloader\log\src\log_timestamp_common.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_rom\libesp_rom.a
+Compiling .pio\build\esp32\bootloader\log\src\noos\log_lock.c.o
+Compiling .pio\build\esp32\bootloader\log\src\buffer\log_buffers.c.o
+Compiling .pio\build\esp32\bootloader\log\src\noos\util.c.o
+Compiling .pio\build\esp32\bootloader\log\src\util.c.o
+Compiling .pio\build\esp32\bootloader\log\src\log_format_text.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_security\libesp_security.a
+Archiving .pio\build\esp32\bootloader\esp-idf\esp_system\libesp_system.a
+Compiling .pio\build\esp32\bootloader\log\src\log_print.c.o
+Compiling .pio\build\esp32\bootloader\log\src\log.c.o
+Compiling .pio\build\esp32\bootloader\bootloader\subproject\components\micro-ecc\uECC_verify_antifault.c.o
+Compiling .pio\build\esp32\bootloader\soc\lldesc.c.o
+Compiling .pio\build\esp32\bootloader\soc\dport_access_common.c.o
+Compiling .pio\build\esp32\bootloader\soc\esp32\interrupts.c.o
+Archiving .pio\build\esp32\bootloader\esp-idf\hal\libhal.a
+Compiling .pio\build\esp32\bootloader\soc\esp32\gpio_periph.c.o
+Compiling .pio\build\esp32\bootloader\soc\esp32\dport_access.c.o
+Compiling .pio\build\esp32\bootloader\soc\esp32\mpi_periph.c.o
+Compiling .pio\build\esp32\bootloader\soc\esp32\power_supply_periph.c.o
+Compiling .pio\build\esp32\bootloader\spi_flash\spi_flash_wrap.c.o
+Preprocessing linker script .pio\build\esp32\bootloader\ld\bootloader.memory.ld
+Preprocessing linker script .pio\build\esp32\bootloader\ld\bootloader.sections.ld
+Generating partitions .pio\build\esp32\partitions.bin
+Generating an empty partition .pio\build\esp32\ota_data_initial.bin
+Archiving .pio\build\esp32\bootloader\esp-idf\log\liblog.a
+Archiving .pio\build\esp32\bootloader\esp-idf\soc\libsoc.a
+Archiving .pio\build\esp32\bootloader\esp-idf\micro-ecc\libmicro-ecc.a
+Archiving .pio\build\esp32\bootloader\esp-idf\spi_flash\libspi_flash.a
+Linking .pio\build\esp32\bootloader.elf
+Building .pio\build\esp32\bootloader.bin
+esptool v5.4.0
+Creating ESP32 image...
+Merged 2 ELF sections.
+Successfully created ESP32 image.
+NOTE: ~/.platformio/packages/framework-espidf/components/bt/host/nimble/Kconfig.in:1428: BT_NIMBLE_MESH_PROVISIONER: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/bt/controller/esp32/Kconfig.in:177: BTDM_CTRL_LEGACY_AUTH_VENDOR_EVT_EFF: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:240: FATFS_PRINT_LLI: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:245: FATFS_PRINT_FLOAT: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+Linking .pio\build\esp32\firmware.elf
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  17.4% (used 57180 bytes from 327680 bytes)
+Flash: [=         ]  11.9% (used 217630 bytes from 1835008 bytes)
+Building .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Creating ESP32 image...
+Merged 3 ELF sections.
+Successfully created ESP32 image.
+========================= [SUCCESS] Took 82.21 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:01:22.206
+========================= 1 succeeded in 00:01:22.206 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware -e esp32 -t upload --upload-port COM3
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-mkfatfs @ 2.0.1 
+ - tool-mklittlefs @ 1.203.210628 (2.3) 
+ - tool-mkspiffs @ 2.230.0 (2.30) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  17.4% (used 57180 bytes from 327680 bytes)
+Flash: [=         ]  11.9% (used 217630 bytes from 1835008 bytes)
+Configuring upload protocol...
+AVAILABLE: cmsis-dap, esp-bridge, esp-prog, espota, esptool, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa
+CURRENT: upload_protocol = esptool
+Looking for upload port...
+Using manually specified: COM3
+Uploading .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Serial port COM3:
+Connecting....
+Connected to ESP32 on COM3:
+Chip type:          ESP32-D0WD-V3 (revision v3.0)
+Features:           Wi-Fi, BT, Dual Core + LP Core, 240MHz, Vref calibration in eFuse, Coding Scheme None
+Crystal frequency:  40MHz
+MAC:                b8:d6:1a:b2:fe:68
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 460800...
+Changed.
+
+Configuring flash size...
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\.pio\build\esp32\bootloader.bin' at 0x00001000...
+SHA digest in image updated.
+Flash will be erased from 0x00001000 to 0x00007fff...
+Compressed 26240 bytes to 16673...
+Writing at 0x0000750b =============================   98.3% 16.00kB/16.28kB [0s] 
+Writing at 0x00007680 ============================== 100.0% 16.28kB/16.28kB [0s] 
+Wrote 26240 bytes (16673 compressed) at 0x00001000 in 0.5 seconds (412.9 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\.pio\build\esp32\partitions.bin' at 0x00008000...
+Flash will be erased from 0x00008000 to 0x00008fff...
+Compressed 3072 bytes to 145...
+Writing at 0x00008c00 ============================== 100.0% 145B/145B [0s] 
+Wrote 3072 bytes (145 compressed) at 0x00008000 in 0.0 seconds (1238.4 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\.pio\build\esp32\ota_data_initial.bin' at 0x0000d000...
+Flash will be erased from 0x0000d000 to 0x0000efff...
+Compressed 8192 bytes to 31...
+Writing at 0x0000f000 ============================== 100.0% 31B/31B [0s] 
+Wrote 8192 bytes (31 compressed) at 0x0000d000 in 0.0 seconds (2849.1 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '.pio\build\esp32\firmware.bin' at 0x00010000...
+Flash will be erased from 0x00010000 to 0x00045fff...
+Compressed 218096 bytes to 136184...
+Writing at 0x0001ba01 ===>                            12.0% 16.00kB/132.99kB [0s] 
+Writing at 0x00023af0 =======                         24.1% 32.00kB/132.99kB [0s] 
+Writing at 0x0002888f ==========>                     36.1% 48.00kB/132.99kB [1s] 
+Writing at 0x0002d6e5 ==============                  48.1% 64.00kB/132.99kB [1s] 
+Writing at 0x00032aa5 ==================              60.2% 80.00kB/132.99kB [1s] 
+Writing at 0x00038053 =====================>          72.2% 96.00kB/132.99kB [2s] 
+Writing at 0x0003da16 =========================       84.2% 112.00kB/132.99kB [2s] 
+Writing at 0x00043428 ============================>   96.2% 128.00kB/132.99kB [3s] 
+Writing at 0x000453f0 ============================== 100.0% 132.99kB/132.99kB [3s] 
+Wrote 218096 bytes (136184 compressed) at 0x00010000 in 3.2 seconds (540.6 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Staying in bootloader.
+========================= [SUCCESS] Took 13.79 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:00:13.786
+========================= 1 succeeded in 00:00:13.786 =========================
+[mg] monitoring COM3 for up to 30s
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6272
+load:0x40078000,len:15896
+load:0x40080400,len:3988
+entry 0x4008063c
+I (27) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (27) boot: compile time Nov 30 2026 17:34:22
+I (28) boot: Multicore bootloader
+I (29) boot: chip revision: v3.0
+I (31) boot.esp32: SPI Speed      : 40MHz
+I (35) boot.esp32: SPI Mode       : DIO
+I (39) boot.esp32: SPI Flash Size : 4MB
+I (42) boot: Enabling RNG early entropy source...
+I (47) boot: Partition Table:
+I (49) boot: ## Label            Usage          Type ST Offset   Length
+I (56) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (62) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (69) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (75) boot:  3 ota_0            OTA app          00 10 00010000 001c0000
+I (82) boot:  4 ota_1            OTA app          00 11 001d0000 001c0000
+I (88) boot:  5 storage          Unknown data     01 83 00390000 00070000
+I (95) boot: End of partition table
+I (98) boot: No factory image, trying OTA 0
+I (102) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0bdach ( 48556) map
+I (127) esp_image: segment 1: paddr=0001bdd4 vaddr=3ffb0000 size=02bbch ( 11196) load
+I (132) esp_image: segment 2: paddr=0001e998 vaddr=40080000 size=01680h (  5760) load
+I (134) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=19d2ch (105772) map
+I (176) esp_image: segment 4: paddr=00039d54 vaddr=40081680 size=0b640h ( 46656) load
+I (195) esp_image: segment 5: paddr=0004539c vaddr=50000000 size=00028h (    40) load
+I (202) boot: Loaded app from partition at offset 0x10000
+I (208) boot: Set actual ota_seq=1 in otadata[0]
+I (208) boot: Disabling RNG early entropy source...
+I (218) quad_psram: This chip is ESP32-D0WD
+E (218) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (220) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+E cpu_start: Failed to init external RAM; continuing without it.
+I (232) quad_psram: This chip is ESP32-D0WD
+E (236) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (244) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+I (250) cpu_start: Multicore app
+I (265) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+I (265) cpu_start: Pro cpu start user code
+I (265) cpu_start: cpu freq: 240000000 Hz
+I (269) app_init: Application information:
+I (273) app_init: Project name:     microgoose_app
+I (277) app_init: App version:      perf-baseline-59-g7bd4af2
+I (283) app_init: Compile time:     Nov 30 2026 17:17:37
+I (288) app_init: ELF file SHA256:  1e1c8b022...
+I (292) app_init: ESP-IDF:          6.1.0
+I (296) efuse_init: Min chip rev:     v0.0
+I (300) efuse_init: Max chip rev:     v3.99 
+I (304) efuse_init: Chip rev:         v3.0
+I (308) heap_init: Initializing. RAM available for dynamic allocation:
+I (314) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+I (319) heap_init: At 3FFBDF60 len 000220A0 (136 KiB): DRAM
+I (324) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+I (330) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+I (335) heap_init: At 4008CCC0 len 00013340 (76 KiB): IRAM
+I (342) spi_flash: detected chip: generic
+I (344) spi_flash: flash io: dio
+I (348) main_task: Started on CPU0
+I (350) main_task: Calling app_main()
+
+[microgoose] starting Goose program (free heap 251632, internal 329392, psram 0)
+I (360) main_task: Returned from app_main()
+@heap internal_free 214628
+@where globals 36864 lands 1 16384 lands 1 16385 lands 1
+@spawn first n 200 p10 281 median 289 p90 298 max 498 mean_x100 28953
+@mark first 1 n 200 mean_us_x100 980
+@mark first 2 n 200 mean_us_x100 9126
+@mark first 3 n 200 mean_us_x100 10158
+@mark first 4 n 200 mean_us_x100 11731
+@mark first 5 n 200 mean_us_x100 13669
+@mark first 6 n 200 mean_us_x100 18466
+@mark first 7 n 200 mean_us_x100 24392
+@mark first 8 n 200 mean_us_x100 25827
+@mark first 9 n 200 mean_us_x100 26892
+@mark first 10 n 200 mean_us_x100 27812
+@mark first 11 n 200 mean_us_x100 9282
+@mark first 12 n 200 mean_us_x100 28816
+@prof calloc_free_globals ns_per 58470
+@prof malloc_free_globals ns_per 10010
+@prof memset_globals ns_per 48660
+@prof calloc_free_globals_internal ns_per 58400
+@prof calloc_free_globals_psram ns_per 110
+@prof malloc_free_globals_psram ns_per 90
+@prof memset_globals_internal ns_per 48540
+@prof memset_globals_psram ns_per 70
+@prof pthread_empty ns_per 101610
+@prof task_empty ns_per 92870
+@prof failures 3
+@spawn again n 200 p10 282 median 288 p90 297 max 395 mean_x100 28914
+@mark again 1 n 200 mean_us_x100 984
+@mark again 2 n 200 mean_us_x100 9199
+@mark again 3 n 200 mean_us_x100 10235
+@mark again 4 n 200 mean_us_x100 11804
+@mark again 5 n 200 mean_us_x100 13661
+@mark again 6 n 200 mean_us_x100 18483
+@mark again 7 n 200 mean_us_x100 24422
+@mark again 8 n 200 mean_us_x100 25804
+@mark again 9 n 200 mean_us_x100 26865
+@mark again 10 n 200 mean_us_x100 27793
+@mark again 11 n 200 mean_us_x100 9358
+@mark again 12 n 200 mean_us_x100 28791
+@done 2
+
+[microgoose] program exited with code 0 (free heap 214436)
+exit 0

@@ -1,0 +1,80 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\01_tour.goose
+[mg] 01_tour.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+01_tour          PASS  exit 0                                   differing lines:   0  app 219 KB  (23s)
+02_memory        SKIP  a 1.2 MB array in one of 10 data stacks; 8 MB of PSRAM
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\03_strings.goose
+[mg] 03_strings.goose: 16 data stacks, 16 main regions, 0 per worker; 16 KB each -> 257 KB for main
+03_strings       PASS  exit 0                                   differing lines:   0  app 275 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\04_errors.goose
+[mg] 04_errors.goose: 4 data stacks, 4 main regions, 0 per worker; 16 KB each -> 64 KB for main
+04_errors        PASS  exit 0                                   differing lines:   0  app 218 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\05_shapes.goose
+[mg] 05_shapes.goose: 4 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+05_shapes        PASS  exit 0                                   differing lines:   0  app 224 KB  (22s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\06_functions.goose
+[mg] 06_functions.goose: 6 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+06_functions     PASS  exit 0                                   differing lines:   0  app 219 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\08_bignum.goose
+[mg] 08_bignum.goose: 8 data stacks, 8 main regions, 0 per worker; 16 KB each -> 128 KB for main
+08_bignum        PASS  exit 0                                   differing lines:   0  app 216 KB  (24s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\10_sudoku.goose
+[mg] 10_sudoku.goose: 4 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+10_sudoku        PASS  exit 0                                   differing lines:   0  app 220 KB  (33s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\11_maze.goose
+[mg] 11_maze.goose: 3 data stacks, 4 main regions, 0 per worker; 16 KB each -> 64 KB for main
+11_maze          PASS  exit 0                                   differing lines:   0  app 217 KB  (22s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\12_huffman.goose
+[mg] 12_huffman.goose: 6 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+12_huffman       PASS  exit 0                                   differing lines:   0  app 220 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\13_linked_list.goose
+[mg] 13_linked_list.goose: 2 data stacks, 4 main regions, 0 per worker; 16 KB each -> 64 KB for main
+13_linked_list   PASS  exit 0                                   differing lines:   0  app 216 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\14_bst.goose
+[mg] 14_bst.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+14_bst           PASS  exit 0                                   differing lines:   0  app 216 KB  (25s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\15_word_freq.goose
+[mg] embedding 1 file(s) (3 KB) in the board's file tree
+[mg] 15_word_freq.goose: 6 data stacks, 7 main regions, 0 per worker; 16 KB each -> 112 KB for main
+15_word_freq     PASS  exit 0                                   differing lines:   0  app 250 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\16_records.goose
+[mg] 16_records.goose: 6 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+16_records       PASS  exit 0                                   differing lines:   0  app 278 KB  (26s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\17_calc.goose
+[mg] embedding 0 file(s) and stdin (1 KB) in the board's file tree
+[mg] 17_calc.goose: 6 data stacks, 8 main regions, 0 per worker; 16 KB each -> 128 KB for main
+17_calc          PASS  exit 0                                   differing lines:   0  app 263 KB  (26s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\18_json.goose
+[mg] embedding 1 file(s) (1 KB) in the board's file tree
+[mg] 18_json.goose: 9 data stacks, 11 main regions, 0 per worker; 16 KB each -> 176 KB for main
+18_json          PASS  exit 0                                   differing lines:   0  app 260 KB  (24s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\19_vm.goose
+[mg] 19_vm.goose: 4 data stacks, 4 main regions, 0 per worker; 16 KB each -> 64 KB for main
+19_vm            PASS  exit 0                                   differing lines:   0  app 216 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\20_life.goose
+[mg] 20_life.goose: 6 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+20_life          PASS  exit 0                                   differing lines:   0  app 213 KB  (27s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\21_raytrace.goose
+[mg] 21_raytrace.goose: 5 data stacks, 7 main regions, 0 per worker; 512 KB each -> 3584 KB for main
+21_raytrace      PASS  exit 0                                   differing lines:   0  app 225 KB  (26s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\22_image_filters.goose
+[mg] 22_image_filters.goose: 7 data stacks, 8 main regions, 0 per worker; 512 KB each -> 4096 KB for main
+22_image_filters PASS  exit 0                                   differing lines:   0  app 229 KB  (28s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\23_mandelbrot_threads.goose
+[mg] 23_mandelbrot_threads.goose: 8 data stacks, 9 main regions, 2 per worker; 16 KB each -> 144 KB for main
+23_mandelbrot_threads PASS  exit 0                                   differing lines:   0  app 227 KB  (73s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 --include call_c.h ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\24_call_c.goose
+[mg] 24_call_c.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+24_call_c        PASS  exit 0                                   differing lines:   0  app 215 KB  (25s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\25_serialize.goose
+[mg] embedding 1 file(s) (3 KB) in the board's file tree
+[mg] 25_serialize.goose: 25 data stacks, 26 main regions, 0 per worker; 16 KB each -> 417 KB for main
+25_serialize     PASS  exit 0                                   differing lines:   0  app 240 KB  (23s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\26_file_tree.goose
+[mg] 26_file_tree.goose: 2 data stacks, 6 main regions, 0 per worker; 16 KB each -> 96 KB for main
+26_file_tree     PASS  exit 0                                   differing lines:   0  app 224 KB  (24s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnodes\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\perf-qnodes\build\stage\32_pool_worker_snapshots.goose
+[mg] 32_pool_worker_snapshots.goose: 5 data stacks, 5 main regions, 9 per worker; 16 KB each -> 80 KB for main
+32_pool_worker_snapshots PASS  exit 0                                   differing lines:   0  app 225 KB  (25s)
+
+summary: 01_tour=PASS, 03_strings=PASS, 04_errors=PASS, 05_shapes=PASS, 06_functions=PASS, 08_bignum=PASS, 10_sudoku=PASS, 11_maze=PASS, 12_huffman=PASS, 13_linked_list=PASS, 14_bst=PASS, 15_word_freq=PASS, 16_records=PASS, 17_calc=PASS, 18_json=PASS, 19_vm=PASS, 20_life=PASS, 21_raytrace=PASS, 22_image_filters=PASS, 23_mandelbrot_threads=PASS, 24_call_c=PASS, 25_serialize=PASS, 26_file_tree=PASS, 32_pool_worker_snapshots=PASS
+exit 0

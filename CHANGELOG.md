@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Spawning a worker is faster on the ESP32-S3 and the STM32H7. Each
+  worker starts with a zeroed copy of all the program's globals (36,864
+  bytes in the benchmark), and the globals it uses are then copied in.
+  - On the S3, ESP-IDF put a block that size in PSRAM, where zeroing it
+    took 1.1 ms. A worker's globals now come from internal RAM while
+    64 KB of it stays free, as data stacks do.
+  - On the H7, the port has its own `memset`, which writes 4 bytes at a
+    time where newlib-nano's wrote one. It also fills each new task's
+    stack.
+
+  `spawn_wait` now takes 0.146 of its time on the S3 and 0.325 on the
+  H7, and `fault_contained` 0.204 and 0.372. The WROOM has no PSRAM, and
+  its code is the same: its `spawn_wait` went from 275 to 279 µs, within
+  the spread between its builds. `tests/stress/spawn_costs.goose` times
+  a spawn's parts and checks `memset`.
 - Queue messages take their nodes from a cache (`mg_qnode.c`) on every
   board, in place of `malloc` and `free`, for nodes up to 128 bytes. The
   cache takes 512-byte chunks as it needs them, 8 at most (4 KB), and
