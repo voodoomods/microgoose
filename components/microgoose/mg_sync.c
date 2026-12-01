@@ -30,6 +30,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <time.h>
 
 #ifdef ESP_PLATFORM
@@ -40,10 +41,9 @@
 #include "soc/soc.h"
 #include "xt_utils.h"
 
-/* A waiter sleeps on a binary semaphore of its own, made in its frame for
-   the wait: on ESP-IDF a task blocked on a semaphore wakes sooner, woken
-   from the other core, than one blocked on its task notification
-   (tests/stress/pingpong_costs.goose). */
+/* A waiter sleeps on a binary semaphore: on ESP-IDF a task blocked on a
+   semaphore wakes sooner, woken from the other core, than one blocked on
+   its task notification (tests/stress/pingpong_costs.goose). */
 #define MG_SEM 1
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -93,8 +93,7 @@ typedef struct mg_waiter {
     int cond;                            /* `on` is a condition variable's count */
     volatile int woken;                  /* a wake took it off the list and notified it */
 #if MG_SEM
-    SemaphoreHandle_t sem;
-    StaticSemaphore_t sem_mem;
+    struct mg_sem *sem;
 #else
     TaskHandle_t task;
 #endif
@@ -104,25 +103,68 @@ typedef struct mg_waiter {
    waiter's `woken`. */
 static mg_waiter *s_head, *s_tail;
 
-/* What a waiter sleeps on, for one wait: w_begin before it joins the list,
-   w_end once it's off it and done. */
-static void w_begin(mg_waiter *w) {
 #if MG_SEM
-    w->sem = xSemaphoreCreateBinaryStatic(&w->sem_mem);
+/* The semaphores, each used by one wait at a time and kept for the next:
+   as many as tasks have waited at once. The free ones are a list that a
+   wait takes one from under ENTER (so one at a time, and a node can't
+   come back while another takes it) and gives it back to with a
+   compare-and-swap, without ENTER. A semaphore goes back empty: its wait
+   took the wake's give, or nothing gave. */
+typedef struct mg_sem {
+    struct mg_sem *next;
+    SemaphoreHandle_t h;
+    StaticSemaphore_t mem;
+} mg_sem;
+static mg_sem *volatile s_sems;
+
+static inline int cas_sem(mg_sem *volatile *p, mg_sem *old, mg_sem *new_) {
+    return cas((volatile uint32_t *)p, (uint32_t)(uintptr_t)old, (uint32_t)(uintptr_t)new_);
+}
+static void sem_put(mg_sem *m) {
+    mg_sem *h;
+    do { h = s_sems; m->next = h; } while (!cas_sem(&s_sems, h, m));
+}
+#endif
+
+/* What a waiter sleeps on. w_ready, under ENTER, readies it to sleep, or
+   returns 0 when it needs w_more first, outside ENTER. w_end once it's off
+   the list and done. */
+static int w_ready(mg_waiter *w) {
+#if MG_SEM
+    if (w->sem) return 1;
+    for (mg_sem *h; (h = s_sems);)
+        if (cas_sem(&s_sems, h, h->next)) {
+            w->sem = h;
+            return 1;
+        }
+    return 0;
 #else
     w->task = xTaskGetCurrentTaskHandle();
+    return 1;
 #endif
+}
+static void w_more(mg_waiter *w) {
+#if MG_SEM
+    mg_sem *m = (mg_sem *)malloc(sizeof *m);
+    if (m) {
+        m->h = xSemaphoreCreateBinaryStatic(&m->mem);
+        sem_put(m);
+    } else {
+        vTaskDelay(1);                   /* until memory comes back */
+    }
+#endif
+    (void)w;
 }
 static void w_end(mg_waiter *w) {
 #if MG_SEM
-    vSemaphoreDelete(w->sem);
+    if (w->sem) sem_put(w->sem);
 #else
     (void)w;
 #endif
 }
 static inline void w_give(mg_waiter *w) {
 #if MG_SEM
-    xSemaphoreGive(w->sem);
+    xSemaphoreGive(w->sem->h);
 #else
     xTaskNotifyGive(w->task);
 #endif
@@ -130,7 +172,7 @@ static inline void w_give(mg_waiter *w) {
 /* Whether a give came within `ticks`. */
 static inline int w_take(mg_waiter *w, TickType_t ticks) {
 #if MG_SEM
-    return xSemaphoreTake(w->sem, ticks) == pdTRUE;
+    return xSemaphoreTake(w->sem->h, ticks) == pdTRUE;
 #else
     return ulTaskNotifyTake(pdFALSE, ticks) != 0;
 #endif
@@ -229,13 +271,17 @@ int mg_mutex_destroy(pthread_mutex_t *m) {
 static __attribute__((noinline)) int lock_slow(volatile uint32_t *s) {
     if (cas(s, UNSET, 1)) return 0;               /* a static one's first use */
     mg_waiter w = { .on = s };
-    w_begin(&w);
     for (;;) {
         ENTER();
         uint32_t was = swap(s, 2);
         if (was == 0 || was == UNSET) {
             EXIT();
             break;
+        }
+        if (!w_ready(&w)) {              /* 2 left in the word only means a wake may find nobody */
+            EXIT();
+            w_more(&w);
+            continue;
         }
         join(&w);
         EXIT();
@@ -274,9 +320,13 @@ static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t deadline) {
     if (!tasks_running()) return deadline ? ETIMEDOUT : 0;   /* nothing could signal */
     volatile uint32_t *n = (volatile uint32_t *)c;
     mg_waiter w = { .on = n, .cond = 1 };
-    w_begin(&w);
     /* On the list before it lets go of the mutex, so no signal is lost. */
     ENTER();
+    while (!w_ready(&w)) {
+        EXIT();
+        w_more(&w);
+        ENTER();
+    }
     if (*n == UNSET) *n = 0;
     join(&w);
     EXIT();
