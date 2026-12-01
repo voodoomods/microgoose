@@ -73,11 +73,12 @@ typedef struct mg_waiter {
     struct mg_waiter *next;
     volatile uint32_t *on;               /* the mutex or condition variable */
     int cond;                            /* `on` is a condition variable's count */
-    int woken;                           /* a wake took it off the list */
+    volatile int woken;                  /* a wake took it off the list and notified it */
     TaskHandle_t task;
 } mg_waiter;
 
-/* The tasks waiting, oldest first. Under ENTER, as is a waiter's `woken`. */
+/* The tasks waiting, oldest first. Under ENTER, as is the writing of a
+   waiter's `woken`. */
 static mg_waiter *s_head, *s_tail;
 
 static void join(mg_waiter *w) {
@@ -94,17 +95,18 @@ static void leave(mg_waiter *prev, mg_waiter *w) {
     if (w->cond) (*w->on)--;
 }
 
-/* Wakes the oldest task waiting for `on`, or every one. The task can't
-   see that it's woken until EXIT, so the notification is already on its
-   way when it goes, even on the other core. */
+/* Wakes the oldest task waiting for `on`, or every one. `woken` is set
+   after the notification is given, and nothing here touches the waiter
+   after it: a waiter that sees it set can go at once (sleep_on), and its
+   notification is already on its way, even on the other core. */
 static void wake(volatile uint32_t *on, int all) {
     ENTER();
     for (mg_waiter *prev = NULL, *w = s_head, *next; w; w = next) {
         next = w->next;
         if (w->on != on) { prev = w; continue; }
         leave(prev, w);
-        w->woken = 1;
         xTaskNotifyGive(w->task);
+        __atomic_store_n(&w->woken, 1, __ATOMIC_RELEASE);
         if (!all) break;
     }
     EXIT();
@@ -130,6 +132,8 @@ static int sleep_on(mg_waiter *w, int64_t deadline) {
                   : (TickType_t)((left + NS_PER_TICK - 1) / NS_PER_TICK);
         }
         uint32_t got = ticks ? ulTaskNotifyTake(pdFALSE, ticks) : 0;
+        /* Woken: the wake is done with w, and has given its notification. */
+        if (got && __atomic_load_n(&w->woken, __ATOMIC_ACQUIRE)) return 1;
         ENTER();
         int woken = w->woken;
         if (!woken && !ticks) {
