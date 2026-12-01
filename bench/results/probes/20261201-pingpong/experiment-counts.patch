@@ -1,0 +1,103 @@
+diff --git a/components/microgoose/mg_sync.c b/components/microgoose/mg_sync.c
+index 675a122..a8fe515 100644
+--- a/components/microgoose/mg_sync.c
++++ b/components/microgoose/mg_sync.c
+@@ -69,11 +69,15 @@ static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
+    on the S3 (pingpong_costs). It doesn't nest, and is held only for a few
+    steps; FreeRTOS calls in it (the wake's give) take ESP-IDF's own locks
+    inside it, never the other way round. */
++/* EXPERIMENT ONLY: 0 lock_slow, 1 lock sleeps, 2 cond waits, 3 woken
++   before the take, 4 cycles in takes, 5 takes, 6 gives, 7 ENTER spins. */
++volatile uint32_t mg_sync_dbg[8];
++#define DBG(i) (mg_sync_dbg[i]++)
+ static volatile uint32_t s_lock;
+ static UBaseType_t s_masked[portNUM_PROCESSORS];
+ static inline void enter(void) {
+     UBaseType_t m = portSET_INTERRUPT_MASK_FROM_ISR();
+-    while (!xt_utils_compare_and_set(&s_lock, 0, 1)) {}
++    while (!xt_utils_compare_and_set(&s_lock, 0, 1)) { DBG(7); }
+     __asm__ __volatile__("memw" ::: "memory");
+     s_masked[esp_cpu_get_core_id()] = m;
+ }
+@@ -223,6 +227,7 @@ static void wake(volatile uint32_t *on, int all) {
+         next = w->next;
+         if (w->on != on) { prev = w; continue; }
+         leave(prev, w);
++        DBG(6);
+         w_give(w);
+         __atomic_store_n(&w->woken, 1, __ATOMIC_RELEASE);
+         if (!all) break;
+@@ -250,7 +255,11 @@ static int sleep_on(mg_waiter *w, int64_t deadline) {
+                   : left >= 0x7FFFFFFFLL * NS_PER_TICK ? 0x7FFFFFFF
+                   : (TickType_t)((left + NS_PER_TICK - 1) / NS_PER_TICK);
+         }
++        if (w->woken) DBG(3);
++        uint32_t c0 = esp_cpu_get_cycle_count();
+         int got = ticks ? w_take(w, ticks) : 0;
++        mg_sync_dbg[4] += esp_cpu_get_cycle_count() - c0;
++        DBG(5);
+         /* Woken: the wake is done with w, and has given. */
+         if (got && __atomic_load_n(&w->woken, __ATOMIC_ACQUIRE)) return 1;
+         ENTER();
+@@ -291,6 +300,7 @@ int mg_mutex_destroy(pthread_mutex_t *m) {
+ 
+ static __attribute__((noinline)) int lock_slow(volatile uint32_t *s) {
+     if (cas(s, UNSET, 1)) return 0;               /* a static one's first use */
++    DBG(0);
+     mg_waiter w = { .on = s };
+     for (;;) {
+         ENTER();
+@@ -306,6 +316,7 @@ static __attribute__((noinline)) int lock_slow(volatile uint32_t *s) {
+         }
+         join(&w);
+         EXIT();
++        DBG(1);
+         sleep_on(&w, 0);
+     }
+     w_end(&w);
+@@ -340,6 +351,7 @@ int mg_cond_destroy(pthread_cond_t *c) {
+ static int cond_wait(pthread_cond_t *c, pthread_mutex_t *m, int64_t deadline) {
+     if (!tasks_running()) return deadline ? ETIMEDOUT : 0;   /* nothing could signal */
+     volatile uint32_t *n = (volatile uint32_t *)c;
++    DBG(2);
+     mg_waiter w = { .on = n, .cond = 1 };
+     /* On the list before it lets go of the mutex, so no signal is lost. */
+     ENTER();
+diff --git a/tests/stress/pingpong_costs.goose b/tests/stress/pingpong_costs.goose
+index c2a9cd1..0f95afb 100644
+--- a/tests/stress/pingpong_costs.goose
++++ b/tests/stress/pingpong_costs.goose
+@@ -50,6 +50,7 @@ extern fn pp_mask(n: i64);
+ extern fn pp_sem_self(n: i64);
+ extern fn pp_sem_static(n: i64);
+ extern fn pp_loop(n: i64);
++extern fn pp_dbg(i: i64) -> i64;
+ 
+ struct Ready { core: i32 }
+ struct Ping { k: i64 }
+@@ -86,6 +87,7 @@ fn report(name: u8[:], round: i64, mode: i64, w: i64) {
+     print("@rt ", name, " round ", round, " mode ", mode, " where ", w, " n ", pp_count(0),
+           " p10 ", pp_pct(0, 10), " median ", pp_pct(0, 50), " p90 ", pp_pct(0, 90),
+           " max ", pp_pct(0, 100), " mean ", pp_mean(0));
++    print("@dbg ", name, " round ", round, " mode ", mode, " where ", w, " lock_slow ", pp_dbg(0), " lock_sleeps ", pp_dbg(1), " cond_waits ", pp_dbg(2), " woken_before_take ", pp_dbg(3), " take_cycles ", pp_dbg(4), " takes ", pp_dbg(5), " gives ", pp_dbg(6), " enter_spins ", pp_dbg(7));
+     if pp_count(1) > 0 {
+         print("@part ", name, " round ", round, " mode ", mode, " where ", w,
+               " send_median ", pp_pct(1, 50), " send_mean ", pp_mean(1),
+diff --git a/tests/stress/pingpong_costs.h b/tests/stress/pingpong_costs.h
+index 435c92a..43b1ad3 100644
+--- a/tests/stress/pingpong_costs.h
++++ b/tests/stress/pingpong_costs.h
+@@ -75,7 +75,12 @@ static int64_t pp_failed;
+ 
+ static int64_t pp_cyc(void) { return (int64_t)pp_cycles(); }
+ static int64_t pp_ns(uint32_t cyc) { return (int64_t)cyc * 1000 / mg_cpu_mhz(); }
+-static void pp_reset(void) { for (int k = 0; k < PP_SERIES; k++) pp_n[k] = 0; }
++extern volatile uint32_t mg_sync_dbg[8];   /* EXPERIMENT ONLY */
++static int64_t pp_dbg(int64_t i) { return mg_sync_dbg[i]; }
++static void pp_reset(void) {
++    for (int k = 0; k < PP_SERIES; k++) pp_n[k] = 0;
++    for (int i = 0; i < 8; i++) mg_sync_dbg[i] = 0;
++}
+ static void pp_add(int k, uint32_t cyc) { if (pp_n[k] < PP_MAX) pp_s[k][pp_n[k]++] = pp_ns(cyc); }
+ /* Samples, in series k, the time from t0 to t1 (each a pp_cyc()). */
+ static void pp_span(int64_t k, int64_t t0, int64_t t1) {

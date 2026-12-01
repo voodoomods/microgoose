@@ -1,0 +1,55 @@
+{
+  "fault_contained": {
+    "unit": "us",
+    "all": {
+      "n": 60,
+      "min": 304,
+      "p5": 304,
+      "p25": 309,
+      "median": 312.0,
+      "p75": 317,
+      "p90": 340,
+      "p99": 840,
+      "max": 840,
+      "mean": 344.65,
+      "stdev": 116.807,
+      "cv_pct": 33.89,
+      "median_ci95": [
+        312.0,
+        314.0
+      ]
+    },
+    "boot_medians": [
+      312.0,
+      313.0,
+      312.0
+    ],
+    "check": "20",
+    "check_consistent": true,
+    "heap_after": [
+      8606359,
+      8606359,
+      8606359
+    ]
+  },
+  "_heap": {
+    "start": [
+      8606879,
+      8606879,
+      8606879
+    ],
+    "fault_contained": [
+      8606359,
+      8606359,
+      8606359
+    ]
+  },
+  "_meta": {
+    "impl": "goose",
+    "cpu_mhz": "240",
+    "main_core": "1",
+    "hardware_threads": "2",
+    "only": "faults",
+    "fault_heap_delta": "-520"
+  }
+}

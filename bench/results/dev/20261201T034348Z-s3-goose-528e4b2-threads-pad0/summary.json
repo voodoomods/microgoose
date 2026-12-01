@@ -1,0 +1,131 @@
+{
+  "queue_2000": {
+    "unit": "us",
+    "all": {
+      "n": 45,
+      "min": 2734,
+      "p5": 2736,
+      "p25": 2743,
+      "median": 2760,
+      "p75": 2777,
+      "p90": 2788,
+      "p99": 2817,
+      "max": 2817,
+      "mean": 2762.733,
+      "stdev": 21.207,
+      "cv_pct": 0.77,
+      "median_ci95": [
+        2750,
+        2775
+      ]
+    },
+    "boot_medians": [
+      2760,
+      2772,
+      2750
+    ],
+    "check": "5997000",
+    "check_consistent": true,
+    "heap_after": [
+      8605543,
+      8605027,
+      8605027
+    ]
+  },
+  "pingpong": {
+    "unit": "us",
+    "all": {
+      "n": 3000,
+      "min": 15,
+      "p5": 23,
+      "p25": 24,
+      "median": 25.0,
+      "p75": 25,
+      "p90": 25,
+      "p99": 28,
+      "max": 36,
+      "mean": 24.564,
+      "stdev": 1.266,
+      "cv_pct": 5.16,
+      "median_ci95": [
+        25.0,
+        25.0
+      ]
+    },
+    "boot_medians": [
+      25.0,
+      25.0,
+      25.0
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      8605543,
+      8605027,
+      8605027
+    ]
+  },
+  "spawn_wait": {
+    "unit": "us",
+    "all": {
+      "n": 150,
+      "min": 204,
+      "p5": 209,
+      "p25": 211,
+      "median": 215.0,
+      "p75": 218,
+      "p90": 223,
+      "p99": 228,
+      "max": 230,
+      "mean": 215.167,
+      "stdev": 4.901,
+      "cv_pct": 2.28,
+      "median_ci95": [
+        213.0,
+        215.0
+      ]
+    },
+    "boot_medians": [
+      215.0,
+      213.5,
+      214.5
+    ],
+    "check": "50",
+    "check_consistent": true,
+    "heap_after": [
+      8605543,
+      8605027,
+      8605027
+    ]
+  },
+  "_heap": {
+    "start": [
+      8606879,
+      8606879,
+      8606879
+    ],
+    "queue_2000": [
+      8605543,
+      8605027,
+      8605027
+    ],
+    "pingpong": [
+      8605543,
+      8605027,
+      8605027
+    ],
+    "spawn_wait": [
+      8605543,
+      8605027,
+      8605027
+    ]
+  },
+  "_meta": {
+    "impl": "goose",
+    "cpu_mhz": "240",
+    "main_core": "1",
+    "hardware_threads": "2",
+    "only": "threads",
+    "queue_worker_core": "0 main_core 1"
+  }
+}

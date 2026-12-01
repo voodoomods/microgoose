@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Queue round trips are faster on the ESP32s. mg_sync's waits there
+  now sleep on binary semaphores, kept for the next wait, which ESP-IDF
+  wakes sooner from the other core than a task notification. Its
+  critical section is this core's interrupts masked and a
+  compare-and-swap, in place of `portENTER_CRITICAL` (790 ns entered and
+  left on the S3). On every board, a woken waiter returns without
+  entering it. On the ESP32s, a lock that finds the mutex held, with
+  nobody waiting for it, watches it for up to 4 µs before it sleeps.
+  `pingpong` now takes 0.893 of its time on the S3 and 0.676 on the
+  WROOM, and `queue_2000` 0.657 and 0.483; on the WROVER-E, 0.676 and
+  0.518. On the H7, `queue_2000` takes
+  1.039 of its time: placement alone moves it by up to 2.8%, and over
+  seven placements the change took 2.3% longer on average. On the S3,
+  spawns and contained faults got slower: `spawn_wait` by 6 to 16 µs at
+  every placement tried (1.077 of its time in the suite), and
+  `fault_contained` 1.118 in the suite and 1.221 alone, with mg_sync
+  doing the same work for them as before; why isn't known.
+  `tests/stress/pingpong_costs.goose` times the round trip and its
+  parts. On the S3, the round trip runs at one of two speeds, about 19 or
+  24 µs, depending on the build; why isn't known.
 - Spawning a worker is faster on the ESP32-S3 and the STM32H7. Each
   worker starts with a zeroed copy of all the program's globals (37,136
   bytes in the benchmark), and the globals it uses are then copied in.

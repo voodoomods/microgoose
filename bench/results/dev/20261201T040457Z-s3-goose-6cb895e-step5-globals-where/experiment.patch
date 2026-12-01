@@ -1,0 +1,55 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 974bc26..3687352 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -94,13 +94,35 @@ static uint8_t *mg_alloc_internal(size_t want) {
+ static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
+ #endif
+ 
++/* EXPERIMENT ONLY: each worker's globals, internal RAM free before and
++   where they went; printed at exit (mg_globals_dump). */
++#define MGG_N 512
++static uint32_t s_mgg_free[MGG_N];
++static uint8_t s_mgg_where[MGG_N];
++static unsigned s_mgg_n;
++void mg_globals_dump(void) {
++    unsigned n = s_mgg_n < MGG_N ? s_mgg_n : MGG_N;
++    printf("@mgg n %u keep %u\n", s_mgg_n, (unsigned)MG_INTERNAL_KEEP);
++    for (unsigned i = 0; i < n; i += 8) {
++        printf("@mgg %u:", i);
++        for (unsigned j = i; j < n && j < i + 8; j++)
++            printf(" %u%c", (unsigned)s_mgg_free[j], s_mgg_where[j] == 1 ? 'i' : 'p');
++        printf("\n");
++    }
++}
++
+ void *mg_globals_alloc(size_t n) {
+ #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+     if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+-    if (s_has_psram &&
+-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
++    size_t f = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++    unsigned k = __atomic_fetch_add(&s_mgg_n, 1, __ATOMIC_RELAXED);
++    if (k < MGG_N) { s_mgg_free[k] = (uint32_t)f; s_mgg_where[k] = 2; }
++    if (s_has_psram && f >= n + MG_INTERNAL_KEEP) {
+         void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        if (p) return p;
++        if (p) {
++            if (k < MGG_N) s_mgg_where[k] = 1;
++            return p;
++        }
+     }
+ #endif
+     return calloc(1, n);
+diff --git a/components/microgoose/mg_main.c b/components/microgoose/mg_main.c
+index c046110..913dfaf 100644
+--- a/components/microgoose/mg_main.c
++++ b/components/microgoose/mg_main.c
+@@ -29,6 +29,7 @@ static void mg_report_exit(int code) {
+     fflush(stdout);
+     fflush(stderr);
+     mg_check_guards();
++    { extern void mg_globals_dump(void); mg_globals_dump(); }   /* EXPERIMENT ONLY */
+     printf("\n[microgoose] program exited with code %d (free heap %u", code,
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+     if (mg_stack_waits())
