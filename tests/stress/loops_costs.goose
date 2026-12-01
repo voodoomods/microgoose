@@ -4,13 +4,13 @@
 // What the suite's heapsort and matmul_f32 cost against C, and why. Each
 // is the suite's own (bench/goose/bench.goose, copied as it is), timed
 // beside C versions (loops_costs.h) that add Goose's ingredients to
-// bench/c's code one at a time: 64-bit indexes, Goose's overflow checks,
-// the bounds checks the compiler keeps, the "sum terms in blocks of 8"
-// loop shape, and each float operation rounded on its own. Variant 0 is
-// Goose. Each runs 2 times not counted, then 15, in three rounds
-// (`round 0` to `round 2`); the lines give the fastest, the median and
-// the slowest run in µs, and the result, which must be the same in every
-// line of a benchmark. From this folder:
+// bench/c's code one at a time: 64-bit indexes, the bounds checks the
+// compiler keeps, the "sum terms in blocks of 8" loop shape, and each
+// float operation rounded on its own. Variant 0 is Goose. Each runs 2
+// times not counted, then 15, in three rounds (`round 0` to `round 2`);
+// the lines give the fastest, the median and the slowest run in µs, and
+// the result, which must be the same in every line of a benchmark. From
+// this folder:
 //   python ../../mg.py run loops_costs.goose --target s3 --include loops_costs.h --seconds 60
 import std;
 import mcu;
@@ -105,14 +105,15 @@ fn mat_check() -> i64 {
 }
 
 // The variants, as loops_costs.h numbers them.
-let HEAP_VARIANTS = 4;
+let HEAP_VARIANTS = 5;
 let MAT_VARIANTS = 6;
 
 fn hname(v: i64) -> u8[:] {
     if v == 0 { return "goose"; }
     if v == 1 { return "c_ref"; }
     if v == 2 { return "c_i64"; }
-    return "c_i32_idx";
+    if v == 3 { return "c_i32_idx"; }
+    return "c_i64_idx";
 }
 
 fn mname(v: i64) -> u8[:] {
@@ -120,8 +121,8 @@ fn mname(v: i64) -> u8[:] {
     if v == 1 { return "c_ref_fma"; }
     if v == 2 { return "c_ref"; }
     if v == 3 { return "c_i32_b8"; }
-    if v == 4 { return "c_i64_ovf_b8"; }
-    return "c_i64_ovf";
+    if v == 4 { return "c_i64_b8"; }
+    return "c_i64";
 }
 
 // min, median and max of the reported repetitions, in us
