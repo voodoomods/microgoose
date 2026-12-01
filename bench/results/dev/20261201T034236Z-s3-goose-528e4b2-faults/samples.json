@@ -1,0 +1,137 @@
+[
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "fault_heap_delta": "-616"
+  },
+  "samples": {
+   "fault_contained": [
+    870,
+    461,
+    398,
+    381,
+    382,
+    375,
+    387,
+    372,
+    381,
+    387,
+    377,
+    374,
+    394,
+    370,
+    379,
+    382,
+    377,
+    376,
+    392,
+    369
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 8606879,
+   "fault_contained": 8606263
+  },
+  "done": true
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "fault_heap_delta": "-616"
+  },
+  "samples": {
+   "fault_contained": [
+    870,
+    467,
+    399,
+    380,
+    381,
+    374,
+    387,
+    369,
+    382,
+    389,
+    378,
+    374,
+    393,
+    370,
+    379,
+    382,
+    377,
+    376,
+    388,
+    369
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 8606879,
+   "fault_contained": 8606263
+  },
+  "done": true
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "fault_heap_delta": "-616"
+  },
+  "samples": {
+   "fault_contained": [
+    870,
+    467,
+    399,
+    380,
+    381,
+    374,
+    387,
+    369,
+    382,
+    389,
+    378,
+    374,
+    393,
+    370,
+    379,
+    382,
+    377,
+    376,
+    388,
+    369
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 8606879,
+   "fault_contained": 8606263
+  },
+  "done": true
+ }
+]

@@ -1,0 +1,368 @@
+[pp_run] perf-qnode2 33cffdf ESP-IDF: compare-and-swap inline in internal RAM target esp32 port COM3
++ ~\.microgoose\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware\src\app.c --stack-reserve 64K -O2 --include pingpong_costs.h ~\Projects\microgoose\.claude\worktrees\perf-qnode2\build\stage\pingpong_costs.goose
+[mg] pingpong_costs.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware -e esp32
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\esp32\mg_sync.c.o
+Compiling .pio\build\esp32\mg_qnode.c.o
+Archiving .pio\build\esp32\esp-idf\microgoose\libmicrogoose.a
+Generating project linker script .pio\build\esp32\sections.ld
+NOTE: ~/.platformio/packages/framework-espidf/components/bt/host/nimble/Kconfig.in:1428: BT_NIMBLE_MESH_PROVISIONER: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/bt/controller/esp32/Kconfig.in:177: BTDM_CTRL_LEGACY_AUTH_VENDOR_EVT_EFF: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:240: FATFS_PRINT_LLI: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:245: FATFS_PRINT_FLOAT: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+Skipping linker fragment parsing, fragment files unchanged
+Linking .pio\build\esp32\firmware.elf
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  15.7% (used 51444 bytes from 327680 bytes)
+Flash: [=         ]  12.7% (used 233630 bytes from 1835008 bytes)
+Building .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Creating ESP32 image...
+Merged 3 ELF sections.
+Successfully created ESP32 image.
+========================= [SUCCESS] Took 27.55 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:00:27.551
+========================= 1 succeeded in 00:00:27.551 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware -e esp32 -t upload --upload-port COM3
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-mkfatfs @ 2.0.1 
+ - tool-mklittlefs @ 1.203.210628 (2.3) 
+ - tool-mkspiffs @ 2.230.0 (2.30) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  15.7% (used 51444 bytes from 327680 bytes)
+Flash: [=         ]  12.7% (used 233630 bytes from 1835008 bytes)
+Configuring upload protocol...
+AVAILABLE: cmsis-dap, esp-bridge, esp-prog, espota, esptool, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa
+CURRENT: upload_protocol = esptool
+Looking for upload port...
+Using manually specified: COM3
+Uploading .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Serial port COM3:
+Connecting...................
+Connected to ESP32 on COM3:
+Chip type:          ESP32-D0WD-V3 (revision v3.0)
+Features:           Wi-Fi, BT, Dual Core + LP Core, 240MHz, Vref calibration in eFuse, Coding Scheme None
+Crystal frequency:  40MHz
+MAC:                xx:xx:xx:xx:xx:xx
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 460800...
+Changed.
+
+Configuring flash size...
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware\.pio\build\esp32\bootloader.bin' at 0x00001000...
+SHA digest in image updated.
+Flash will be erased from 0x00001000 to 0x00007fff...
+Compressed 26240 bytes to 16675...
+Writing at 0x0000750a =============================   98.3% 16.00kB/16.28kB [0s] 
+Writing at 0x00007680 ============================== 100.0% 16.28kB/16.28kB [0s] 
+Wrote 26240 bytes (16675 compressed) at 0x00001000 in 0.5 seconds (414.0 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware\.pio\build\esp32\partitions.bin' at 0x00008000...
+Flash will be erased from 0x00008000 to 0x00008fff...
+Compressed 3072 bytes to 145...
+Writing at 0x00008c00 ============================== 100.0% 145B/145B [0s] 
+Wrote 3072 bytes (145 compressed) at 0x00008000 in 0.0 seconds (1233.2 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\perf-qnode2\firmware\.pio\build\esp32\ota_data_initial.bin' at 0x0000d000...
+Flash will be erased from 0x0000d000 to 0x0000efff...
+Compressed 8192 bytes to 31...
+Writing at 0x0000f000 ============================== 100.0% 31B/31B [0s] 
+Wrote 8192 bytes (31 compressed) at 0x0000d000 in 0.0 seconds (2975.9 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '.pio\build\esp32\firmware.bin' at 0x00010000...
+Flash will be erased from 0x00010000 to 0x00049fff...
+Compressed 234096 bytes to 144801...
+Writing at 0x0001ba21 ===                             11.3% 16.00kB/141.41kB [0s] 
+Writing at 0x0002396f ======>                         22.6% 32.00kB/141.41kB [0s] 
+Writing at 0x00029cb6 ==========                      33.9% 48.00kB/141.41kB [1s] 
+Writing at 0x0002ea16 =============>                  45.3% 64.00kB/141.41kB [1s] 
+Writing at 0x00033c7e ================>               56.6% 80.00kB/141.41kB [1s] 
+Writing at 0x00038f9b ====================            67.9% 96.00kB/141.41kB [2s] 
+Writing at 0x0003e9d7 =======================>        79.2% 112.00kB/141.41kB [2s] 
+Writing at 0x00044711 ===========================     90.5% 128.00kB/141.41kB [3s] 
+Writing at 0x00049270 ============================== 100.0% 141.41kB/141.41kB [3s] 
+Wrote 234096 bytes (144801 compressed) at 0x00010000 in 3.5 seconds (542.3 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Staying in bootloader.
+========================= [SUCCESS] Took 15.98 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:00:15.978
+========================= 1 succeeded in 00:00:15.978 =========================
+[mg] monitoring COM3 for up to 60s
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6272
+load:0x40078000,len:15896
+load:0x40080400,len:3988
+entry 0x4008063c
+I (27) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (27) boot: compile time Nov 30 2026 19:36:07
+I (28) boot: Multicore bootloader
+I (29) boot: chip revision: v3.0
+I (31) boot.esp32: SPI Speed      : 40MHz
+I (35) boot.esp32: SPI Mode       : DIO
+I (39) boot.esp32: SPI Flash Size : 4MB
+I (42) boot: Enabling RNG early entropy source...
+I (47) boot: Partition Table:
+I (49) boot: ## Label            Usage          Type ST Offset   Length
+I (56) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (62) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (69) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (75) boot:  3 ota_0            OTA app          00 10 00010000 001c0000
+I (82) boot:  4 ota_1            OTA app          00 11 001d0000 001c0000
+I (88) boot:  5 storage          Unknown data     01 83 00390000 00070000
+I (95) boot: End of partition table
+I (98) boot: No factory image, trying OTA 0
+I (102) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0bf8ch ( 49036) map
+I (127) esp_image: segment 1: paddr=0001bfb4 vaddr=3ffb0000 size=02bcch ( 11212) load
+I (132) esp_image: segment 2: paddr=0001eb88 vaddr=40080000 size=01490h (  5264) load
+I (134) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=1d9c8h (121288) map
+I (182) esp_image: segment 4: paddr=0003d9f0 vaddr=40081490 size=0b824h ( 47140) load
+I (201) esp_image: segment 5: paddr=0004921c vaddr=50000000 size=00028h (    40) load
+I (208) boot: Loaded app from partition at offset 0x10000
+I (214) boot: Set actual ota_seq=1 in otadata[0]
+I (214) boot: Disabling RNG early entropy source...
+I (224) quad_psram: This chip is ESP32-D0WD
+E (224) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (226) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+E cpu_start: Failed to init external RAM; continuing without it.
+I (238) quad_psram: This chip is ESP32-D0WD
+E (242) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (250) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+I (256) cpu_start: Multicore app
+I (271) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+I (271) cpu_start: Pro cpu start user code
+I (271) cpu_start: cpu freq: 240000000 Hz
+I (275) app_init: Application information:
+I (279) app_init: Project name:     microgoose_app
+I (283) app_init: App version:      perf-baseline-67-g2894a82
+I (289) app_init: Compile time:     Nov 30 2026 19:30:12
+I (294) app_init: ELF file SHA256:  a2700fbf3...
+I (298) app_init: ESP-IDF:          6.1.0
+I (302) efuse_init: Min chip rev:     v0.0
+I (306) efuse_init: Max chip rev:     v3.99 
+I (310) efuse_init: Chip rev:         v3.0
+I (314) heap_init: Initializing. RAM available for dynamic allocation:
+I (320) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+I (325) heap_init: At 3FFBC8F8 len 00023708 (141 KiB): DRAM
+I (330) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+I (336) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+I (341) heap_init: At 4008CCB4 len 0001334C (76 KiB): IRAM
+I (348) spi_flash: detected chip: generic
+I (350) spi_flash: flash io: dio
+I (354) main_task: Started on CPU0
+I (356) main_task: Calling app_main()
+
+[microgoose] starting Goose program (free heap 257368, internal 335140, psram 0)
+I (366) main_task: Returned from app_main()
+@pp board 1 cores 2 main_core 1 modes 0 xqueue 1 notify 2 mg 3 sem 4 notify_value; where 0 unpinned 1 main_core 2 other_core
+@rt goose_bench round 0 mode -1 where -1 n 1000 p10 29000 median 29000 p90 30000 max 68000 mean 29575
+@core goose_bench round 0 worker_at_ready 0 main 1
+@rt goose round 0 mode -1 where -1 n 1000 p10 41804 median 41925 p90 42050 max 127270 mean 42423
+@part goose round 0 mode -1 where -1 send_median 12579 send_mean 12559 wait_median 29350 wait_mean 29863
+@core goose round 0 worker_at_ready 0 main 1
+@rt goose_cores round 0 mode -1 where -1 n 1000 p10 28366 median 28691 p90 28737 max 41075 mean 28889
+@core goose_cores round 0 worker_at_ready 0 main 1 rounds_core0 1000 rounds_core1 0
+@rt c round 0 mode 0 where 0 n 1000 p10 20508 median 20566 p90 20566 max 32016 mean 20970
+@part c round 0 mode 0 where 0 send_median 5187 send_mean 5218 wait_median 15379 wait_mean 15752
+@core c round 0 mode 0 where 0 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 0 where 1 n 1000 p10 34720 median 34729 p90 34754 max 42129 mean 35002
+@part c round 0 mode 0 where 1 send_median 4237 send_mean 4272 wait_median 30491 wait_mean 30729
+@core c round 0 mode 0 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 0 mode 0 where 2 n 1000 p10 20516 median 20562 p90 20587 max 31700 mean 20972
+@part c round 0 mode 0 where 2 send_median 5129 send_mean 5148 wait_median 15433 wait_mean 15824
+@core c round 0 mode 0 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 1 where 0 n 1000 p10 26191 median 26191 p90 26191 max 55720 mean 25919
+@part c round 0 mode 1 where 0 send_median 3779 send_mean 3772 wait_median 22412 wait_mean 22147
+@core c round 0 mode 1 where 0 main 1 rounds_core0 996 rounds_core1 5
+@rt c round 0 mode 1 where 1 n 1000 p10 25070 median 25070 p90 25070 max 28733 mean 25266
+@part c round 0 mode 1 where 1 send_median 2100 send_mean 2133 wait_median 22970 wait_mean 23133
+@core c round 0 mode 1 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 0 mode 1 where 2 n 1000 p10 26162 median 26162 p90 26162 max 31887 mean 26042
+@part c round 0 mode 1 where 2 send_median 3729 send_mean 3687 wait_median 22433 wait_mean 22354
+@core c round 0 mode 1 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 2 where 0 n 1000 p10 27162 median 27437 p90 27504 max 65558 mean 27730
+@part c round 0 mode 2 where 0 send_median 6912 send_mean 7023 wait_median 20337 wait_mean 20707
+@core c round 0 mode 2 where 0 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 2 where 1 n 1000 p10 46950 median 46950 p90 46966 max 53958 mean 47232
+@part c round 0 mode 2 where 1 send_median 5775 send_mean 5798 wait_median 41175 wait_mean 41433
+@core c round 0 mode 2 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 0 mode 2 where 2 n 1000 p10 27129 median 27216 p90 27458 max 37754 mean 27657
+@part c round 0 mode 2 where 2 send_median 6883 send_mean 6933 wait_median 20250 wait_mean 20723
+@core c round 0 mode 2 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 3 where 0 n 1000 p10 20408 median 20408 p90 20408 max 33745 mean 20592
+@part c round 0 mode 3 where 0 send_median 4962 send_mean 4953 wait_median 15445 wait_mean 15638
+@core c round 0 mode 3 where 0 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 3 where 1 n 1000 p10 34291 median 34291 p90 34291 max 41666 mean 34598
+@part c round 0 mode 3 where 1 send_median 4145 send_mean 4234 wait_median 30145 wait_mean 30363
+@core c round 0 mode 3 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 0 mode 3 where 2 n 1000 p10 20183 median 20183 p90 20183 max 30858 mean 20435
+@part c round 0 mode 3 where 2 send_median 4979 send_mean 4998 wait_median 15204 wait_mean 15437
+@core c round 0 mode 3 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 4 where 0 n 1000 p10 26533 median 26533 p90 26533 max 38029 mean 26336
+@part c round 0 mode 4 where 0 send_median 3945 send_mean 3903 wait_median 22587 wait_mean 22431
+@core c round 0 mode 4 where 0 main 1 rounds_core0 998 rounds_core1 3
+@rt c round 0 mode 4 where 1 n 1000 p10 25241 median 25241 p90 25241 max 32433 mean 25437
+@part c round 0 mode 4 where 1 send_median 2041 send_mean 2067 wait_median 23200 wait_mean 23370
+@core c round 0 mode 4 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 0 mode 4 where 2 n 1000 p10 26470 median 26470 p90 26470 max 32541 mean 26301
+@part c round 0 mode 4 where 2 send_median 3883 send_mean 3808 wait_median 22587 wait_mean 22493
+@core c round 0 mode 4 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 0 ns_per 69
+@piece goose_qput_qget round 0 ns_per 2347
+@piece critical_enter_exit round 0 ns_per 969
+@piece notify_give_take_self round 0 ns_per 3364
+@piece xqueue_send_receive round 0 ns_per 3593
+@piece mg_box_put_get round 0 ns_per 929
+@piece qnode_alloc_free round 0 ns_per 852
+@piece cas round 0 ns_per 175
+@piece cas_inline round 0 ns_per 94
+@piece mask_unmask round 0 ns_per 175
+@piece sem_give_take_self round 0 ns_per 3181
+@piece sem_static_create_delete round 0 ns_per 1979
+@rt goose_bench round 1 mode -1 where -1 n 1000 p10 29000 median 29000 p90 30000 max 68000 mean 29518
+@core goose_bench round 1 worker_at_ready 0 main 1
+@rt goose round 1 mode -1 where -1 n 1000 p10 41804 median 41925 p90 42050 max 90720 mean 42331
+@part goose round 1 mode -1 where -1 send_median 12579 send_mean 12570 wait_median 29350 wait_mean 29761
+@core goose round 1 worker_at_ready 0 main 1
+@rt goose_cores round 1 mode -1 where -1 n 1000 p10 28366 median 28691 p90 28737 max 56462 mean 28923
+@core goose_cores round 1 worker_at_ready 0 main 1 rounds_core0 1000 rounds_core1 0
+@rt c round 1 mode 0 where 0 n 1000 p10 20508 median 20566 p90 20566 max 75820 mean 21021
+@part c round 1 mode 0 where 0 send_median 5187 send_mean 5217 wait_median 15379 wait_mean 15804
+@core c round 1 mode 0 where 0 main 1 rounds_core0 1000 rounds_core1 1
+@rt c round 1 mode 0 where 1 n 1000 p10 34720 median 34729 p90 34754 max 41920 mean 35001
+@part c round 1 mode 0 where 1 send_median 4237 send_mean 4267 wait_median 30491 wait_mean 30733
+@core c round 1 mode 0 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 1 mode 0 where 2 n 1000 p10 20516 median 20545 p90 20587 max 57712 mean 20991
+@part c round 1 mode 0 where 2 send_median 5129 send_mean 5156 wait_median 15420 wait_mean 15835
+@core c round 1 mode 0 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 1 where 0 n 1000 p10 26191 median 26191 p90 26191 max 43041 mean 25843
+@part c round 1 mode 1 where 0 send_median 3779 send_mean 3771 wait_median 22412 wait_mean 22071
+@core c round 1 mode 1 where 0 main 1 rounds_core0 993 rounds_core1 8
+@rt c round 1 mode 1 where 1 n 1000 p10 25070 median 25070 p90 25070 max 29083 mean 25270
+@part c round 1 mode 1 where 1 send_median 2100 send_mean 2151 wait_median 22970 wait_mean 23118
+@core c round 1 mode 1 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 1 mode 1 where 2 n 1000 p10 26162 median 26162 p90 26162 max 43604 mean 26037
+@part c round 1 mode 1 where 2 send_median 3729 send_mean 3664 wait_median 22433 wait_mean 22372
+@core c round 1 mode 1 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 2 where 0 n 1000 p10 27162 median 27437 p90 27504 max 62566 mean 27802
+@part c round 1 mode 2 where 0 send_median 6912 send_mean 7008 wait_median 20337 wait_mean 20793
+@core c round 1 mode 2 where 0 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 2 where 1 n 1000 p10 46950 median 46950 p90 46991 max 54312 mean 47236
+@part c round 1 mode 2 where 1 send_median 5775 send_mean 5796 wait_median 41175 wait_mean 41439
+@core c round 1 mode 2 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 1 mode 2 where 2 n 1000 p10 27129 median 27216 p90 27458 max 39587 mean 27662
+@part c round 1 mode 2 where 2 send_median 6883 send_mean 6931 wait_median 20250 wait_mean 20730
+@core c round 1 mode 2 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 3 where 0 n 1000 p10 20408 median 20408 p90 20408 max 42725 mean 20628
+@part c round 1 mode 3 where 0 send_median 4962 send_mean 4951 wait_median 15445 wait_mean 15676
+@core c round 1 mode 3 where 0 main 1 rounds_core0 1000 rounds_core1 1
+@rt c round 1 mode 3 where 1 n 1000 p10 34291 median 34291 p90 34291 max 41666 mean 34594
+@part c round 1 mode 3 where 1 send_median 4145 send_mean 4241 wait_median 30145 wait_mean 30352
+@core c round 1 mode 3 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 1 mode 3 where 2 n 1000 p10 20183 median 20183 p90 20183 max 57079 mean 20453
+@part c round 1 mode 3 where 2 send_median 4979 send_mean 5003 wait_median 15204 wait_mean 15450
+@core c round 1 mode 3 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 4 where 0 n 1000 p10 26533 median 26533 p90 26533 max 32541 mean 26439
+@part c round 1 mode 4 where 0 send_median 3945 send_mean 3891 wait_median 22587 wait_mean 22546
+@core c round 1 mode 4 where 0 main 1 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 4 where 1 n 1000 p10 25241 median 25241 p90 25241 max 32433 mean 25439
+@part c round 1 mode 4 where 1 send_median 2041 send_mean 2068 wait_median 23200 wait_mean 23370
+@core c round 1 mode 4 where 1 main 1 rounds_core0 0 rounds_core1 1001
+@rt c round 1 mode 4 where 2 n 1000 p10 26470 median 26470 p90 26470 max 56187 mean 26404
+@part c round 1 mode 4 where 2 send_median 3883 send_mean 3837 wait_median 22587 wait_mean 22567
+@core c round 1 mode 4 where 2 main 1 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 1 ns_per 69
+@piece goose_qput_qget round 1 ns_per 2341
+@piece critical_enter_exit round 1 ns_per 969
+@piece notify_give_take_self round 1 ns_per 3361
+@piece xqueue_send_receive round 1 ns_per 3587
+@piece mg_box_put_get round 1 ns_per 926
+@piece qnode_alloc_free round 1 ns_per 852
+@piece cas round 1 ns_per 174
+@piece cas_inline round 1 ns_per 87
+@piece mask_unmask round 1 ns_per 171
+@piece sem_give_take_self round 1 ns_per 3180
+@piece sem_static_create_delete round 1 ns_per 1979
+@pp wrong 0 failures 0
+@pass
+
+[microgoose] program exited with code 0 (free heap 219088)
+[pp_run] exit 0

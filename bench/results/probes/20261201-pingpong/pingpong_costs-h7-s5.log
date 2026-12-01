@@ -1,0 +1,106 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\h7-qnodes\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include pingpong_costs.h ~\Projects\microgoose\.claude\worktrees\h7-qnodes\build\stage\pingpong_costs.goose
+[mg] pingpong_costs.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\h7-qnodes\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]   9.9% (used 52124 bytes from 524288 bytes)
+Flash: [          ]   2.7% (used 57408 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 6.73 seconds =========================
+[mg] RTT console via ST-Link for up to 60s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 452 KB free)
+@pp board 2 cores 1 main_core 0 modes 0 xqueue 1 notify 2 mg 3 sem 4 notify_value; where 0 unpinned 1 main_core 2 other_core
+@rt goose_bench round 0 mode -1 where -1 n 1000 p10 8000 median 9000 p90 9000 max 9000 mean 8729
+@core goose_bench round 0 worker_at_ready 0 main 0
+@rt goose round 0 mode -1 where -1 n 1000 p10 7905 median 7967 p90 8052 max 12572 mean 7984
+@part goose round 0 mode -1 where -1 send_median 1555 send_mean 1574 wait_median 6410 wait_mean 6409
+@core goose round 0 worker_at_ready 0 main 0
+@rt goose_cores round 0 mode -1 where -1 n 1000 p10 8197 median 8277 p90 8352 max 12457 mean 8279
+@core goose_cores round 0 worker_at_ready 0 main 0 rounds_core0 1000 rounds_core1 0
+@rt c round 0 mode 0 where 0 n 1000 p10 7950 median 7982 p90 8032 max 8732 mean 7985
+@part c round 0 mode 0 where 0 send_median 975 send_mean 979 wait_median 7007 wait_mean 7005
+@core c round 0 mode 0 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 1 where 0 n 1000 p10 3242 median 3250 p90 3257 max 3840 mean 3252
+@part c round 0 mode 1 where 0 send_median 540 send_mean 535 wait_median 2715 wait_mean 2716
+@core c round 0 mode 1 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 2 where 0 n 1000 p10 6772 median 6805 p90 6867 max 11512 mean 6831
+@part c round 0 mode 2 where 0 send_median 1192 send_mean 1202 wait_median 5607 wait_mean 5628
+@core c round 0 mode 2 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 3 where 0 n 1000 p10 7365 median 7390 p90 7400 max 8115 mean 7389
+@part c round 0 mode 3 where 0 send_median 837 send_mean 833 wait_median 6560 wait_mean 6555
+@core c round 0 mode 3 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 4 where 0 n 1000 p10 3305 median 3335 p90 3382 max 3912 mean 3347
+@part c round 0 mode 4 where 0 send_median 527 send_mean 528 wait_median 2807 wait_mean 2818
+@core c round 0 mode 4 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 0 ns_per 13
+@piece goose_qput_qget round 0 ns_per 1063
+@piece critical_enter_exit round 0 ns_per 168
+@piece notify_give_take_self round 0 ns_per 630
+@piece xqueue_send_receive round 0 ns_per 847
+@piece mg_box_put_get round 0 ns_per 563
+@piece qnode_alloc_free round 0 ns_per 318
+@piece cas round 0 ns_per 67
+@piece cas_inline round 0 ns_per 68
+@piece mask_unmask round 0 ns_per 85
+@piece sem_give_take_self round 0 ns_per 546
+@piece sem_static_create_delete round 0 ns_per 410
+@rt goose_bench round 1 mode -1 where -1 n 1000 p10 8000 median 9000 p90 9000 max 12000 mean 8716
+@core goose_bench round 1 worker_at_ready 0 main 0
+@rt goose round 1 mode -1 where -1 n 1000 p10 7942 median 7972 p90 8040 max 12212 mean 7993
+@part goose round 1 mode -1 where -1 send_median 1555 send_mean 1578 wait_median 6405 wait_mean 6414
+@core goose round 1 worker_at_ready 0 main 0
+@rt goose_cores round 1 mode -1 where -1 n 1000 p10 8217 median 8252 p90 8347 max 8837 mean 8261
+@core goose_cores round 1 worker_at_ready 0 main 0 rounds_core0 1000 rounds_core1 0
+@rt c round 1 mode 0 where 0 n 1000 p10 7962 median 7987 p90 8005 max 8587 mean 7984
+@part c round 1 mode 0 where 0 send_median 960 send_mean 972 wait_median 7017 wait_mean 7011
+@core c round 1 mode 0 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 1 where 0 n 1000 p10 3247 median 3250 p90 3262 max 3900 mean 3254
+@part c round 1 mode 1 where 0 send_median 540 send_mean 539 wait_median 2710 wait_mean 2714
+@core c round 1 mode 1 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 2 where 0 n 1000 p10 6772 median 6807 p90 6890 max 11055 mean 6829
+@part c round 1 mode 2 where 0 send_median 1195 send_mean 1204 wait_median 5607 wait_mean 5625
+@core c round 1 mode 2 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 3 where 0 n 1000 p10 7367 median 7390 p90 7400 max 8130 mean 7390
+@part c round 1 mode 3 where 0 send_median 837 send_mean 834 wait_median 6560 wait_mean 6555
+@core c round 1 mode 3 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 4 where 0 n 1000 p10 3302 median 3362 p90 3385 max 3955 mean 3355
+@part c round 1 mode 4 where 0 send_median 520 send_mean 522 wait_median 2830 wait_mean 2832
+@core c round 1 mode 4 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 1 ns_per 13
+@piece goose_qput_qget round 1 ns_per 1064
+@piece critical_enter_exit round 1 ns_per 168
+@piece notify_give_take_self round 1 ns_per 631
+@piece xqueue_send_receive round 1 ns_per 848
+@piece mg_box_put_get round 1 ns_per 596
+@piece qnode_alloc_free round 1 ns_per 318
+@piece cas round 1 ns_per 68
+@piece cas_inline round 1 ns_per 68
+@piece mask_unmask round 1 ns_per 85
+@piece sem_give_take_self round 1 ns_per 546
+@piece sem_static_create_delete round 1 ns_per 414
+@pp wrong 0 failures 0
+@pass
+
+[microgoose] program exited with code 0 (heap in use 18260)
+exit 0
