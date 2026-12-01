@@ -20,6 +20,11 @@ commit changes only the ESP32s' `mg_compat.c`. On the WROOM,
 `spawn_costs` ran twice for `main` and for `v2`: `run1` while the change
 was being made, and `run2` with the stress programs, after the suite.
 
+The `wrover` logs are the WROVER-E's, run after the change was merged,
+with the WROOM's image (`--target esp32`): `main` from worktree
+`perf-before` and `v2` from `perf-qnode2`. In them the board's MAC
+address, from the upload's output, is shown as `xx:xx:xx:xx:xx:xx`.
+
 The programs are in `tests/stress/`:
 
 - `spawn_costs.goose` and `spawn_costs.h` (new): a spawn and wait for an
