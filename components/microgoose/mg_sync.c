@@ -46,10 +46,6 @@
    its task notification (tests/stress/pingpong_costs.goose). */
 #define MG_SEM 1
 
-static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-#define ENTER() portENTER_CRITICAL(&s_mux)
-#define EXIT()  portEXIT_CRITICAL(&s_mux)
-
 /* Compare-and-swap, between memory barriers: the chip's own instruction,
    inline, in internal RAM; in PSRAM, where that doesn't work and a queue
    can be, ESP-IDF's esp_cpu_compare_and_set, which takes a lock there. */
@@ -65,6 +61,31 @@ static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
     __asm__ __volatile__("memw" ::: "memory");
     return ok;
 }
+
+/* The critical section: this core's interrupts masked, so nothing else
+   runs here, and a word in internal RAM taken with the compare-and-swap,
+   so the other core waits. That is what ESP-IDF's portENTER_CRITICAL
+   does, with bookkeeping that makes it cost about 790 ns entered and left
+   on the S3 (pingpong_costs). It doesn't nest, and is held only for a few
+   steps; FreeRTOS calls in it (the wake's give) take ESP-IDF's own locks
+   inside it, never the other way round. */
+static volatile uint32_t s_lock;
+static UBaseType_t s_masked[portNUM_PROCESSORS];
+static inline void enter(void) {
+    UBaseType_t m = portSET_INTERRUPT_MASK_FROM_ISR();
+    while (!xt_utils_compare_and_set(&s_lock, 0, 1)) {}
+    __asm__ __volatile__("memw" ::: "memory");
+    s_masked[esp_cpu_get_core_id()] = m;
+}
+static inline void leave_cs(void) {
+    UBaseType_t m = s_masked[esp_cpu_get_core_id()];
+    __asm__ __volatile__("memw" ::: "memory");
+    s_lock = 0;
+    __asm__ __volatile__("memw" ::: "memory");
+    portCLEAR_INTERRUPT_MASK_FROM_ISR(m);
+}
+#define ENTER() enter()
+#define EXIT()  leave_cs()
 #define tasks_running() 1        /* app_main runs the program in a task */
 #define after_wait()    ((void)0)
 
