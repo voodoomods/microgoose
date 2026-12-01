@@ -46,6 +46,8 @@ _Static_assert(sizeof(void *) == 4, "pointers go through a 32-bit compare-and-sw
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_cpu.h"
+#include "soc/soc.h"
+#include "xt_utils.h"
 
 #define CORES portNUM_PROCESSORS
 #define core() ((unsigned)esp_cpu_get_core_id())
@@ -54,10 +56,17 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define UNLOCK() portEXIT_CRITICAL(&s_mux)
 #define fence()  __asm__ __volatile__("memw" ::: "memory")
 
-/* As mg_sync.c: ESP-IDF's compare-and-swap, between memory barriers. */
+/* As mg_sync.c: the chip's compare-and-swap, inline, in internal RAM, and
+   ESP-IDF's in PSRAM; between memory barriers. */
 static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
     fence();
-    int ok = esp_cpu_compare_and_set(p, old, new_);
+    int ok;
+#if CONFIG_SPIRAM
+    if ((uint32_t)p - SOC_EXTRAM_DATA_LOW < SOC_EXTRAM_DATA_HIGH - SOC_EXTRAM_DATA_LOW)
+        ok = esp_cpu_compare_and_set(p, old, new_);
+    else
+#endif
+        ok = xt_utils_compare_and_set(p, old, new_);
     fence();
     return ok;
 }

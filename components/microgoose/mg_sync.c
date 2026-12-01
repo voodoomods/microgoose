@@ -37,6 +37,8 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_cpu.h"
+#include "soc/soc.h"
+#include "xt_utils.h"
 
 /* A waiter sleeps on a binary semaphore of its own, made in its frame for
    the wait: on ESP-IDF a task blocked on a semaphore wakes sooner, woken
@@ -48,11 +50,18 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define ENTER() portENTER_CRITICAL(&s_mux)
 #define EXIT()  portEXIT_CRITICAL(&s_mux)
 
-/* ESP-IDF's compare-and-swap, which also works on PSRAM, where the chip's
-   own instruction doesn't and a queue can be; between memory barriers. */
+/* Compare-and-swap, between memory barriers: the chip's own instruction,
+   inline, in internal RAM; in PSRAM, where that doesn't work and a queue
+   can be, ESP-IDF's esp_cpu_compare_and_set, which takes a lock there. */
 static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
     __asm__ __volatile__("memw" ::: "memory");
-    int ok = esp_cpu_compare_and_set(p, old, new_);
+    int ok;
+#if CONFIG_SPIRAM
+    if ((uint32_t)p - SOC_EXTRAM_DATA_LOW < SOC_EXTRAM_DATA_HIGH - SOC_EXTRAM_DATA_LOW)
+        ok = esp_cpu_compare_and_set(p, old, new_);
+    else
+#endif
+        ok = xt_utils_compare_and_set(p, old, new_);
     __asm__ __volatile__("memw" ::: "memory");
     return ok;
 }
