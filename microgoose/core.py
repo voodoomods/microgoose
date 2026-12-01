@@ -348,8 +348,9 @@ def plain_sums(c: str) -> str:
     left) { 8 terms into a local array; add them to s in order }`, then the
     rest one at a time. On a desktop the term loop vectorizes. The MCUs have
     no vector float unit, so the array only adds a store and a load per term,
-    and on the ESP32s a second 64-bit counter: the suite's matmul_f32 took
-    1.6 (H7) to 2.7 (WROOM) times as long as it does one term at a time
+    and on the ESP32s the block's 64-bit counters cost two compares a term,
+    where GCC counts the plain loop in 32 bits: the suite's matmul_f32 took
+    1.6 (H7) to 2.5 (WROOM) times as long as it does one term at a time
     (docs/benchmarks/optimizations.md, section 6). Both copies run the same
     body in the same order, so turning the first off leaves the second to
     run every term, with the same values, the same rounding and the same

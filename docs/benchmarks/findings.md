@@ -800,7 +800,15 @@ is drafted. One doesn't happen on MicroGoose.
    on the H7. On the S3 the round trip runs at one of two speeds, about
    19 or 24 µs, depending on the build, for reasons not found.
 5. Bounds-checked, `i64`-indexed loops: `heapsort` about 2 times C,
-   `matmul_f32` about 3 times on the ESP32s.
+   `matmul_f32` about 3 times on the ESP32s. Measured, and done for
+   `matmul_f32`: see
+   [Optimizations, section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort).
+   `matmul_f32`'s gap was the shape Goose's C gives an in-order sum, not
+   its indexes. It now takes 1.31 times C on the S3, 1.37 on the WROOM
+   and 1.01 on the H7: C fuses each multiply and add, and Goose doesn't.
+   `heapsort` still takes 1.93 to 2.15 times C. In C, 64-bit indexes
+   alone take 1.51 to 1.77 times as long, and MicroGoose can't narrow
+   Goose's `i64`.
 6. The H7's `micros()`: 2.9 times C's read.
 7. Timer wake-ups on the ESP32s, idle and busy.
 8. The WROOM's memory rules: one data-stack size for every stack, and 64 KB
