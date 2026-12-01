@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- In-order float sums are faster on every board. Goose's C adds such a
+  sum's terms in blocks of 8, through a local array, a shape that
+  vectorizes on a desktop. These chips have no vector float unit, so the
+  array only costs a store and a load a term, and on the ESP32s the
+  block's 64-bit counters two compares. MicroGoose now turns the block
+  off, and the loop Goose emits for the rest runs every term, in the
+  same order, with the same results. `matmul_f32` now takes 0.436 of its
+  time on the S3, 0.394 on the WROOM and the WROVER-E and 0.635 on the
+  H7: 1.31 times C's on the S3, 1.37 on the WROOM and 1.01 on the H7.
+  The rest is C's fused multiply-add, which Goose never uses for a `*`
+  and a `+`. `heapsort` still takes 1.93 to 2.15 times C's: in C, 64-bit
+  indexes alone take 1.51 to 1.77 times as long.
+  `tests/stress/loops_costs.goose` times both beside C with Goose's
+  ingredients added one at a time.
 - Queue round trips are faster on the ESP32s. mg_sync's waits there
   now sleep on binary semaphores, kept for the next wait, which ESP-IDF
   wakes sooner from the other core than a task notification. Its

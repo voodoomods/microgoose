@@ -159,6 +159,38 @@ def test_every_workers_globals_come_from_the_port(tmp_path):
 
 
 @needs_goose
+def test_sums_run_one_term_at_a_time(tmp_path):
+    """Goose's in-order sums keep only their one-at-a-time copy on a board:
+    the blocked copy's condition is false, the rest of the loop is as Goose
+    wrote it, and other loop shapes are left alone."""
+    src = tmp_path / "s.goose"
+    src.write_text("var A: f32[64] = [0.5; 64];\n"
+                   "var B: f32[64] = [0.25; 64];\n"
+                   "fn dot() -> f32 {\n"
+                   "    var s: f32 = 0.0;\n"
+                   "    for k in 64 { s += A[k] * B[k]; }\n"
+                   "    return s;\n"
+                   "}\n"
+                   "fn main() { print(dot()); }\n", encoding="utf-8")
+    out = tmp_path / "s.c"
+    raw = mg.generate_program(src, out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    blocked = re.findall(r"/\* loop shape: sum terms in blocks of \d+ \*/\n *while \((.+)\) \{", raw)
+    assert blocked, "the compiler no longer restates this sum (implementation.md §6.12)"
+    assert mg.SUMS_MARK in c
+    for cond in blocked:
+        assert f"while (0 && ({cond})) {{" in c
+    assert "sum terms in blocks of" not in re.sub(r".*run one at a time by microgoose.*", "", c)
+    assert mg.plain_sums(c) == c
+
+
+def test_plain_sums_leaves_other_shapes():
+    c = ("    /* loop shape: strip-mined by 4 */\n    while (n - i >= 4) {\n"
+         "    /* loop shape: trip count bounded by 4 */\n    for (int64_t t = 0; t < 4; t++) {\n")
+    assert mg.plain_sums(c) == mg.SUMS_MARK + c
+
+
+@needs_goose
 def test_runtime_version_matches_compiler(tmp_path):
     rt = tmp_path / "rt.c"
     mg.generate_runtime(rt)

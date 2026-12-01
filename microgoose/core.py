@@ -335,6 +335,35 @@ def own_globals(c: str) -> str:
     return GLOBALS_MARK + c
 
 
+SUMS_MARK = "/* microgoose: plain-sums applied */\n"
+SUMS_BLOCK = re.compile(
+    r"^( *)/\* loop shape: sum terms in blocks of (\d+) \*/\n\1while \((.+)\) \{$", re.M)
+
+
+def plain_sums(c: str) -> str:
+    """Run Goose's in-order sums one term at a time.
+
+    The compiler restates a float sum such as `for k in n { s += a[k] * b[k]; }`
+    as two copies of the loop (implementation.md §6.12): `while (8 or more
+    left) { 8 terms into a local array; add them to s in order }`, then the
+    rest one at a time. On a desktop the term loop vectorizes. The MCUs have
+    no vector float unit, so the array only adds a store and a load per term,
+    and on the ESP32s the block's 64-bit counters cost two compares a term,
+    where GCC counts the plain loop in 32 bits: the suite's matmul_f32 took
+    1.6 (H7) to 2.5 (WROOM) times as long as it does one term at a time
+    (docs/benchmarks/optimizations.md, section 6). Both copies run the same
+    body in the same order, so turning the first off leaves the second to
+    run every term, with the same values, the same rounding and the same
+    checks.
+    """
+    if SUMS_MARK in c[:400]:
+        return c
+    c = SUMS_BLOCK.sub(
+        r"\1/* loop shape: sum terms in blocks of \2, run one at a time by microgoose */\n"
+        r"\1while (0 && (\3)) {", c)
+    return SUMS_MARK + c
+
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -356,7 +385,7 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    out.write_text(fix32(own_globals(own_qnode(c, runtime=False))), encoding="utf-8")
+    out.write_text(fix32(plain_sums(own_globals(own_qnode(c, runtime=False)))), encoding="utf-8")
     return c
 
 

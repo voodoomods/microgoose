@@ -101,6 +101,7 @@ The C reference differs from Goose in these ways:
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
 | Periodic timer | `timer_every` (ESP32s: `esp_timer`, whose callbacks run in a task; H7: TIM5 interrupt) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority |
 | Contained faults | `thread_spawn_contained` | none: C can't contain a task's fault without ending the program, so the benchmark doesn't exist for C |
+| A float `x * y + z` | rounded after the multiply and again after the add: the generated C is compiled under `#pragma GCC optimize("fp-contract=off")` | GCC's default, `-ffp-contract=fast`: one rounding where the chip has a fused multiply-add. `matmul_f32` and `mandel_f32` use `madd.s` on the ESP32s and `vfma.f32` in `c-fpu`, and `mandel_f64` uses `vfma.f64` in `c-fpu` ([Optimizations, section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)) |
 
 The H7 C project has a second environment, `h743_fpu`. It is the same
 code built for the hardware double-precision FPU (`-mfpu=fpv5-d16

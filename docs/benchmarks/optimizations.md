@@ -1816,3 +1816,334 @@ and after
   the same work for them as on main, and a fault's cost moves with the
   build by as much as the change moves it. What makes them slower wasn't
   found.
+
+## 6. Indexed loops: `matmul_f32` and `heapsort`
+
+**Cause.** The new `tests/stress/loops_costs.goose` times the suite's
+`heapsort` and `matmul_f32`, copied from `bench.goose` as they are,
+beside C versions in `loops_costs.h`. Those start from `bench.c`'s code
+and add one of Goose's ingredients at a time. Each runs 15 times after 2
+warm-ups, in three rounds. On main (`8386400`) with the probe, the median
+of the 15 in µs, the range over the rounds where they differ:
+
+| `heapsort`, main | S3 | WROOM | H7 |
+|---|---|---|---|
+| Goose | 4,719 | 5,777 | 1,733–1,734 |
+| C as `bench.c`: `int` indexes | 2,539 | 2,912 | 821–822 |
+| `int64_t` indexes, computed as Goose computes `i64` | 4,482–4,486 | 4,884 | 1,242 |
+| `int` indexes, with the two bounds checks Goose keeps | 2,698 | 3,058 | 891–892 |
+| `int64_t` indexes and the two bounds checks | 3,921–3,922 | 4,474 | 1,672 |
+
+| `matmul_f32`, main | S3 | WROOM | H7 |
+|---|---|---|---|
+| Goose | 3,960 | 5,315 | 977 |
+| C as `bench/c` builds it: each multiply and add fused | 1,297 | 1,438 | 607 |
+| C, each operation rounded on its own, as Goose's | 1,715 | 1,987 | 613 |
+| – in blocks of 8, `int` counters | 2,562–2,566 | 3,102 | 967 |
+| – in blocks of 8, `int64_t` counters | 3,980 | 5,112 | 972 |
+| – one term at a time, `int64_t` counters | 1,696–1,697 | 1,968–1,969 | 612 |
+
+Each variant's result was the same as Goose's, in every line.
+
+- **`matmul_f32`: the loop shape.** Goose's C adds the sum's terms in
+  blocks of 8 (below). In C with `int` counters, that shape alone takes
+  1.49 times as long as the plain loop on the S3, 1.56 on the WROOM and
+  1.58 on the H7. With `int64_t` counters, as Goose's, it takes 2.32,
+  2.57 and 1.59 times: 3,980 µs on the S3, where Goose took 3,960, and
+  5,112 on the WROOM against 5,315. The plain loop takes the same with
+  `int64_t` counters as with `int`: 1,697 µs against 1,715 on the S3. So
+  on main, Goose's `matmul_f32` cost what the blocked shape costs.
+- **C fuses multiply and add.** `bench/c` is built with GCC's default,
+  `-ffp-contract=fast`, so `matmul_f32`'s `s += a * b` is one fused
+  multiply-add, rounded once: `madd.s` on the ESP32s, `vfma.f32` on the
+  H7. Goose's C is compiled under `#pragma GCC optimize("fp-contract=off")`:
+  Goose never fuses a `*` followed by a `+` (Goose's spec, section 7.12).
+  Rounding twice, C takes 1.32 times as long on the S3 (1,715 µs against
+  1,297), 1.38 on the WROOM and 1.01 on the H7. `mandel_f32` is fused
+  too, and on the H7 `mandel_f64`; [Methodology](methodology.md#c-benchc)
+  now says so.
+- **`heapsort`: 64-bit indexes.** In C, `int64_t` indexes, computed as
+  Goose's release C computes `i64`, take 1.77 times as long as `int` on
+  the S3, 1.68 on the WROOM and 1.51 on the H7. An `i64` takes two
+  registers on these 32-bit cores, and each compare or add two
+  instructions or more.
+- **The bounds checks.** Goose keeps two of `heapsort`'s
+  (`bench.goose` line 100). With `int` indexes they add 6.3% on the S3,
+  5.0% on the WROOM and 8.5% on the H7. With `int64_t` indexes they made
+  C faster on the ESP32s: 3,922 µs against 4,484 on the S3. In the S3's
+  build, that sift function has no call to the check's failure, and one
+  64-bit shift fewer: GCC seems to have proved from its callers that the
+  checks pass, and used the range they give. On the H7, GCC 7.2 made the
+  same C slower: 1,672 µs against 1,242.
+- **The rest of `heapsort`.** Goose takes 1.20 times as long as C with
+  `int64_t` indexes and the two checks on the S3, 1.29 on the WROOM and
+  1.04 on the H7. Goose's C has more in it: `sift_down` inlined into its
+  caller, the array reached through the globals' pointer, each compare's
+  result cast to `uint8_t`. What each of those costs isn't measured.
+
+Goose's release C, which the suite runs, has no overflow checks: its
+`i64` arithmetic wraps. The probe's first version (`4043dff`) also had C
+copies of the checks Goose emits in debug builds; they took 2.2 to 3.9
+times Goose's own time, so they weren't Goose's code, and the last
+version leaves them out (its logs are in the probes folder).
+
+**Change.** One commit, `20690cd`, in `microgoose/core.py`, for every
+board. Goose emits an in-order sum (`s += a[i] * b[i]` in a counted loop)
+in the shape its implementation notes call "sum terms in blocks of 8"
+(Goose's `implementation.md`, section 6.12): while 8 terms or more are
+left, a block computes 8 terms into a local array and then adds them to
+the sum in order; a second copy of the loop then runs the rest one term
+at a time. `plain_sums` turns the block's `while (cond)` into
+`while (0 && (cond))`, so the block never runs and the second copy runs
+every term. Both copies have the same body, so the terms, their order and
+every rounding are the same, and so is every result. The generated C
+keeps Goose's comment on the loop, with "run one at a time by microgoose"
+added, and a mark at the top of the file. In the suite, two loops change:
+`matmul`'s sum and `mat_check`'s, which isn't timed. The generated C of
+the suite differs from main's in those two loops and the mark, on every
+board, and nothing else. No other program in `tests/stress` has a sum in
+blocks, besides the probe, and of Goose's samples only `31_mini_doom`,
+which isn't in the conformance set.
+
+On the S3, main's block stores each product to the array on the stack
+and loads it back, and both of its 8-term loops count with a 64-bit
+counter: two compares and branches a term. With the change the inner
+loop is 8 instructions, counting down a 32-bit register.
+
+**The probe after the change.** Goose's `matmul_f32` took 1,969 µs on the
+WROOM and 612 to 613 on the H7: what C takes one term at a time with
+`int64_t` counters, rounding twice (1,969 and 612). On the S3 it took
+1,834 µs, against C's 1,697. The same Goose source took 1,688 µs in the
+suite's image and in the probe's first version, so on the S3 it moves by
+9% from one image to another. Code the change doesn't touch moved there
+too: Goose's `heapsort` took 4,846 µs against 4,719 on main (4,678
+against 4,746 in the first version), and C in blocks of 8 with `int`
+counters 2,536 to 2,540 against 2,562 to 2,566.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of the same length.
+
+- **S3.** Before:
+  [20261201T125250Z-s3-goose-8386400-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261201T125250Z-s3-goose-8386400-main).
+  After:
+  [20261201T125844Z-s3-goose-4043dff](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261201T125844Z-s3-goose-4043dff).
+- **WROOM.** Before:
+  [20261201T125844Z-esp32-goose-8386400-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261201T125844Z-esp32-goose-8386400-main).
+  After:
+  [20261201T125207Z-esp32-goose-4043dff](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261201T125207Z-esp32-goose-4043dff).
+  As in every WROOM run, each boot stops at `scale_2w` for lack of
+  memory (findings item 3).
+- **H7.** Before:
+  [20261201T130327Z-h7-goose-8386400-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261201T130327Z-h7-goose-8386400-main).
+  After:
+  [20261201T130756Z-h7-goose-4043dff](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261201T130756Z-h7-goose-4043dff).
+- **`4043dff`** is `20690cd` with the probe. Later commits change only
+  the probe, a docstring, results and docs.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,815 | 4,659 | 0.968 | 1.93 |
+| `mandel_f64` | 166,166 | 166,166 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 3,874 | 1,688 | 0.436 | 1.31 |
+| `queue_2000` | 2,753 | 2,809 | 1.020 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 222 | 219 | 0.986 | 2.70 |
+| `scale_1w` | 627,798 | 627,768 | 1.000 | 1.03 |
+| `scale_2w` | 323,010 | 323,024 | 1.000 | 1.03 |
+| `scale_4w` | 327,520 | 327,423 | 1.000 | 1.04 |
+| `scale_main` | 631,151 | 631,150 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 13 | 13 | 1.000 | 1.62 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 275 | 39 | 0.142 | 0.03 |
+| `fault_contained` | 366 | 346 | 0.945 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,614 | 5,541 | 0.987 | 1.94 |
+| `mandel_f64` | 171,324 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,432 | 8,425 | 0.999 | 1.08 |
+| `matmul_f32` | 4,976 | 1,961 | 0.394 | 1.37 |
+| `queue_2000` | 2,721 | 2,802 | 1.030 | 0.59 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 267 | 271 | 1.015 | 2.77 |
+| `scale_1w` | 653,125 | 653,128 | 1.000 | 1.04 |
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 751 | 751 | 1.000 | 3.07 |
+| `crc32` | 1,723 | 1,682 | 0.976 | 0.69 |
+| `heapsort` | 1,799 | 1,774 | 0.986 | 2.15 |
+| `mandel_f64` | 7,258 | 7,251 | 0.999 | 1.04 |
+| `mandel_f32` | 3,391 | 3,394 | 1.001 | 0.92 |
+| `matmul_f32` | 969 | 615 | 0.635 | 1.01 |
+| `queue_2000` | 4,411 | 4,361 | 0.989 | 2.37 |
+| `pingpong` | 9 | 9 | 1.000 | 1.12 |
+| `spawn_wait` | 107 | 106 | 0.991 | 1.13 |
+| `scale_1w` | 26,583 | 26,583 | 1.000 | 1.04 |
+| `scale_2w` | 26,700 | 26,700 | 1.000 | 1.04 |
+| `scale_4w` | 26,918 | 26,916 | 1.000 | 1.04 |
+| `scale_main` | 26,477 | 26,478 | 1.000 | 1.04 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 5 | 4 | 0.800 | 0.01 |
+| `fault_contained` | 129 | 129 | 1.000 | — |
+
+`matmul_f32` took the same time in every boot of each run, on every
+board.
+
+**Against the other implementations.** Medians in µs. Goose is after
+this change; the others are their latest runs, in [Results](results.md):
+
+| `matmul_f32` | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 | 1,688 | 1,292 | 3,339 | 2,080 | 701,836 |
+| WROOM | 1,961 | 1,432 | 3,608 | 3,126 | 829,481 |
+| H7 | 615 | 607 | 626 | 10,317 | 191,019 |
+
+| `heapsort` | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 | 4,659 | 2,420 | 3,661 | 2,872 | 593,805 |
+| WROOM | 5,541 | 2,857 | 4,212 | 4,856 | 1,125,490 |
+| H7 | 1,774 | 826 | 955 | 1,141 | 239,989 |
+
+H7's C is `c-fpu`. TinyGo's `matmul_f32` on the H7 uses software floating
+point.
+
+- **`matmul_f32`** now takes less time than Rust's and TinyGo's on every
+  board, and 1.31 times C's on the S3, 1.37 on the WROOM and 1.01 on the
+  H7. That's about what fusing saves C: rounding twice, C takes 1.32
+  times as long on the S3 and 1.38 on the WROOM (above).
+- **`heapsort`** takes 1.93, 1.94 and 2.15 times C's, and more than Rust's
+  and TinyGo's on every board. Rust indexes with `usize` and TinyGo with
+  `int`, both 32 bits on these cores; Goose's `i64` takes two registers.
+
+**Other movements.**
+- **`heapsort` and `crc32`: the same Goose, different machine code.** On
+  the ESP32s they're in the same C function as `matmul`, `compute_g`, and
+  the change's smaller loop changes how GCC compiles the whole function:
+  its stack frame offsets differ, and `heapsort`'s timed lines compile to
+  189 instructions on the S3 against 191 on main, and 188 on the WROOM
+  against 194. `heapsort` took 0.968 of main's time on the S3 and 0.987
+  on the WROOM, every boot's median the same within each run. `crc32`'s
+  code differs too, but its time didn't move there. On the H7, whose
+  images have no line information, `crc32` took 0.976 of main's time
+  and `heapsort` 0.986; there `main_g` holds the suite's compute code,
+  and it shrank by 120 bytes, the only function whose size changed.
+- **Placement.** Both versions' images were built again from one
+  worktree to compare them. Only `compute_g` (`main_g` on the H7) changed
+  size; every function after it sits 172 bytes lower on the S3, 196 on
+  the WROOM and 112 or 120 on the H7.
+  - **`queue_2000`** took 1.020 of main's time on the S3 (boot medians
+    2,743 to 2,755 µs on main, 2,802 to 2,813 after), 1.030 on the WROOM
+    (2,673 to 2,794, and 2,733 to 3,076) and 0.989 on the H7. Section 5
+    measured placement alone moving the H7's `queue_2000` between 4,179
+    and 4,411 µs.
+  - **`spawn_wait`** took 219 µs on the S3 against 222 (boot medians 218
+    to 220, and 219 to 225), 271 on the WROOM against 267, and 106 on the
+    H7 against 107.
+  - **`fault_contained` on the S3** took 346 µs against 366 on main (boot
+    medians 342.5 to 350, and 361.5 to 381.5).
+- **`timer_busy_wake` on the S3** went from 275 to 39 µs. Its boot
+  medians spread from 14 to 1,443.5 µs on main and from 14 to 945 after,
+  as in section 5.
+- **Free heap.**
+  - **S3:** the same as main up to `queue_2000`. After it, 8,602,447
+    bytes free in every boot, against 8,604,511 to 8,605,027 on main: 4
+    or 5 more of the queue node cache's 516-byte chunks, which it keeps
+    until reset. How many it takes depends on how many messages wait at
+    once.
+  - **WROOM:** the same up to `queue_2000`. After it, 127,256 to 129,836
+    bytes free, against 129,320 to 130,352 on main.
+  - **H7:** the same as main at every point, in every boot.
+- **Size.** The images are smaller by 160 bytes on the S3 (253,952 to
+  253,792), 208 on the WROOM (234,480 to 234,272) and 112 on the H7
+  (58,352 to 58,240), with the same static RAM.
+
+**Checks.**
+- **Results:** every benchmark's result matches C's, in every boot on
+  every board. `matmul_f32`'s result is the same as main's.
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3
+  and 21 of 21 on the WROOM, on the boards, and 22 of 22 on the H7 in
+  Renode (`--emulate`). None of those programs has a sum in blocks, so
+  they show only that nothing else changed. The rewrite is checked by
+  the suite's and the probe's results, and the unit tests.
+- **Stress programs**, against main built from a path of the same length:
+  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass on all
+    three boards. Every count matched what it should be; counts of wakes
+    moved, as they do with timing. With three players taking turns, a
+    broadcast woke a player out of turn 3,237 times on the S3 (main:
+    3,078) and 3,428 on the WROOM (main: 3,188).
+  - **`spawn_costs`** printed the same numbers as main on every board, to
+    the µs, and its `memset` check passed on the H7.
+  - **`abort_records`:** the H7's numbers match main's. On the S3, rounds
+    0 to 2 match main's, and round 3 started with 40 bytes more free. On
+    the WROOM, each round started with 96 bytes more free than main's,
+    and the free heap fell by the same bytes from round to round.
+  - **`spawn_reclaim`** ends where main does on every board, with main's
+    lowest free heap: 82,764 bytes below the start on the S3 and 66,168
+    on the WROOM.
+  - **`region_shrink`** ends with the same error as main on every board.
+- **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
+  `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
+  `test_fs.py` that needs a C compiler on the host and is skipped. Two
+  are new, in `test_fixes.py`: one builds a dot product with Goose and
+  checks that each block's loop is turned off and that a second pass
+  changes nothing; the other, that other loop shapes are left alone.
+- **Raw data.** Every probe, stress and conformance log behind this
+  section is in
+  [bench/results/probes/20261201-loops](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261201-loops).
+
+**The WROVER-E.** It runs the WROOM's image, with 8 MB of PSRAM. Its runs
+are in `bench/results/dev/`: 5 boots each, before
+([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T130740Z-esp32-goose-8386400-wrover-main))
+and after
+([`4043dff`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T130310Z-esp32-goose-4043dff-wrover)).
+
+| WROVER-E, medians | before (µs) | after (µs) | after ÷ before |
+|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 |
+| `crc32` | 3,702 | 3,702 | 1.000 |
+| `heapsort` | 5,614 | 5,544 | 0.988 |
+| `mandel_f64` | 171,324 | 171,317 | 1.000 |
+| `mandel_f32` | 8,432 | 8,425 | 0.999 |
+| `matmul_f32` | 4,976 | 1,961 | 0.394 |
+| `queue_2000` | 3,175 | 3,100 | 0.976 |
+| `pingpong` | 25 | 25 | 1.000 |
+| `spawn_wait` | 2,322 | 2,331 | 1.004 |
+| `scale_1w` | 657,083 | 657,073 | 1.000 |
+| `scale_2w` | 366,151 | 366,145 | 1.000 |
+
+- **Three boots of five ran every benchmark** after the change, and none
+  on main: in the others, ESP-IDF couldn't create `scale_4w`'s fourth
+  worker's task, as in sections 4 and 5. The change doesn't touch memory.
+  Why three got through isn't known, as with section 5's two.
+- **Checks.** Every result matches C's, in every boot. The board was
+  off the USB after these runs, so its stress programs and conformance
+  weren't run.
+
+**What it leaves.**
+- **`heapsort`:** 1.93 to 2.15 times C. In C, 64-bit indexes alone take
+  1.51 to 1.77 times as long. MicroGoose compiles the C Goose writes and
+  can't narrow its `i64`: whether an index fits in 32 bits is for the
+  Goose compiler to know. Rust and TinyGo index in 32 bits on these
+  cores.
+- **`matmul_f32` on the ESP32s:** 1.31 and 1.37 times C, which is C's
+  fused multiply-add. Goose never fuses a `*` and a `+`. A program can ask
+  for one rounding with `math`'s `mul_add`, but Goose's runtime fuses it
+  only where `__FMA__` or arm64 is defined, so on these boards it rounds
+  twice, though both chips have the instruction for `f32`, and the H7
+  for `f64`. MicroGoose could make it fused there; that isn't tried here,
+  and the suite doesn't call it.
+- **Goose's other restated loops.** "Strip-mined by N" blocks (Goose's
+  `implementation.md`, section 6.12) are left as Goose emits them. No
+  benchmark has one. Of Goose's samples, `07_sieve`, `12_huffman`,
+  `27_gfx_cube` and `28_physics_boxes` do, and `12_huffman` passes
+  conformance on every board. Their cost on these cores isn't
+  measured.

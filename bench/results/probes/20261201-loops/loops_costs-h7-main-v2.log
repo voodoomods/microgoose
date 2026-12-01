@@ -1,0 +1,69 @@
+[loops] loops-main 8386400
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\loops-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include loops_costs.h ~\Projects\microgoose\.claude\worktrees\loops-main\build\stage\loops_costs.goose
+[mg] loops_costs.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\loops-main\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]  11.0% (used 57512 bytes from 524288 bytes)
+Flash: [          ]   2.2% (used 45096 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 3.58 seconds =========================
+[mg] RTT console via ST-Link for up to 60s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 447 KB free)
+@meta cpu_mhz 400
+@meta probe loops_costs
+@p heapsort goose round 0 min 1882 med 1883 max 1883 check 3556262628
+@p heapsort c_ref round 0 min 821 med 821 max 822 check 3556262628
+@p heapsort c_i64 round 0 min 1201 med 1201 max 1202 check 3556262628
+@p heapsort c_i32_idx round 0 min 892 med 892 max 893 check 3556262628
+@p matmul_f32 goose round 0 min 969 med 969 max 970 check 5
+@p matmul_f32 c_ref_fma round 0 min 606 med 607 max 608 check 5
+@p matmul_f32 c_ref round 0 min 609 med 609 max 610 check 5
+@p matmul_f32 c_i32_b8 round 0 min 972 med 972 max 972 check 5
+@p matmul_f32 c_i64_ovf_b8 round 0 min 3733 med 3734 max 3735 check 5
+@p matmul_f32 c_i64_ovf round 0 min 1594 med 1595 max 1596 check 5
+@p heapsort goose round 1 min 1882 med 1883 max 1883 check 3556262628
+@p heapsort c_ref round 1 min 821 med 821 max 822 check 3556262628
+@p heapsort c_i64 round 1 min 1201 med 1201 max 1202 check 3556262628
+@p heapsort c_i32_idx round 1 min 892 med 892 max 893 check 3556262628
+@p matmul_f32 goose round 1 min 969 med 969 max 970 check 5
+@p matmul_f32 c_ref_fma round 1 min 606 med 607 max 608 check 5
+@p matmul_f32 c_ref round 1 min 609 med 610 max 610 check 5
+@p matmul_f32 c_i32_b8 round 1 min 972 med 972 max 972 check 5
+@p matmul_f32 c_i64_ovf_b8 round 1 min 3733 med 3734 max 3735 check 5
+@p matmul_f32 c_i64_ovf round 1 min 1594 med 1595 max 1595 check 5
+@p heapsort goose round 2 min 1883 med 1883 max 1884 check 3556262628
+@p heapsort c_ref round 2 min 820 med 821 max 822 check 3556262628
+@p heapsort c_i64 round 2 min 1201 med 1201 max 1202 check 3556262628
+@p heapsort c_i32_idx round 2 min 892 med 892 max 893 check 3556262628
+@p matmul_f32 goose round 2 min 969 med 969 max 970 check 5
+@p matmul_f32 c_ref_fma round 2 min 607 med 607 max 608 check 5
+@p matmul_f32 c_ref round 2 min 609 med 610 max 610 check 5
+@p matmul_f32 c_i32_b8 round 2 min 972 med 972 max 972 check 5
+@p matmul_f32 c_i64_ovf_b8 round 2 min 3733 med 3734 max 3735 check 5
+@p matmul_f32 c_i64_ovf round 2 min 1594 med 1595 max 1595 check 5
+@done
+
+[microgoose] program exited with code 0 (heap in use 17016)
+exit 0
