@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- On the STM32H7, reading the clock is six times as fast. `micros()` went
+  through `clock_gettime()`, which made three 64-bit divisions, in
+  software on this core: 305 cycles a read. The port now keeps the time
+  as seconds, microseconds and the cycles past them, and moves it forward
+  at each read with one 32-bit division: 51 cycles. `micros()`,
+  `clock_gettime()`, event times, `delay_ms()` and timed waits all read
+  it and give the values they gave before. `clock_1000` takes 0.169 of
+  its time, and 0.52 of C's. Benchmarks that time short spans with
+  `micros()` read a little shorter for it: `pingpong`'s mean went from
+  8.74 to 8.20 µs. `tests/stress/clock_costs.goose` times a read's parts
+  and checks the clock across the cycle counter's wraps, from a worker
+  and against a timer's interrupt.
 - In-order float sums are faster on every board. Goose's C adds such a
   sum's terms in blocks of 8, through a local array, a shape that
   vectorizes on a desktop. These chips have no vector float unit, so the

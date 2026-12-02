@@ -2147,3 +2147,226 @@ and after
   `27_gfx_cube` and `28_physics_boxes` do, and `12_huffman` passes
   conformance on every board. Their cost on these cores isn't
   measured.
+
+## 7. The H7's clock
+
+**Cause.** The new `tests/stress/clock_costs.goose` times 1,000 reads of
+the clock with the cycle counter, from Goose and from C, and on the H7
+the parts of a read, in C copies of the port's code that count cycles of
+their own (`clock_costs.h`). Each runs 15 times after 2 warm-ups, in
+three rounds. On main (`365c0d6`), cycles a read at 400 MHz, the range
+of the rounds' medians, and ns:
+
+| H7, main, a read | cycles | ns |
+|---|---|---|
+| Goose's `micros()` | 303–306 | 758–766 |
+| the port's `mg_micros()`, called from C | 304–307 | 761–768 |
+| the port's `clock_gettime()`, called from C | 279–280 | 698–700 |
+| the 64-bit count of cycles: interrupts masked, the counter read, its wraps counted | 24 | 60 |
+| – and `/ 400`, to µs: all of C's read (`bp_now_us`) | 96–97 | 240–243 |
+| – or `* 1000 / 400`, to ns: `clock_gettime()`'s first line | 125–126 | 313–315 |
+| – and `/ 1000000000`, `% 1000000000`: all of `clock_gettime()` | 267–268 | 668–671 |
+| – and `sec * 1000000 + nsec / 1000`: all of `mg_micros()` | 286–287 | 716–718 |
+| seconds, µs and cycles kept, moved forward with one 32-bit division, masked | 28 | 70 |
+| a base the tick would move, read without masking, one 32-bit division | 23 | 58 |
+
+- **Three 64-bit divisions.** `mg_micros()` called `clock_gettime()`,
+  which turned the count of cycles into nanoseconds and split those into
+  seconds and nanoseconds; `mg_micros()` then made microseconds of them
+  again. The Cortex-M7 divides 32 bits in hardware and 64 bits in
+  software: one such division costs 72 cycles here, and the three, with
+  the call, about 260 of the read's 305.
+- **C makes one.** `bench/c`'s `bp_now_us()` divides the same count by
+  400 and is done: 96 cycles in the probe, and 245 µs for the suite's
+  1,000 reads.
+- **None is needed.** Kept as seconds, the microseconds in the second
+  and the cycles past the microsecond, the time only moves forward by the
+  cycles since the last read, which fit 32 bits. The two last rows read
+  that way.
+
+**Change.** One commit, `6df7348`, in `ports/stm32h7/src/mg_h7.c`. The
+ESP32s' code doesn't change.
+
+- **The time is kept as it's asked for.** The port keeps seconds, the
+  microseconds in the second and the cycles past the microsecond. Every
+  read masks interrupts, takes the cycles the 32-bit counter has counted
+  since the last read, and moves the time forward with one 32-bit
+  division. The 1 ms tick reads it too, so the counter's wrap, every
+  10.74 s, is never missed, as before.
+- **Every clock reads it.** `micros()`, `clock_gettime()`, the times
+  interrupts stamp events with, and the count of cycles `delay_ms()` and
+  `nanosleep()` wait on. Each gives the value it gave before: the same
+  count of cycles, divided the same way.
+- **The counter's start.** The time is set to 0 where the counter is
+  started, in `main`. Before, a tick that came earlier had already read
+  the counter.
+- **Plain integers, not a struct.** The first version returned the three
+  numbers in a struct, and a read took 69 to 80 cycles. The port's code
+  is built with `-fno-tree-sra`, a workaround for an Xtensa GCC
+  miscompile that every board's build has ([Methodology](methodology.md#goose-benchgoosebenchgoose)),
+  and with it GCC kept the struct in memory. With the read inline and
+  the numbers in registers it takes 51. Those builds' logs weren't kept;
+  the probe's last two rows show the same code inline in a loop.
+- **Not taken: a read that doesn't mask interrupts.** In the probe it
+  takes 23 cycles against 28. It needs the tick to move its base, and a
+  second pass when the base moved under it. The masked read is the old
+  one's shape, and every read keeps it current.
+
+**The probe after the change** (`6df7348`), cycles a read:
+
+| H7, a read | main | after |
+|---|---|---|
+| Goose's `micros()` | 303–306 | 51 |
+| `mg_micros()`, called from C | 304–307 | 52–53 |
+| `clock_gettime()`, called from C | 279–280 | 71 |
+
+The C copies took what they took on main, to a cycle.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of the same length.
+
+- **Before:**
+  [20261202T013035Z-h7-goose-365c0d6-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T013035Z-h7-goose-365c0d6-main).
+- **After:**
+  [20261202T013159Z-h7-goose-6df7348](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T013159Z-h7-goose-6df7348).
+- **`6df7348`** holds this change's code. Later commits change only the
+  probe, a comment, results and docs.
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 751 | 127 | 0.169 | 0.52 |
+| `crc32` | 1,682 | 1,682 | 1.000 | 0.69 |
+| `heapsort` | 1,774 | 1,777 | 1.002 | 2.15 |
+| `mandel_f64` | 7,251 | 7,251 | 1.000 | 1.04 |
+| `mandel_f32` | 3,394 | 3,394 | 1.000 | 0.92 |
+| `matmul_f32` | 615 | 614 | 0.998 | 1.01 |
+| `queue_2000` | 4,361 | 4,412 | 1.012 | 2.40 |
+| `pingpong` | 9 | 8 | 0.889 | 1.00 |
+| `spawn_wait` | 106 | 104 | 0.981 | 1.11 |
+| `scale_1w` | 26,583 | 26,585 | 1.000 | 1.04 |
+| `scale_2w` | 26,700 | 26,703 | 1.000 | 1.04 |
+| `scale_4w` | 26,916 | 26,917 | 1.000 | 1.04 |
+| `scale_main` | 26,478 | 26,479 | 1.000 | 1.04 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 5 | 4 | 0.800 | 0.01 |
+| `fault_contained` | 129 | 128 | 0.992 | — |
+
+`clock_1000` took 127 µs in every boot, against 751 in every boot of
+main.
+
+**Against the other implementations.** Medians in µs, on the H7. Goose
+is after this change; the others are their latest runs, in
+[Results](results.md):
+
+| `clock_1000` | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| H7 | 127 | 245 | 40 | 1,004 | 1,520 |
+
+C is `c-fpu`. Goose's read now takes 0.52 of C's, which still makes its
+one 64-bit division. Rust's takes 40 ns: embassy's clock is a timer that
+counts microseconds (`time-driver-tim2`, `tick-hz-1_000_000`), so a read
+divides nothing.
+
+**Other movements.**
+- **Shorter because the clock is.** Every sample is the difference of
+  two reads of `micros()`, so it holds about one read's time, and a read
+  costs 0.64 µs less. `pingpong`'s mean
+  went from 8.74 to 8.20 µs a round trip, and its median from 9 to 8;
+  `spawn_wait` went from 106 to 104 µs, and `fault_contained` from 129 to
+  128. In `pingpong_costs`, which times the round trip with the cycle
+  counter, it took 7,965 ns on main and 7,992 after; its copy of the
+  suite's loop, timed with `micros()`, went from a mean of 8,729 ns to
+  8,121. So those are the measurement's own cost, not the round trip's.
+- **`queue_2000`** went from 4,361 to 4,412 µs (1.012), in every boot.
+  Its code is the same. Section 5 measured placement alone moving it
+  between 4,179 and 4,411 µs on this board.
+- **`heapsort`** went from 1,774 to 1,777 µs, and `matmul_f32` from 615
+  to 614, in every boot.
+- **Free heap.** 68 bytes less at the start, 8 of them static RAM, and
+  72 less from `queue_2000` on, in every boot. In one boot of five, the
+  heap after `fault_contained` was 16,512 bytes lower again: one
+  finished worker not yet freed when it was read, which can happen on
+  main too (findings, correctness item 2).
+- **Size.** The image is 240 bytes smaller (58,240 to 58,000), with 8
+  bytes more of static RAM (53,744 to 53,752).
+
+**Checks.**
+- **Results:** every benchmark's result matches C's, in every boot.
+- **The clock** (`clock_costs`'s checks, on main and on the change),
+  until 23 s after boot, so across two wraps of the counter:
+  - **Alone:** main read `micros()`, a count of cycles the probe keeps
+    for itself, and `clock_gettime()`, over and over until 19 s: 19.5
+    million times on the change, 6.1 million on main. No read went back,
+    `clock_gettime()` was never outside the `micros()` on either side of
+    it, and `micros()` never left the probe's own count by more than
+    3 µs.
+  - **Together:** for 4 s more, a worker read the clock the same way
+    (7.2 million times) while a 1 kHz timer's interrupt stamped 4,000
+    events and main took them. No read went back in either thread; no
+    event's time was before the last one's, or after the `micros()` read
+    once main had it.
+  - **`delay_ms(50)`** took 50,000 µs by `micros()` and 50,001 by the
+    probe's count (main: 50,001 and 50,002).
+- **Conformance:** `tests/conformance.py` passes 22 of 22 in Renode
+  (`--emulate`). Renode doesn't model the cycle counter, so the clock
+  stands still there, on main too: that run shows the port still builds
+  and runs every program, not that the clock is right.
+- **Stress programs**, against main built from a path of the same length:
+  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. In
+    `sync_stress`, which waits on `clock_gettime()`'s deadlines, none of
+    60 timed waits ended early, and the latest ended 1,002 µs after its
+    deadline (main: 1,001). With three players taking turns, a broadcast
+    woke no player out of turn (main: 4,458 times); every count matched
+    what it should be.
+  - **`spawn_costs`:** a spawn and wait took a median of 101 and 99 µs
+    in its two rounds (main: 102 and 103), timed with `micros()`. Its
+    `memset` check passed.
+  - **`abort_records`:** each round's cost is main's (496, 512, 1,024
+    and 0 bytes), and each round started with 20 bytes more free.
+  - **`spawn_reclaim`** ends 16 bytes below its start (main: 20), and
+    its lowest free heap was 16,704 bytes below the start in both.
+  - **`region_shrink`** ends with the same error as main. With 10
+    workers held it had 33,464 bytes free (main: 33,320), and its last
+    line counts 8 data stacks past the MPU's guard regions and 482,748
+    bytes in use (main: 9, and 499,344): one data stack fewer when the
+    last spawn was refused. Why isn't looked into.
+- **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
+  `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
+  `test_fs.py` that needs a C compiler on the host and is skipped.
+- **Raw data.** Every probe, stress and conformance log behind this
+  section is in
+  [bench/results/probes/20261202-clock](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-clock).
+
+**The ESP32s.** Their code is the same as main's, so they didn't run the
+suite again. They ran the probe once, on main, for what it measures:
+
+| a read, ns | S3 | WROOM |
+|---|---|---|
+| Goose's `micros()`, which is `esp_timer_get_time()` | 855 | 584 |
+| `clock_gettime(CLOCK_MONOTONIC)`, called from C | 1,798 | 1,634 |
+
+- **Two clocks.** `clock_gettime()` ran 68,756 µs ahead of `micros()` on
+  the S3 and 75,383 on the WROOM, and stayed there within 3 µs until
+  19 s: ESP-IDF's clock and `esp_timer`'s start apart. The probe's first
+  version took them for one clock, and its check failed at every read
+  there; the last holds them to their distance. No read went back on either board, in
+  either thread, and no event's time was out of order.
+- **`delay_ms(50)` came back early on the WROOM:** after 49,770 µs. On
+  the S3 it took 50,087. That is a fault of its own, in the findings
+  ([correctness item 9](findings.md#correctness-issues-found-while-measuring)),
+  and isn't fixed here.
+- **The H7 didn't run the probe's last version.** Its ST-Link stopped
+  answering after the runs above. The first version's check is the
+  stricter one where both clocks are one, as on the H7, and it passed
+  there on main and on the change.
+
+**What it leaves.**
+- **C's read** is now the slower one on the H7, by its one division.
+  `bench/c` is left as it is: it's the reference.
+- **A timer that counts microseconds** would need no division at all, as
+  Rust's read shows (40 ns against 127). Not tried here.
+- **`clock_gettime()` on the ESP32s** costs 1.6 to 1.8 µs a read,
+  against `micros()`'s 0.6 to 0.9. The runtime's timed waits read it.
+  Not looked into.
