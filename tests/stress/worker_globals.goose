@@ -9,7 +9,7 @@
 // global with a data stack of its own, the two ends, and one that spawns a
 // worker of its own. Each sends what it read and wrote back to main, which
 // checks the values and that its own globals never changed. The rounds
-// repeat, and the free heap must end where it started.
+// repeat, and after the first the free heap must end where it started.
 import mcu;
 
 var PAD0: u8[3000] = [1; 3000];
@@ -95,42 +95,51 @@ fn mine(round: i64) {
     }
 }
 
+var LOW: i64 = 0;
+
+fn one_round(n: i64) {
+    var id = thread_spawn(uses_none, 21);
+    expect("uses_none", qget<Res>(), 0, 42, 0);
+    thread_wait(id);
+    id = thread_spawn(uses_first);
+    expect("uses_first", qget<Res>(), 1, 8, 8);
+    thread_wait(id);
+    id = thread_spawn(uses_ends, 4);
+    expect("uses_ends", qget<Res>(), 2, 106, 4);
+    thread_wait(id);
+    id = thread_spawn(uses_array, 10);
+    expect("uses_array", qget<Res>(), 3, 528896, 15);
+    thread_wait(id);
+    id = thread_spawn(uses_dynamic);
+    expect("uses_dynamic", qget<Res>(), 4, 394, 4);
+    thread_wait(id);
+    id = thread_spawn(uses_pads);
+    expect("uses_pads", qget<Res>(), 5, 13000, 18);
+    let f = free_heap();
+    if f < LOW { LOW = f; }
+    thread_wait(id);
+    id = thread_spawn(spawner);
+    expect("spawner's worker", qget<Res>(), 2, 1007, 3);
+    expect("spawner", qget<Res>(), 6, 12, 1000);
+    thread_wait(id);
+    mine(n);
+}
+
 fn main() {
     NAME.append("abc");
+    // The first round makes the allocations that stay: the queue's nodes
+    // and the runtime's locks. A finished worker's native stack is freed
+    // when an idle task next runs, hence the waits.
+    LOW = free_heap();
+    one_round(0);
+    delay_ms(20);
     let start = free_heap();
     print("@start free ", start);
-    var low = start;
-    for round in ROUNDS {
-        var id = thread_spawn(uses_none, 21);
-        expect("uses_none", qget<Res>(), 0, 42, 0);
-        thread_wait(id);
-        id = thread_spawn(uses_first);
-        expect("uses_first", qget<Res>(), 1, 8, 8);
-        thread_wait(id);
-        id = thread_spawn(uses_ends, 4);
-        expect("uses_ends", qget<Res>(), 2, 106, 4);
-        thread_wait(id);
-        id = thread_spawn(uses_array, 10);
-        expect("uses_array", qget<Res>(), 3, 528896, 15);
-        thread_wait(id);
-        id = thread_spawn(uses_dynamic);
-        expect("uses_dynamic", qget<Res>(), 4, 394, 4);
-        let f = free_heap();
-        if f < low { low = f; }
-        thread_wait(id);
-        id = thread_spawn(uses_pads);
-        expect("uses_pads", qget<Res>(), 5, 13000, 18);
-        thread_wait(id);
-        id = thread_spawn(spawner);
-        expect("spawner's worker", qget<Res>(), 2, 1007, 3);
-        expect("spawner", qget<Res>(), 6, 12, 1000);
-        thread_wait(id);
-        mine(round);
-    }
-    // A finished worker's native stack is freed when an idle task next runs.
+    LOW = start;
+    for n in ROUNDS { one_round(n + 1); }
     delay_ms(20);
     let end = free_heap();
-    print("@end free ", end, " lowest ", low, " below_start ", start - low,
+    print("@end free ", end, " lowest seen ", LOW, " below_start ", start - LOW,
           " lost ", start - end);
     if end != start {
         FAILS += 1;
