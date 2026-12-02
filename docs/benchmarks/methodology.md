@@ -74,6 +74,7 @@ All implementations follow the same rules:
   - the task priorities and the stack sizes.
 
   The H7's C startup code copies the port's.
+
 - **Written the way someone fluent in the language would write it.** That
   means no deliberate pessimization, and no tuning a real program wouldn't
   get either.
@@ -333,6 +334,7 @@ fault_heap_delta`), which catches a leak per fault.
 
   `clock_1000` measures what a read costs, and every other result includes
   two reads.
+
 - **Repetitions and boots.** `bench/run.py` builds and flashes once, then
   resets the board `--boots` times (5 for the published runs). Each boot
   runs the whole suite. The report pools every sample from every boot, and

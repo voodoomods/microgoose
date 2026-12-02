@@ -128,6 +128,7 @@
   2,326): with 96 KB of data stacks for main, internal RAM had no room
   for the globals above the 64 KB kept free, so they still went to
   PSRAM.
+
 - Queue messages take their nodes from a cache (`mg_qnode.c`) on every
   board, in place of `malloc` and `free`, for nodes up to 128 bytes. The
   cache takes 512-byte chunks as it needs them, 8 at most (4 KB), and

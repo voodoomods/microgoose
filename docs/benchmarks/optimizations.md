@@ -52,6 +52,7 @@ without it.
   - its `jmp_buf` has no room for them.
 
   An abort in a contained worker returns through this pair.
+
 - **Fault report:** a fault while lazily stacking a task's FPU registers
   into a stack guard now counts as a native stack overflow, as the other
   stacking faults do.
@@ -437,6 +438,7 @@ starts 4 bytes past one (`0x08009ccc`).
   turn comes next, so the same order can come back at every turn. With
   main's order it goes in front, and the next turn ends the pattern.
   What that costs a program isn't measured.
+
 - **Stress programs**, against main built from a path of the same length.
   `abort_records` keeps each abort's message, which ends with the source
   file's absolute path, so its numbers change with the path's length.
@@ -810,6 +812,7 @@ The cache keeps its chunks from one run to the next.
   program that keeps more messages waiting than the cache holds pays it.
   How much of it is the cache's check isn't measured. On the H7, `malloc`
   itself is slower on the branch (see "What it leaves").
+
 - **A worker held after `queue_2000` on the H7: in 0 of 5 boots** (main: 4
   of 5), about 16.5 KB. It's the race in findings item 2, which this
   change doesn't touch. Section 2's runs held one in 5 of 5 boots.
@@ -853,6 +856,7 @@ The cache keeps its chunks from one run to the next.
   include the `qput`s that found their queue full, which free their node
   and try again: that's why more than 6,000 nodes came from `malloc` for
   being too large.
+
 - **Locks under load** (`sync_stress`, from section 2) passes on all three
   boards.
 - **Stress programs**, against main built from a path of the same length:
@@ -1227,6 +1231,7 @@ isn't one of the boards in [Results](results.md), so its runs are in
 
   Zeroing in its PSRAM costs about 47 ns a byte, against 31 on the S3.
   With the change, the probe's worker gets its globals from internal RAM.
+
 - **The suite doesn't.** 5 boots each, before
   ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T002958Z-esp32-goose-7bd4af2-wrover-main))
   and after
@@ -1248,6 +1253,7 @@ isn't one of the boards in [Results](results.md), so its runs are in
 
   `queue_2000`'s boot medians overlap (5,822 to 6,565 before, 6,267 to
   6,390 after).
+
 - **Why.** One more boot printed where each worker's globals landed
   ([run, with its `experiment.patch`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T005041Z-esp32-goose-0ab7aa1-wrover-globals-where)).
   - When the first worker started, 97,999 bytes of internal RAM were
@@ -1568,6 +1574,7 @@ suite's `queue_2000` and `spawn_wait` with counters in mg_sync
   At every length the fastest run took 2.7 to 2.8 ms, against 3.3 to 4.2
   at step 5. With 8 µs almost no lock slept, but two rounds had runs of
   7.4 and 7.6 ms. The change keeps 4 µs.
+
 - **`spawn_wait`** didn't meet at a mutex at all: in every build, 50
   spawns and waits made 50 condition waits and no lock found a mutex
   held.
@@ -1661,6 +1668,7 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
     16 µs. Main's `queue_2000` moved between 4,294 and 4,768, with boots
     of one run as far apart as 3,892 and 5,029; the change's stayed
     between 2,740 and 2,760.
+
   - **Not where the globals go.** One more run of each build, 5 boots,
     recorded where each worker's globals went (`globals_where.py`; in
     `bench/results/dev/`, named `-globals-where`, with the patch). In
@@ -1669,6 +1677,7 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
     benchmarks got PSRAM, the same 69 in every boot. With the record's
     code in, `spawn_wait` took 207 µs on main, 243 at step 5 and 238 with
     the change, and `fault_contained` 341, 421 and 445.5.
+
   - **Spawns of about 1.45 ms.** In the change's suite run, spawns 11 and
     19 took 1,451 to 1,469 µs, in three of the five boots. On main, the
     `--only threads` runs had three (1,439 to 1,456 µs), in two of six
@@ -1676,12 +1685,14 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
     globals went had none in any build. The extra 1.25 ms is about what
     zeroing the globals in PSRAM costs (section 4), but no run caught
     one, so that's a guess. They don't move the medians.
+
   - **`fault_contained` alone** (`--only faults`, 3 boots each) took 312
     µs on main and 381 with the change (1.221), every boot's median from
     312 to 313 and from 380.5 to 381
     ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034138Z-s3-goose-5856189-main-faults),
     [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034236Z-s3-goose-528e4b2-faults)).
     Its fastest fault took 369 µs, against 304 on main.
+
   - **A probe** (`faults_costs.goose`) times `fault_contained`'s spawn
     and wait, and the same with an empty worker, 50 times each after 5
     warm-ups, in three rounds, the spawn and the wait apart, with the
