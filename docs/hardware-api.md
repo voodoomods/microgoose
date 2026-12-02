@@ -308,9 +308,9 @@ on the ESP32s.
 
 - `CAN_LOOPBACK`: the controller hears its own frames and needs no ACK, so
   a board can check itself with no transceiver.
-  - ESP32s: pass the same pin as `tx` and `rx`. The frames go out on it as
-    well.
-  - H7: the frames go out on TX too, and RX is ignored.
+    - ESP32s: pass the same pin as `tx` and `rx`. The frames go out on it as
+      well.
+    - H7: the frames go out on TX too, and RX is ignored.
 - `CAN_LISTEN`: the controller receives frames, but never sends or
   acknowledges one. On the ESP32s it reads as error passive (REC 128):
   ESP-IDF sets that so a chip erratum can't send an error frame.
