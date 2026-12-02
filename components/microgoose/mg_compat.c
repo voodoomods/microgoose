@@ -171,8 +171,9 @@ static uint8_t *mg_alloc(size_t want) {
    its data stack was the first thing a spawn on a full board couldn't
    have, and the wait above freed the finished workers' native stacks in
    time for both. With MG_INTERNAL_FLOOR a spawn can run out at its native
-   stack first: in one boot of five, the suite's scale_4w found no block
-   for one, right after scale_2w's workers had ended. The firmware links
+   stack first: with 4 KB worker stacks, in one boot of ten, the suite's
+   scale_4w found no block for one while a worker that had just ended
+   still held its own. The firmware links
    with --wrap=pthread_create (CMakeLists.txt), so every pthread_create in
    the image comes through here. Only one that fails for lack of memory
    waits. */

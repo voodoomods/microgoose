@@ -11,7 +11,10 @@
 // What it shows on MicroGoose: the last spawn ends the program with
 // "cannot reserve data stack address space". Halving stops at
 // GS_REGION_MIN (1 MB), and MicroGoose's data stacks are 16 KB, so the
-// first refusal is fatal and no region ever shrinks.
+// first refusal is fatal and no region ever shrinks. The ESP32s can run out
+// at a worker's native stack first and end with "cannot create thread": the
+// S3, whose free_heap() counts PSRAM that a native stack can't use, and the
+// WROOM-32 since it gives data stacks all but 8 KB (MG_INTERNAL_FLOOR).
 import mcu;
 
 struct Hold { k: i64 }

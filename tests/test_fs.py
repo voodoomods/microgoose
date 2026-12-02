@@ -3,6 +3,7 @@
 """The board's file tree: the build side (core.py) and mg_fs.c itself, built
 for the PC. Run: python -m pytest tests"""
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -116,35 +117,133 @@ def test_own_qnode_refuses_unknown_runtime():
 
 
 # ---- own_globals ------------------------------------------------------------
-GLOBALS_BITS = """\
+# The parts of a generated program own_globals reads, in the compiler's
+# shapes: the globals pointer and its release, the struct, the code section
+# with two worker entries. noop uses no global; faulty uses BIG and, through
+# bump(), M.
+GLOBALS_C = """\
+static GS_TLS void *gs_gl;
+static void gs_thread_release(void) {
+    free(gs_gl);
+    gs_gl = NULL;
+}
+typedef struct { gs_i64 N_g; a100_u8 BIG_g; gs_i64 M_g; } gs_globals_t;
+static gs_globals_t gs_globals_main;
+#define GS_GL ((gs_globals_t *)gs_gl)
+static void noop_g(void);
+static gs_i64 bump_g(gs_i64 p0);
+static void faulty_g(gs_i64 p0);
+static void gs_tmain_noop_g(uint8_t *p);
+static void gs_tmain_faulty_g(uint8_t *p);
+
+/* ---- code ---- */
+static void noop_g(void) {
+    gs_out_bytes("{", 1);   /* a brace in a string is not code */
+}
+static gs_i64 bump_g(gs_i64 k_g) {
+    GS_GL->M_g = GS_GL->M_g + k_g;
+    return GS_GL->M_g;
+}
+static void faulty_g(gs_i64 a0) {
+    GS_GL->BIG_g.e[0] = (uint8_t)bump_g(a0);
+}
 static void gs_tmain_noop_g(uint8_t *p) {
     gs_stack_block(1);
     gs_gl = calloc(1, sizeof(gs_globals_t));
     if (!gs_gl) gs_panic("out of memory copying globals");
     noop_g();
 }
-
 static void gs_tmain_faulty_g(uint8_t *p) {
     gs_stack_block(1);
     gs_i64 a0 = *(gs_i64u *)p; p += 8;
     gs_gl = calloc(1, sizeof(gs_globals_t));
     if (!gs_gl) gs_panic("out of memory copying globals");
+    {
+        int64_t sz = *(gs_i64 *)p; p += 8; uint8_t *img = p; p += sz;
+        GS_MEMCPY(&GS_GL->BIG_g, img, (size_t)sz);
+    }
+    {
+        int64_t sz = *(gs_i64 *)p; p += 8; uint8_t *img = p; p += sz;
+        GS_MEMCPY(&GS_GL->M_g, img, (size_t)sz);
+    }
     faulty_g(a0);
+}
+static void gs_program_init(int argc, char **argv) {
+    gs_gl = &gs_globals_main;
 }
 """
 
 
-def test_own_globals_lets_the_port_allocate_every_workers_globals():
-    c = mg.own_globals(GLOBALS_BITS)
+def _entries(c: str) -> dict[str, str]:
+    """Each worker entry's body, as a board's build compiles it."""
+    board = re.sub(r"#else\n[^#]*#endif\n", "", c)
+    return dict(re.findall(r"^static void (gs_tmain_\w+)\(uint8_t \*p\) \{\n(.*?)^\}\n", board,
+                           re.M | re.S))
+
+
+def test_worker_globals_reads_each_entrys_globals():
+    assert mg.worker_globals(GLOBALS_C) == (
+        {"gs_tmain_noop_g": [], "gs_tmain_faulty_g": ["BIG_g", "M_g"]}, "")
+
+
+def test_own_globals_gives_each_worker_the_part_it_uses():
+    c = mg.own_globals(GLOBALS_C)
     assert c.startswith(mg.GLOBALS_MARK)
-    assert c.count("    gs_gl = mg_globals_alloc(sizeof(gs_globals_t));") == 2
-    # Only a board's build: the host build keeps calloc.
-    assert c.count("#ifdef MICROGOOSE\n") == 2
-    assert c.count("#else\n    gs_gl = calloc(1, sizeof(gs_globals_t));\n#endif\n") == 2
-    # Each thread entry still reserves its stacks first and checks the result.
-    body = c[c.index("gs_tmain_noop_g"):]
-    assert body.index("gs_stack_block(1);") < body.index("mg_globals_alloc") \
-        < body.index('gs_panic("out of memory copying globals")')
+    entries = _entries(c)
+    # A worker that uses no global allocates nothing.
+    assert "gs_gl = MG_GL_NONE;" in entries["gs_tmain_noop_g"]
+    assert "mg_gl_part" not in entries["gs_tmain_noop_g"]
+    # One that uses some takes the bytes from its first to its last.
+    assert ("size_t lo = MG_GL_LO(BIG_g), hi = MG_GL_HI(BIG_g);\n"
+            "        MG_GL_ADD(lo, hi, M_g);\n        mg_gl_part(lo, hi);") \
+        in entries["gs_tmain_faulty_g"]
+    # Each still reserves its stacks first and checks the pointer after.
+    for body in entries.values():
+        assert body.index("gs_stack_block(1);") < body.index("#ifdef MICROGOOSE") \
+            < body.index('gs_panic("out of memory copying globals")')
+    # The release frees what the entry allocated, not the pointer it set.
+    board = re.sub(r"#else\n[^#]*#endif\n", "", c)
+    assert "    free(mg_gl_block);\n    mg_gl_block = NULL;\n    gs_gl = NULL;\n" in board
+    assert "calloc(1, sizeof(gs_globals_t))" not in board
+    assert c.index("static GS_TLS void *mg_gl_block;") < c.index("static void gs_thread_release(")
+    assert c.index("#define GS_GL ") < c.index("static void mg_gl_part(") < c.index("/* ---- code ---- */")
+    # Only a board's build: the host build keeps the compiler's calloc and free.
+    host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#else\n", "", c)
+    assert host.count("    gs_gl = calloc(1, sizeof(gs_globals_t));\n") == 2
+    assert "    free(gs_gl);\n" in host
+
+
+def test_a_worker_keeps_a_whole_copy_where_the_c_disagrees():
+    """An entry's set of globals is taken only where the C agrees with it."""
+    # a function the entry reaches uses a global the entry doesn't name
+    extra = GLOBALS_C.replace("return GS_GL->M_g;", "return GS_GL->M_g + GS_GL->N_g;")
+    fields, why = mg.worker_globals(extra)
+    assert why == "" and fields == {"gs_tmain_noop_g": [], "gs_tmain_faulty_g": None}
+    out = mg.own_globals(extra)
+    assert "mg_gl_part(0, sizeof(gs_globals_t));" in _entries(out)["gs_tmain_faulty_g"]
+    assert "gs_gl = MG_GL_NONE;" in _entries(out)["gs_tmain_noop_g"]
+    # a function that takes the globals whole
+    whole = GLOBALS_C.replace("    return GS_GL->M_g;", "    use(GS_GL);\n    return GS_GL->M_g;")
+    assert mg.worker_globals(whole)[0]["gs_tmain_faulty_g"] is None
+    # a function named in a table outside the code reaches every entry
+    table = GLOBALS_C.replace("/* ---- code ---- */", "static void *table[] = { bump_g };\n"
+                              "/* ---- code ---- */")
+    fields, why = mg.worker_globals(table)
+    assert why == "" and fields == {"gs_tmain_noop_g": None, "gs_tmain_faulty_g": ["BIG_g", "M_g"]}
+    # the same name in a comment or a string is not a mention
+    quiet = GLOBALS_C.replace("/* ---- code ---- */", "/* bump_g */ static const char *s = \"bump_g\";\n"
+                              "/* ---- code ---- */")
+    assert mg.worker_globals(quiet)[0]["gs_tmain_noop_g"] == []
+    # the pointer used anywhere else, or code in a shape not expected: every
+    # worker keeps a whole copy, and the build says why
+    for odd in (GLOBALS_C.replace("static void noop_g(void) {\n", "static void noop_g(void) {\n"
+                                  "    keep(gs_gl);\n"),
+                GLOBALS_C.replace("static void noop_g(void) {\n", "static int table[] = { 1 };\n"
+                                  "static void noop_g(void) {\n"),
+                GLOBALS_C.replace("#define GS_GL ", "static void *peek(void) { return gs_gl; }\n"
+                                  "#define GS_GL ")):
+        fields, why = mg.worker_globals(odd)
+        assert why and all(v is None for v in fields.values())
 
 
 def test_own_globals_leaves_a_program_without_workers_alone():
@@ -153,7 +252,7 @@ def test_own_globals_leaves_a_program_without_workers_alone():
 
 
 def test_own_globals_is_idempotent():
-    once = mg.own_globals(GLOBALS_BITS)
+    once = mg.own_globals(GLOBALS_C)
     assert mg.own_globals(once) == once
 
 
@@ -161,6 +260,9 @@ def test_own_globals_refuses_an_allocation_it_does_not_know():
     with pytest.raises(SystemExit):
         mg.own_globals("    gs_gl = (gs_globals_t *)calloc(1, sizeof(gs_globals_t)) ;\n"
                        "    x = calloc(1, sizeof(gs_globals_t));\n")
+    # an entry whose globals pointer isn't declared or released where expected
+    with pytest.raises(SystemExit):
+        mg.own_globals(GLOBALS_C.replace("    free(gs_gl);\n", "    release(gs_gl);\n"))
 
 
 # ---- collect_data / write_fs_image -------------------------------------------
