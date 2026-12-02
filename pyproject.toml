@@ -5,17 +5,20 @@ build-backend = "hatchling.build"
 [project]
 name = "microgoose"
 dynamic = ["version"]
-description = "Run Goose language programs on microcontrollers: ESP32, ESP32-S3 and STM32H7."
+description = "The Goose programming language on microcontrollers: native firmware for ESP32, ESP32-S3 and STM32H7."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 authors = [{ name = "VoodooMods" }]
-keywords = ["goose", "embedded", "microcontroller", "esp32", "esp32-s3", "stm32", "firmware", "compiler"]
+keywords = ["goose", "goose-lang", "embedded", "microcontroller", "firmware", "esp32", "esp32-s3", "esp-idf",
+            "stm32", "stm32h7", "freertos", "iot", "mqtt", "ota", "can-bus", "compiler", "platformio"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "Natural Language :: English",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
@@ -27,6 +30,7 @@ classifiers = [
     "Programming Language :: C",
     "Topic :: Software Development :: Compilers",
     "Topic :: Software Development :: Embedded Systems",
+    "Topic :: System :: Hardware",
 ]
 dependencies = [
     "platformio>=6.1.16,<7",
@@ -34,11 +38,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/voodoomods/microgoose"
-Documentation = "https://github.com/voodoomods/microgoose/tree/main/docs"
+Homepage = "https://microgoose.dev"
+Documentation = "https://microgoose.dev"
 Source = "https://github.com/voodoomods/microgoose"
 Issues = "https://github.com/voodoomods/microgoose/issues"
-Changelog = "https://github.com/voodoomods/microgoose/blob/main/CHANGELOG.md"
+Changelog = "https://microgoose.dev/changelog/"
 
 [project.scripts]
 microgoose = "microgoose.cli:main"

@@ -1,3 +1,11 @@
+---
+description: >-
+  How to develop MicroGoose: set up a checkout, what CI checks on every pull
+  request, licence headers, testing on boards and emulators, the release
+  process and the repository layout.
+seo_title: "Contributing to MicroGoose: setup, CI and releases"
+---
+
 # Contributing
 
 ## Development setup
@@ -90,4 +98,5 @@ Version tags are protected: they can't be moved or deleted.
 | `ports/stm32h7/` | STM32H743 port (FreeRTOS) |
 | `ports/nano/` | AVR build probe (not a working port) |
 | `tests/` | unit tests, host 32-bit check, board conformance |
-| `docs/` | this site |
+| `docs/` | this site (`mkdocs.yml` configures it) |
+| `overrides/` | the site's page head: titles, social cards and structured data for search engines |

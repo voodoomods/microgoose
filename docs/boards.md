@@ -1,3 +1,11 @@
+---
+description: >-
+  Boards MicroGoose supports: ESP32-S3, ESP32 WROOM-32 and WROVER-E on ESP-
+  IDF, and STM32H743 on FreeRTOS. Memory, consoles, overflow guards, QEMU
+  and Renode emulation, Velxio, and adding a board.
+seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
+---
+
 # Boards
 
 | Target | Board | Console | Guards | Notes |

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The documentation at [microgoose.dev](https://microgoose.dev) has a
+  logo, a new home page, and new pages for engineering teams evaluating
+  MicroGoose, its security model, questions and answers, and this
+  changelog. Each page has its own search description, title and social
+  preview. `SECURITY.md` says how to report a vulnerability.
 - The root `mg.py` is gone. Run `microgoose` after `pip install -e .`, or
   `python -m microgoose` from the checkout without installing.
 - On the STM32H7, reading the clock is six times as fast. `micros()` went
