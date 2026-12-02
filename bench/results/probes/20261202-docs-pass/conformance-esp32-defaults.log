@@ -1,0 +1,16 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\03_strings.goose
+[mg] 03_strings.goose: 16 data stacks, 16 main regions, 0 per worker; 16 KB each -> 257 KB for main
+03_strings       FAIL  exit 1                                   differing lines:  25  app 253 KB  (50s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\23_mandelbrot_threads.goose
+[mg] 23_mandelbrot_threads.goose: 8 data stacks, 9 main regions, 2 per worker; 16 KB each -> 144 KB for main
+23_mandelbrot_threads FAIL  exit 1                                   differing lines:  37  app 215 KB  (58s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\32_pool_worker_snapshots.goose
+[mg] 32_pool_worker_snapshots.goose: 5 data stacks, 5 main regions, 9 per worker; 16 KB each -> 80 KB for main
+32_pool_worker_snapshots FAIL  exit 1                                   differing lines:   2  app 212 KB  (25s)
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\25_serialize.goose
+[mg] embedding 1 file(s) (3 KB) in the board's file tree
+[mg] 25_serialize.goose: 25 data stacks, 26 main regions, 0 per worker; 8 KB each -> 209 KB for main
+25_serialize     FAIL  Guru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled. differing lines:  16  app 226 KB  (26s)
+
+summary: 03_strings=FAIL, 23_mandelbrot_threads=FAIL, 32_pool_worker_snapshots=FAIL, 25_serialize=FAIL
+exit 1

@@ -48,12 +48,12 @@ with no board at all.
 output until the program exits:
 
 ```text
-[microgoose] starting Goose program (free heap 298284, internal 378892, psram 0)
+[microgoose] starting Goose program (free heap 8771487, internal 385575, psram 8385912)
 hello from Goose on a microcontroller
 p = 3,4  sum_to(10) = 55
 pushed 100 squares, last 9801
 
-[microgoose] program exited with code 0 (free heap 244712)
+[microgoose] program exited with code 0 (free heap 8718007)
 ```
 
 ## Commands

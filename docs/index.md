@@ -131,10 +131,10 @@ files, stdin, JSON, a ray tracer, threads, and C called from Goose.
 
 | Board | Core | Samples that run and match | App size | Overflow guard | Threads |
 |---|---|---|---|---|---|
-| ESP32-S3 | 2× Xtensa LX7, 240 MHz, 8 MB PSRAM | **24 / 24** | 185–250 KB | hardware watchpoints | both cores |
-| ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 163–217 KB | hardware watchpoints | both cores |
-| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 163–217 KB | hardware watchpoints | both cores |
-| STM32H743 | Cortex-M7, 400 MHz, hardware FPU | **22 / 22** | 41–81 KB | MPU regions | one core, FreeRTOS |
+| ESP32-S3 | 2× Xtensa LX7, 240 MHz, 8 MB PSRAM | **24 / 24** | 214–279 KB | hardware watchpoints | both cores |
+| ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 200–253 KB | hardware watchpoints | both cores |
+| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 200–253 KB | hardware watchpoints | both cores |
+| STM32H743 | Cortex-M7, 400 MHz, hardware FPU | **22 / 22** | 38–78 KB | MPU regions | one core, FreeRTOS |
 
 The samples a board skips need more RAM than it has;
 [Findings](findings.md#conformance) lists them. Each board's details are in
@@ -160,10 +160,10 @@ better):
     |---|---|---|---|
     | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
     | CRC-32 | **0.90** | **0.89** | **0.69** |
-    | Typed queue, 2,000 messages | **0.81** | **0.59** | 2.40 |
+    | Typed queue, 2,000 messages | **0.81** | **0.62** | 2.32 |
     | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
     | Heapsort | 1.93 | 1.94 | 2.15 |
-    | Spawn and join a worker | 2.70 | 2.77 | 1.11 |
+    | Spawn and join a worker | 1.89 | 2.22 | **0.69** |
 
 Where Goose is slower, the gap is published with it, with what is known
 of its cause. Heapsort takes about twice C's time on every board: Goose
@@ -172,8 +172,9 @@ indexes arrays with 64-bit integers, and in C, 64-bit indexes alone take
 multiply's remaining gap is C's fused multiply-add, which Goose doesn't
 emit. The [methodology](benchmarks/methodology.md)
 says how each number is taken, the [results](benchmarks/results.md) link
-every run's raw data, and the [optimizations](benchmarks/optimizations.md)
-log what each change gained and cost.
+every run's raw data, the [optimizations](benchmarks/optimizations.md)
+log what each change gained and cost, and the
+[report](benchmarks/report.md) sums it up.
 
 ## Where it fits
 

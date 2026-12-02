@@ -25,6 +25,7 @@ Key facts:
 
 ## Benchmarks
 
+- [Report](https://microgoose.dev/benchmarks/report/): before and after the performance work, against C, Rust, TinyGo and MicroPython, with costs and limits
 - [Methodology](https://microgoose.dev/benchmarks/methodology/): MicroGoose vs C, Rust (Embassy), TinyGo, MicroPython on the same boards
 - [Results](https://microgoose.dev/benchmarks/results/): medians, p99 and maxima with raw data
 - [Findings](https://microgoose.dev/benchmarks/findings/): where Goose matches, leads and trails C

@@ -187,8 +187,10 @@ def languages(m: dict) -> str:
 def progress(m: dict) -> str:
     """Each optimized benchmark's ratio to C at perf-baseline and now."""
     rows = [(n, t) for n in ["queue_2000", "pingpong", "spawn_wait", "matmul_f32"]
-            for t in ["s3", "esp32", "h7"]] + [("mandel_f64", "h7")]
+            for t in ["s3", "esp32", "h7"]] + [("mandel_f64", "h7"), ("clock_1000", "h7"),
+                                               ("timer_idle_wake", "s3"), ("timer_idle_wake", "esp32")]
     short = {"s3": "S3", "esp32": "WROOM-32", "h7": "H743"}
+    names = {**NAMES, "timer_idle_wake": "Timer wake, idle"}     # a row only this chart has
     refs = {t: ref for t, _, ref in BOARDS}
     W, L, R, top, rh = 880, 260, 740, 92, 24
     bottom = top + rh * len(rows)
@@ -204,7 +206,7 @@ def progress(m: dict) -> str:
     for i, (n, t) in enumerate(rows):
         y = top + rh * i + rh / 2
         if n != prev:
-            b.append(f'<text x="0" y="{y + 4.5:.1f}" font-weight="600">{escape(NAMES[n])}</text>')
+            b.append(f'<text x="0" y="{y + 4.5:.1f}" font-weight="600">{escape(names[n])}</text>')
             prev = n
         b.append(f'<text class="sub" x="{L - 12}" y="{y + 4.5:.1f}" text-anchor="end">{short[t]}</text>')
         c = m[t].get(refs[t], {}).get(n)
@@ -215,9 +217,9 @@ def progress(m: dict) -> str:
         rb, rn = before / c, now / c
         b.append(f'<line x1="{sc(rb):.1f}" y1="{y:.1f}" x2="{sc(rn):.1f}" y2="{y:.1f}" '
                  f'stroke="var(--before)" stroke-width="2"/>')
-        tip = f"{NAMES[n]}, {short[t]}, perf-baseline: {fmt(rb)}"
+        tip = f"{names[n]}, {short[t]}, perf-baseline: {fmt(rb)}"
         b.append(marker("circle", sc(rb), y, "before", tip, 4.5))
-        b.append(marker("circle", sc(rn), y, "s2", f"{NAMES[n]}, {short[t]}, now: {fmt(rn)}"))
+        b.append(marker("circle", sc(rn), y, "s2", f"{names[n]}, {short[t]}, now: {fmt(rn)}"))
         b.append(f'<text x="{W}" y="{y + 4.5:.1f}" text-anchor="end">{fmt(rb)} → {fmt(rn)}</text>')
     b.append(f'<text class="sub" x="0" y="{bottom + 40}">Source: bench/results, drawn by bench/charts.py. '
              f'What each change did is in Optimizations.</text>')

@@ -63,7 +63,11 @@ goose runtime error: data stack overflow (the 16384-byte data stack at 0x3ffbc84
 ```
 
 The canary is best-effort: it reports an overflow after the fact rather than
-stopping the store. [Findings](findings.md#what-would-make-this-first-class)
+stopping the store. A program that reads past the end of such a stack
+before the next check can crash on what it finds there. The canary's
+bytes are `0xA5`, so on an ESP32 a `LoadProhibited` panic at address
+`0xa5a5a5a5` points to a data stack that overflowed: raise `--reserve`.
+[Findings](findings.md#what-would-make-this-first-class)
 lists the compiler options that would make detection exact everywhere.
 
 ## The two source fixes

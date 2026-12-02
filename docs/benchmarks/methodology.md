@@ -336,8 +336,12 @@ fault_heap_delta`), which catches a leak per fault.
 - **The clock.** Every time comes from `micros()` (Goose) or `bp_now_us()`
   (C), at 1 µs resolution:
     - On the ESP32s both read `esp_timer_get_time()`.
-    - On the H7 both read the DWT cycle counter, extended to 64 bits. Goose's
-      `micros()` reads it through `clock_gettime()`.
+    - On the H7 both read the DWT cycle counter. C extends it to 64 bits
+      and divides. At the baseline Goose's `micros()` did the same through
+      `clock_gettime()`. Since
+      [Optimizations, section 7](optimizations.md#7-the-h7s-clock) the
+      port keeps the time as seconds, microseconds and cycles, and a read
+      makes one 32-bit division.
 
     `clock_1000` measures what a read costs, and every other result includes
     two reads.
