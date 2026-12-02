@@ -161,6 +161,7 @@ ESP32s, where ESP-IDF's components count too. Everything in the image
 sizes comes from the build logs kept with each run.
 
 **The WROOM can't run the suite's scaling benchmarks.**
+
 - **What fails:** in all 5 boots, the second worker of `scale_2w` failed to
   get a data stack, with 130 KB still free (`goose runtime error: cannot
   reserve data stack address space`).
@@ -231,6 +232,7 @@ one, against C's 0.52. On the WROOM, where Goose can't run a second
 worker, Rust and C are level at 0.55.
 
 **Size.**
+
 - **Image:** Rust's is smaller than C's on the ESP32s (102 KB against
   187 KB on the S3), since there is no ESP-IDF. On the H7 it's larger
   (46 KB against 22 KB).
@@ -293,6 +295,7 @@ which TinyGo runs at 240 MHz, `mandel_f64` is at 1.00.
 - **`queue_2000`.** It's behind C on the ESP32s, but not on the H7.
 
 **Timer wake-up.**
+
 - **Idle, ESP32s: a TinyGo bug.** With nothing else to run, a goroutine
   woken by the timer interrupt runs only when the scheduler's sleep ends:
   at the 100 ms receive timeout. So `timer_idle_wake` has a median of
@@ -308,6 +311,7 @@ which TinyGo runs at 240 MHz, `mandel_f64` is at 1.00.
 
 **TinyGo's multicore scheduler (`tinygo-cores`, S3).** `-scheduler=cores`
 runs goroutines on both cores:
+
 - **Scaling.** 2 workers take 0.51 times as long as one, against C's 0.52.
 - **Timer wake-up.** The idle timer wakes in 13 µs.
 - **`timer_busy` gets no tick at all.** All 1,010 receives time out, in 5
@@ -324,6 +328,7 @@ runs goroutines on both cores:
 
 **Problems the H7 run ran into.** These are TinyGo's, and the board code
 works around them (`board_h7.go`):
+
 - **The RTT console was corrupted.** TinyGo's RTT control block is in
   cached memory, and the CPU's write offset shares a cache line with the
   debugger's read offset. An MPU region makes the block uncached.
@@ -339,6 +344,7 @@ works around them (`board_h7.go`):
     `results/dev`.
 
 **Memory and size.**
+
 - **Image:** smaller than C's on the ESP32s (83 KB against 187 KB on the
   S3), larger on the H7 (83 KB against 22 KB).
 - **Static RAM:** about the same as C's (78 KB against 78 KB on the S3).
@@ -434,6 +440,7 @@ integers, isn't measured.
     way, and a `gc.collect()` every 300 rounds keeps it flat.
 
 **Timer wake-up.**
+
 - **Idle.** 169 µs on the H7, where the callback is a hard interrupt. On
   the ESP32s it's 497 µs (S3) and 1,349 µs (WROOM), measured from the soft
   callback, so the time from the interrupt to the callback isn't in them.
@@ -455,6 +462,7 @@ integers, isn't measured.
 and `scale_4w` take as long as `scale_1w` on every board.
 
 **Garbage collection.** A probe (not in the suite) timed it:
+
 - *H7:* a collection takes 1.1 ms on the full 494 KB heap and 0.95 ms on
   an empty one. The longest pause in a loop that allocates floats is the
   same 1.1 ms.
@@ -465,6 +473,7 @@ and `scale_4w` take as long as `scale_1w` on every board.
 consistent from boot to boot: each compute benchmark's boot medians are
 within 0.5% of each other, except `matmul_f32` on the WROOM. Between
 builds, though, they move:
+
 - *An A/B test on the S3,* with firmware that runs only the compute
   benchmarks: deleting the CRC buffer and the sort array once they're
   used (two `del` lines) makes `mandel_f64` 1.74 s instead of 2.06 s, and
@@ -484,6 +493,7 @@ builds, though, they move:
   ordinary code would. What makes live arrays cost 6–27% in later code on the ESP32s, and not on the H7, wasn't found.
 
 **Memory and size.**
+
 - **Image.** 321 KB on the H7, 1.73 MB on the ESP32s, where MicroPython's
   default build includes WiFi and Bluetooth (`CONFIG_BT_ENABLED`).
 - **Static RAM.** 53 KB on the S3 and 58 KB on the WROOM. On the H7 it's

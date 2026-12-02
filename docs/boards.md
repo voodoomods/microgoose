@@ -121,6 +121,11 @@ all showing on the canvas. Velxio runs the firmware in its own QEMU, so
 timing is approximate, and a PWM pin at 100% duty (held high, its wave
 stopped) shows as off.
 
+<figure class="mg-shot" markdown>
+![The MicroGoose dimmer example in Velxio: a potentiometer read by the ESP32's ADC sets an LED's PWM brightness and a servo's angle, and the serial monitor prints the knob's position](assets/velxio-dimmer.webp){ width="1600" height="884" loading=lazy }
+<figcaption>The <code>velxio/dimmer</code> example: the ADC reads the knob, and PWM drives the LED and the servo.</figcaption>
+</figure>
+
 ## Not supported: Arduino Nano (ATmega328P)
 
 Stock Goose needs 64-bit `double`, assumes 8-byte pointers, and needs more

@@ -111,7 +111,11 @@ def missing(r: dict, name: str) -> str:
     return "not run"
 
 
-def board_table(target: str, rs: list[dict]) -> list[str]:
+def latest_runs(rs: list[dict]) -> tuple[dict, dict, dict]:
+    """The run each column shows on one board: the latest of each key, with
+    groups run alone (--only) filling in what it didn't get to. Returns
+    (latest, parts, borrowed): columns, the group runs behind them, and which
+    (column, benchmark) cells came from a group run."""
     latest, parts = {}, {}
     for r in rs:                       # sorted by time: the last one of each key wins
         if r["env"].get("only"):
@@ -129,6 +133,11 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
                 if not n.startswith("_") and n not in base["summary"]:
                     base["summary"][n] = v
                     borrowed[(k, n)] = r
+    return latest, parts, borrowed
+
+
+def board_table(target: str, rs: list[dict]) -> list[str]:
+    latest, parts, borrowed = latest_runs(rs)
     cols = sorted(latest, key=lambda k: (not k.startswith("goose"), not k.startswith("c"), k))
     ref = next((latest[k] for k in cols if k == "c"), None)
     lines = [f"### {BOARDS[target]}", ""]
@@ -232,7 +241,12 @@ def render() -> str:
              f"was at [`perf-baseline`](methodology.md#the-phases) is `{BASELINE}` (revision "
              f"`{BASELINE_REV}`), and `goose` is its latest run where there is a newer one. "
              "[Methodology](methodology.md) defines each benchmark; each run's folder holds its "
-             "raw console output, every sample, its build log and its configuration.", ""]
+             "raw console output, every sample, its build log and its configuration.", "",
+             "Drawn from the same runs by `bench/charts.py`; the tables below hold every figure.",
+             "", '<figure class="mg-chart" markdown="0">',
+             '--8<-- "docs/benchmarks/charts/vs-c.svg"', "</figure>", "",
+             '<figure class="mg-chart" markdown="0">',
+             '--8<-- "docs/benchmarks/charts/languages-s3.svg"', "</figure>", ""]
     for t in BOARDS:
         tr = [r for r in rs if r["env"]["target"] == t]
         if tr:
