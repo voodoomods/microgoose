@@ -44,6 +44,12 @@ user does and running the docs' commands as written.
   not the one remembered for its name, which happens after its flash is
   erased: OpenSSH's `REMOTE HOST IDENTIFICATION HAS CHANGED` gave no way
   on. The networking page covers it too.
+- The benchmark charts and the pipeline diagram draw their own background
+  when they are shown as images. On PyPI's white page, a visitor whose
+  system is in dark mode got a chart's dark-mode colours: its title and
+  labels were light text on white, all but invisible. The first chart's
+  footnote no longer says the WROOM-32 can't start the 2-worker run, which
+  it runs.
 - CI takes the first steps of Getting started on installs like a new
   user's: on Windows with the command off `PATH`, and on Ubuntu's own
   Python with pipx and with a virtual environment. Its emulator jobs run
