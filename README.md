@@ -198,7 +198,7 @@ git clone https://github.com/voodoomods/microgoose && cd microgoose
 pip install -e . -r requirements-dev.txt
 microgoose run examples/hello.goose     # builds in the checkout; `python -m microgoose` works uninstalled
 python -m pytest && ruff check .
-mkdocs serve                            # the documentation site, locally
+mkdocs serve                            # the documentation site, locally 
 ```
 
 `main` only takes changes through pull requests that pass CI. CI runs lint,
