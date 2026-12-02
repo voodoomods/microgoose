@@ -967,17 +967,39 @@ void mg_timer_stop(int32_t id) {
    told to pick its next task now, while this task has this core, and
    this task goes on only once it has, or after EV_HAND_US. The next
    event finds this core idle. An event taken on an idle core reaches its
-   task in 10 to 13 us, so EV_LATE_US is well past that. */
+   task in 10 to 13 us, so EV_LATE_US is well past that.
+   A wake can be late for another reason: in one build every wake took
+   32 us, with nothing else running (docs/benchmarks/optimizations.md,
+   section 8). Then the other core has nothing to take, and the wait
+   runs its whole EV_HAND_US for nothing. After one of those, no
+   hand-over is tried for EV_HAND_AGAIN_US, and for twice as long after
+   each one that follows it, up to EV_HAND_AGAIN_MAX_US; one that finds
+   a task to hand over starts that again. `now` is the time the caller
+   found the wake late. */
 #define EV_LATE_US 30
 #define EV_HAND_US 50
-static void ev_hand_over(void) {
+#define EV_HAND_AGAIN_US 10000
+#define EV_HAND_AGAIN_MAX_US 2560000
+static void ev_hand_over(int64_t now) {
 #if portNUM_PROCESSORS > 1
+    static int64_t not_before;              /* one task waits for events, as a rule */
+    static uint32_t again_us;
+    if (now < not_before) return;
     BaseType_t other = !xPortGetCoreID();
     TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(other);
     if (xTaskGetCurrentTaskHandleForCore(other) != idle) return;
     vPortYieldOtherCore(other);
-    int64_t until = esp_timer_get_time() + EV_HAND_US;
-    while (xTaskGetCurrentTaskHandleForCore(other) == idle && esp_timer_get_time() < until) {}
+    while (xTaskGetCurrentTaskHandleForCore(other) == idle) {
+        if (esp_timer_get_time() - now >= EV_HAND_US) {
+            again_us = !again_us ? EV_HAND_AGAIN_US
+                     : again_us < EV_HAND_AGAIN_MAX_US ? again_us * 2 : EV_HAND_AGAIN_MAX_US;
+            not_before = now + again_us;
+            return;
+        }
+    }
+    again_us = 0;
+#else
+    (void)now;
 #endif
 }
 
@@ -997,7 +1019,10 @@ int32_t mg_event_wait(int32_t timeout_ms) {
         }
         portEXIT_CRITICAL(&s_ev_mux);
         if (got) {
-            if (waited && esp_timer_get_time() - s_ev_last.us > EV_LATE_US) ev_hand_over();
+            if (waited) {
+                int64_t now = esp_timer_get_time();
+                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now);
+            }
             return s_ev_last.src;
         }
         int64_t left = until - esp_timer_get_time();
