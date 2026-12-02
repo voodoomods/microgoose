@@ -1,0 +1,155 @@
+{#- SPDX-License-Identifier: Apache-2.0 -#}
+{#- Copyright 2026 VoodooMods -#}
+{#-
+  Search and social metadata for every page:
+  - <title>: a page's `seo_title` front matter if it has one, else
+    "Page title | MicroGoose"; the home page uses extra.home_title.
+  - Open Graph and Twitter cards, with one shared image.
+  - JSON-LD: the software and the site on the home page, and a breadcrumb
+    trail plus a TechArticle on the other pages.
+-#}
+{% extends "base.html" %}
+
+{% block htmltitle %}
+  {%- if page.meta and page.meta.seo_title -%}
+    {%- set mg_title = page.meta.seo_title -%}
+  {%- elif page.is_homepage -%}
+    {%- set mg_title = config.extra.home_title -%}
+  {%- elif page.title -%}
+    {%- set mg_title = (page.title | striptags) ~ " | " ~ config.site_name -%}
+  {%- else -%}
+    {%- set mg_title = config.site_name -%}
+  {%- endif %}
+  <title>{{ mg_title }}</title>
+{% endblock %}
+
+{% block extrahead %}
+  {%- if page.meta and page.meta.seo_title -%}
+    {%- set mg_title = page.meta.seo_title -%}
+  {%- elif page.is_homepage -%}
+    {%- set mg_title = config.extra.home_title -%}
+  {%- elif page.title -%}
+    {%- set mg_title = (page.title | striptags) ~ " | " ~ config.site_name -%}
+  {%- else -%}
+    {%- set mg_title = config.site_name -%}
+  {%- endif -%}
+  {%- if page.meta and page.meta.description -%}
+    {%- set mg_desc = page.meta.description -%}
+  {%- else -%}
+    {%- set mg_desc = config.site_description -%}
+  {%- endif -%}
+  {%- set mg_image = config.site_url ~ "assets/social-card.png" -%}
+  {%- set mg_url = page.canonical_url or config.site_url %}
+  <meta name="theme-color" content="#18181b">
+  <meta name="author" content="VoodooMods">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/favicon-32.png' | url }}">
+  <link rel="apple-touch-icon" href="{{ 'assets/apple-touch-icon.png' | url }}">
+  <link rel="manifest" href="{{ 'site.webmanifest' | url }}">
+  {%- if page.is_homepage %}
+  <link rel="preload" as="image" href="{{ 'assets/logo.webp' | url }}" type="image/webp">
+  {%- endif %}
+
+  <meta property="og:type" content="{{ 'website' if page.is_homepage else 'article' }}">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="{{ mg_title }}">
+  <meta property="og:description" content="{{ mg_desc }}">
+  <meta property="og:url" content="{{ mg_url }}">
+  <meta property="og:image" content="{{ mg_image }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MicroGoose: the Goose language on ESP32, ESP32-S3 and STM32H7 microcontrollers">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ mg_title }}">
+  <meta name="twitter:description" content="{{ mg_desc }}">
+  <meta name="twitter:image" content="{{ mg_image }}">
+  <meta name="twitter:image:alt" content="MicroGoose: the Goose language on ESP32, ESP32-S3 and STM32H7 microcontrollers">
+
+  {%- if page.is_homepage %}
+  {%- set mg_ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": config.site_url ~ "#website",
+        "url": config.site_url,
+        "name": config.site_name,
+        "description": config.site_description,
+        "inLanguage": "en",
+        "publisher": {"@id": config.site_url ~ "#org"}
+      },
+      {
+        "@type": "Organization",
+        "@id": config.site_url ~ "#org",
+        "name": "VoodooMods",
+        "url": config.site_url,
+        "logo": config.site_url ~ "assets/logo.png",
+        "sameAs": [config.repo_url, "https://github.com/voodoomods"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": config.site_url ~ "#software",
+        "name": "MicroGoose",
+        "description": mg_desc,
+        "url": config.site_url,
+        "image": config.site_url ~ "assets/logo.png",
+        "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Embedded firmware toolchain",
+        "operatingSystem": "Windows, macOS, Linux",
+        "softwareRequirements": "Python 3.10 or newer",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "downloadUrl": "https://pypi.org/project/microgoose/",
+        "installUrl": "https://pypi.org/project/microgoose/",
+        "releaseNotes": config.site_url ~ "changelog/",
+        "isAccessibleForFree": true,
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "author": {"@id": config.site_url ~ "#org"},
+        "publisher": {"@id": config.site_url ~ "#org"},
+        "featureList": [
+          "Compiles unmodified Goose programs to firmware for ESP32, ESP32-S3 and STM32H743",
+          "Hardware-guarded data stack overflow detection (watchpoints, MPU)",
+          "GPIO, ADC, DAC, PWM, UART, I2C, SPI, CAN and interrupts",
+          "WiFi, HTTPS, MQTT, signed over-the-air updates, SSH and SFTP on the ESP32s",
+          "Threads with typed queues on FreeRTOS",
+          "QEMU and Renode emulation in CI"
+        ]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "MicroGoose source code",
+        "codeRepository": config.repo_url,
+        "programmingLanguage": ["Python", "C", "Goose"],
+        "runtimePlatform": ["ESP-IDF", "FreeRTOS", "STM32Cube"],
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "targetProduct": {"@id": config.site_url ~ "#software"}
+      }
+    ]
+  } %}
+  {%- else %}
+  {%- set mg_crumbs = [
+    {"@type": "ListItem", "position": 1, "name": config.site_name, "item": config.site_url},
+    {"@type": "ListItem", "position": 2, "name": page.title | striptags, "item": mg_url}
+  ] %}
+  {%- set mg_ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": page.title | striptags,
+        "description": mg_desc,
+        "url": mg_url,
+        "image": mg_image,
+        "inLanguage": "en",
+        "author": {"@type": "Organization", "name": "VoodooMods", "url": config.site_url},
+        "publisher": {"@type": "Organization", "name": "VoodooMods", "logo": {"@type": "ImageObject", "url": config.site_url ~ "assets/logo.png"}},
+        "isPartOf": {"@type": "WebSite", "name": config.site_name, "url": config.site_url},
+        "about": {"@type": "SoftwareApplication", "name": "MicroGoose", "url": config.site_url}
+      },
+      {"@type": "BreadcrumbList", "itemListElement": mg_crumbs}
+    ]
+  } %}
+  {%- endif %}
+  <script type="application/ld+json">{{ mg_ld | tojson }}</script>
+{% endblock %}

@@ -1,0 +1,13 @@
+{
+  "name": "MicroGoose",
+  "short_name": "MicroGoose",
+  "description": "The Goose programming language on ESP32 and STM32 microcontrollers.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#18181b",
+  "icons": [
+    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

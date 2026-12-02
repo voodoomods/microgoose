@@ -1,3 +1,11 @@
+---
+description: >-
+  Each MicroGoose performance change and its measured effect on ESP32 and
+  STM32H7: the H7's hardware FPU, queue locks, message nodes, worker
+  spawning and queue round trips, losses included.
+seo_title: "Optimizations with measured results | MicroGoose"
+---
+
 # Optimizations
 
 This page covers each change to MicroGoose's performance since

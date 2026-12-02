@@ -1,3 +1,11 @@
+---
+description: >-
+  Install MicroGoose with pip, then build, flash and run your first Goose
+  program on an ESP32, ESP32-S3 or STM32H743, or in an emulator. Commands,
+  options, files and data stack sizing.
+seo_title: "Getting started: Goose on ESP32 and STM32H7 | MicroGoose"
+---
+
 # Getting started
 
 ## Install
