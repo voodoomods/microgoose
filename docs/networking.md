@@ -284,6 +284,7 @@ A networked board takes SSH logins on port 22, for the PC's own key only:
 microgoose ssh                 # a shell on the board
 microgoose ssh log             # what it has printed since boot, then as it comes
 microgoose sftp                # its files
+microgoose sftp -b cmds.txt    # run the sftp commands in a file
 ```
 
 The first `microgoose ssh`, `sftp` or networked build makes a key for the PC

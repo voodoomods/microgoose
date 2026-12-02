@@ -126,16 +126,16 @@ generated runtime, after the same two source fixes.
 | | ESP32-S3 | ESP32 WROOM-32 | ESP32 WROVER-E | STM32H743 |
 |---|---|---|---|---|
 | CPU | 2× LX7 @ 240 MHz | 2× LX6 @ 240 MHz | 2× LX6 @ 240 MHz | 1× Cortex-M7 @ 400 MHz |
-| Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 298 KB | 4.4 MB (incl. 4 MB PSRAM) | 487 KB |
+| Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 295 KB | 4.4 MB (incl. 4 MB PSRAM) | 487 KB |
 | Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **12 / 12**³ | **22 / 22** |
-| App image (program + runtime + OS) | 180–240 KB | 163–217 KB | 163–217 KB | **41–81 KB** |
+| App image (program + runtime + OS) | 214–279 KB | 200–253 KB | 200–253 KB | **38–78 KB** |
 | Data stack overflow caught at 16384 B | yes (watchpoint) | yes (watchpoint) | (same image as WROOM) | yes (MPU fault) |
 | Sieve, primes < 200000 | 38 ms (octal PSRAM) | doesn't fit² | 720 ms (quad PSRAM) | **12 ms** (SRAM) |
 | Goose threads | yes, both cores (Mandelbrot 1.95× faster on 2) | yes, both cores | yes | yes, one core |
 | Console | UART0 (CH343) | UART0 (CP2102) | UART0 (CH340) | SEGGER RTT over ST-Link |
 
 ¹ 03_strings needs 16 data stacks. 16 × 16 KB doesn't fit beside ESP-IDF in
-the WROOM's 298 KB, so it passes with `--reserve 8K`. Everything else passes
+the WROOM's 295 KB, so it passes with `--reserve 8K`. Everything else passes
 at the default 16 KB.
 ² The sieve needs one 200 KB stack, and the runtime reserves two of that size.
 ³ The WROVER-E was tested on the original 12 samples. It runs the same image as the WROOM.

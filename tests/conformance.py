@@ -63,7 +63,7 @@ TARGET_LIMITS = {
         "02_memory": "a 1.2 MB array in one of 10 data stacks; 300 KB of RAM",
         "21_raytrace": "a 192 KB image in one of 7 data stacks; 300 KB of RAM",
         "22_image_filters": "four 192 KB images across 8 data stacks; 300 KB of RAM",
-        "25_serialize": "26 data stacks, one over 4 KB; 26 x 8 KB doesn't fit in 300 KB",
+        "25_serialize": "26 data stacks, one over 8 KB; 26 x 12 KB doesn't fit in 300 KB",
     },
     "s3": {
         "02_memory": "a 1.2 MB array in one of 10 data stacks; 8 MB of PSRAM",

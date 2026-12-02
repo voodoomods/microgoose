@@ -33,6 +33,7 @@ NAMES = {
     "matmul_f32": "Matrix multiply, f32", "heapsort": "Heapsort",
     "queue_2000": "Queue, 2,000 messages", "pingpong": "Queue round trip",
     "spawn_wait": "Spawn and join a worker", "clock_1000": "Read the clock 1,000 times",
+    "timer_idle_wake": "Timer wake, idle",
 }
 
 LIGHT = dict(ink="#18181b", ink2="#52525b", grid="#e4e4e7", ref="#71717a", surface="#ffffff",
@@ -187,7 +188,8 @@ def languages(m: dict) -> str:
 def progress(m: dict) -> str:
     """Each optimized benchmark's ratio to C at perf-baseline and now."""
     rows = [(n, t) for n in ["queue_2000", "pingpong", "spawn_wait", "matmul_f32"]
-            for t in ["s3", "esp32", "h7"]] + [("mandel_f64", "h7")]
+            for t in ["s3", "esp32", "h7"]] + [("mandel_f64", "h7"), ("clock_1000", "h7"),
+                                               ("timer_idle_wake", "s3"), ("timer_idle_wake", "esp32")]
     short = {"s3": "S3", "esp32": "WROOM-32", "h7": "H743"}
     refs = {t: ref for t, _, ref in BOARDS}
     W, L, R, top, rh = 880, 260, 740, 92, 24
