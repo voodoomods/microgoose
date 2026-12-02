@@ -784,7 +784,11 @@ void mg_spi_close(int32_t bus) {
 #define EV_TIMER_BASE 1000
 #define EV_STORM_US 10000
 #define EV_STORM_EDGES 1000
-typedef struct { int64_t us; int16_t src; int8_t level; } ev_t;
+/* `kept`: what the interrupt saw as it queued the event. Bit 0 is set if
+   the interrupt's core kept its task: no task of a lower priority was
+   running there for the waiting task to take the core from. The other
+   bits are that core's number. ev_hand_over() reads it. */
+typedef struct { int64_t us; int16_t src; int8_t level; uint8_t kept; } ev_t;
 typedef struct { int64_t count, last_us, win_us; uint32_t win_n, debounce_us; uint8_t edges; } watch_t;
 static ev_t s_ev[EV_QUEUE];
 static volatile uint32_t s_ev_head, s_ev_tail;
@@ -803,9 +807,12 @@ static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseTyp
     uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
     if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
     uint32_t next = (s_ev_head + 1) % EV_QUEUE;
-    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level };
+    BaseType_t w = pdFALSE;
+    xSemaphoreGiveFromISR(s_ev_sem, &w);           /* callers hold s_ev_mux: the waiter sees the event whole */
+    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level,
+                              (uint8_t)((unsigned)xPortGetCoreID() << 1 | (w == pdFALSE)) };
     s_ev_head = next;
-    xSemaphoreGiveFromISR(s_ev_sem, woken);
+    if (w) *woken = pdTRUE;
 }
 
 static IRAM_ATTR void pin_isr(void *arg) {
@@ -955,51 +962,57 @@ void mg_timer_stop(int32_t id) {
     _lock_release(&s_ev_lock);
 }
 
-/* A task that waited for an event and has it more than EV_LATE_US after
-   its timestamp didn't get its core when the event came: a task of its
-   priority was running there, and FreeRTOS lets that one finish its time
-   slice. If the other core is idle meanwhile, that task could have been
-   there all along, but FreeRTOS only moves a task to an idle core at
-   that core's tick, if the task isn't running at that moment; and once
-   this task waits again, the other task has this core back. So every
-   event comes up to a tick late, for as long as that lasts
+/* A task that waited for an event and didn't get its core when the event
+   came: a task of its priority was running there, and FreeRTOS lets that
+   one finish its time slice. If the other core is idle meanwhile, that
+   task could have been there all along, but FreeRTOS only moves a task to
+   an idle core at that core's tick, if the task isn't running at that
+   moment; and once this task waits again, the other task has this core
+   back. So every event comes up to a tick late, for as long as that lasts
    (tests/stress/timer_wake.goose, `busy_on1`). Here the other core is
    told to pick its next task now, while this task has this core, and
    this task goes on only once it has, or after EV_HAND_US. The next
-   event finds this core idle. An event taken on an idle core reaches its
-   task in 10 to 13 us, so EV_LATE_US is well past that.
-   A wake can be late for another reason: in one build every wake took
-   32 us, with nothing else running (docs/benchmarks/optimizations.md,
-   section 8). Then the other core has nothing to take, and the wait
-   runs its whole EV_HAND_US for nothing. After one of those, no
-   hand-over is tried for EV_HAND_AGAIN_US, and for twice as long after
-   each one that follows it, up to EV_HAND_AGAIN_MAX_US; one that finds
-   a task to hand over starts that again. `now` is the time the caller
-   found the wake late. */
+   event finds this core idle.
+   Two things say a task was in the way. The event is more than
+   EV_LATE_US old: one taken on an idle core reaches its task in 10 to
+   13 us. And its interrupt, if it was on this core, found a task there
+   it couldn't take the core from (`kept`). Age alone isn't enough: the
+   first event after a pause took 33 to 36 us on the ESP32 with nothing
+   else running, and in one build every event took 32
+   (docs/benchmarks/optimizations.md, section 8). An interrupt on the
+   other core can't tell what this core was doing, so there age decides.
+   A try can still find nothing to hand over: the task in the way was
+   tied to this core, or is gone. It then waits its whole EV_HAND_US for
+   nothing, so the next try comes no sooner than EV_HAND_AGAIN_US later,
+   and twice as long after each try that fails as soon as it is allowed,
+   up to EV_HAND_AGAIN_MAX_US. `now` is the time the caller found the
+   wake late. */
 #define EV_LATE_US 30
 #define EV_HAND_US 50
 #define EV_HAND_AGAIN_US 10000
 #define EV_HAND_AGAIN_MAX_US 2560000
-static void ev_hand_over(int64_t now) {
+static void ev_hand_over(int64_t now, unsigned kept) {
 #if portNUM_PROCESSORS > 1
     static int64_t not_before;              /* one task waits for events, as a rule */
     static uint32_t again_us;
+    BaseType_t me = xPortGetCoreID();
+    if ((BaseType_t)(kept >> 1) == me && !(kept & 1)) return;    /* this core was the waiter's to take */
     if (now < not_before) return;
-    BaseType_t other = !xPortGetCoreID();
-    TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(other);
-    if (xTaskGetCurrentTaskHandleForCore(other) != idle) return;
-    vPortYieldOtherCore(other);
-    while (xTaskGetCurrentTaskHandleForCore(other) == idle) {
+    TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(!me);
+    if (xTaskGetCurrentTaskHandleForCore(!me) != idle) return;
+    vPortYieldOtherCore(!me);
+    while (xTaskGetCurrentTaskHandleForCore(!me) == idle) {
         if (esp_timer_get_time() - now >= EV_HAND_US) {
-            again_us = !again_us ? EV_HAND_AGAIN_US
-                     : again_us < EV_HAND_AGAIN_MAX_US ? again_us * 2 : EV_HAND_AGAIN_MAX_US;
+            again_us = again_us && now - not_before < again_us
+                     ? (again_us < EV_HAND_AGAIN_MAX_US ? again_us * 2 : EV_HAND_AGAIN_MAX_US)
+                     : EV_HAND_AGAIN_US;
             not_before = now + again_us;
             return;
         }
     }
     again_us = 0;
 #else
-    (void)now;
+    (void)now; (void)kept;
 #endif
 }
 
@@ -1021,7 +1034,7 @@ int32_t mg_event_wait(int32_t timeout_ms) {
         if (got) {
             if (waited) {
                 int64_t now = esp_timer_get_time();
-                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now);
+                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now, s_ev_last.kept);
             }
             return s_ev_last.src;
         }
