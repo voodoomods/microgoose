@@ -972,7 +972,9 @@ void mg_timer_stop(int32_t id) {
    (tests/stress/timer_wake.goose, `busy_on1`). Here the other core is
    told to pick its next task now, while this task has this core, and
    this task goes on only once it has, or after EV_HAND_US. The next
-   event finds this core idle.
+   event finds this core idle. The other core took its task 6 to 35 us
+   after the wake was found late on the S3 and 7 to 51 on the ESP32, the
+   longest when it hadn't done so for a while; EV_HAND_US is twice that.
    Two things say a task was in the way. The event is more than
    EV_LATE_US old: one taken on an idle core reaches its task in 10 to
    13 us. And its interrupt, if it was on this core, found a task there
@@ -990,7 +992,7 @@ void mg_timer_stop(int32_t id) {
    up to EV_HAND_AGAIN_MAX_US. `now` is the time the caller found the
    wake late. */
 #define EV_LATE_US 30
-#define EV_HAND_US 50
+#define EV_HAND_US 100
 #define EV_HAND_AGAIN_US 10000
 #define EV_HAND_AGAIN_MAX_US 2560000
 static inline int ev_in_the_way(unsigned kept) {
