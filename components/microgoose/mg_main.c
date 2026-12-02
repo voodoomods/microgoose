@@ -32,7 +32,7 @@ static void mg_report_exit(int code) {
     printf("\n[microgoose] program exited with code %d (free heap %u", code,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     if (mg_stack_waits())
-        printf("; %u data stacks waited for finished workers to be freed", mg_stack_waits());
+        printf("; %u stacks waited for finished workers to be freed", mg_stack_waits());
     printf(")\n");
     fflush(stdout);
 }

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Workers take less memory, and the WROOM-32 fits more of them. In the
+  benchmark suite a worker held 70 KB and wrote 1 KB of it. A
+  `thread_spawn` worker's copy of the globals now holds only the globals
+  it uses, on every board: the compiler's C allocated and zeroed a copy
+  of every global in the program at each spawn, 37 KB in the suite,
+  where no worker uses one. `--worker-reserve SIZE` (`microgoose build`
+  and `run`) gives the data stacks of workers a size of their own.
+  Without it they are `--reserve` bytes, as before. On an ESP32 with no
+  PSRAM, a program without networking is given a data stack while 8 KB
+  stays free, not 64 KB. And a spawn's native stack now waits up to five
+  ticks for finished workers to be freed, as a data stack already did:
+  with less held back, a spawn could run out there first (`cannot create
+  thread` in one boot of ten). A worker of the suite now holds 32 KB as
+  built and 20 KB with `--worker-reserve 4K`, with which the WROOM-32
+  runs the whole suite for the first time. `spawn_wait` went from 210 to
+  153 µs on the S3, 285 to 218 on the WROOM-32 and 104 to 65 on the
+  STM32H7, and `fault_contained` from 404 to 354, 422 to 336 and 128 to
+  87. What it leaves: as built, the WROOM-32 still stops at `scale_4w`;
+  main's data stacks are still one size; and a loop of spawns on the S3
+  holds five finished workers' stacks at once, 81 KB, where it held one,
+  until the idle task frees them. `tests/stress/worker_globals.goose`,
+  `low_heap.goose` and `heap_needs.goose` are new.
 - `bench/run.py` notices a boot whose console lost bytes on the way to
   the host. It took a cut sample line at face value: in one run a piece
   of a `timer_idle_gap` line became a benchmark named `ti000`, and the

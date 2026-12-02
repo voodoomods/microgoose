@@ -19,6 +19,7 @@ examples:
   microgoose new lights --example velxio/traffic
   microgoose velxio lights/main.goose        files for the velxio.dev browser simulator
   microgoose build main.goose --reserve 64K  bigger data stacks
+  microgoose build main.goose --worker-reserve 4K  smaller ones for its workers
   microgoose run main.goose --data data      files the program can read_file
   microgoose wifi MyNetwork                  save the WiFi network for `import net;`
   microgoose run main.goose --ota            send it over WiFi to a networked board
@@ -114,6 +115,9 @@ def build_parser() -> argparse.ArgumentParser:
         if name in ("build", "run"):
             p.add_argument("src", type=Path, help="the .goose file with main()")
             p.add_argument("--reserve", default="16K", help="bytes per data stack (default 16K)")
+            p.add_argument("--worker-reserve", default=None, metavar="SIZE",
+                           help="bytes per data stack of a thread_spawn worker "
+                                "(default: as --reserve)")
             p.add_argument("--debug", action="store_true", help="Goose range and overflow checks on")
             p.add_argument("--data", action="append", default=[], metavar="PATH",
                            help="a file or folder for the board's file tree (repeatable); "
@@ -220,7 +224,8 @@ def main(argv=None) -> None:
     if a.cmd in ("build", "run"):
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
                   data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name,
-                  over_wifi=a.ota)
+                  over_wifi=a.ota,
+                  worker_reserve=core.parse_size(a.worker_reserve) if a.worker_reserve else 0)
         core.pio(a.target)
     if a.cmd == "build":
         return

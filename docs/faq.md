@@ -61,7 +61,9 @@ STM32H7.
 
 The compiler counts the data stacks a program needs, and MicroGoose prints
 the total before it builds. Each stack is `--reserve` bytes (16 KB by
-default). The Goose runtime adds about 38 KB of flash on the STM32H7 and
+default). Each `thread_spawn` worker adds a 16 KB native stack, its own
+data stacks (`--worker-reserve` sets their size) and a copy of the globals
+it uses. The Goose runtime adds about 38 KB of flash on the STM32H7 and
 59–64 KB on the ESP32s. See [Sizing data stacks](getting-started.md#sizing-data-stacks).
 
 ## What happens when a program runs out of memory or writes out of bounds?

@@ -34,7 +34,9 @@ set_source_files_properties(third_party/littlefs/lfs.c PROPERTIES COMPILE_DEFINI
     "LFS_NO_ERROR;LFS_NO_WARN;LFS_NO_DEBUG")
 
 # Park instead of rebooting when a program ends; name data stack overflows;
-# make fflush(NULL) work (see mg_main.c).
+# make fflush(NULL) work (see mg_main.c). A spawn that finds no room for
+# its native stack waits for finished workers to be freed (mg_compat.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=_exit" "-Wl,--wrap=_Exit" "-Wl,--wrap=exit"
-    "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=fflush")
+    "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=fflush"
+    "-Wl,--wrap=pthread_create")

@@ -19,6 +19,7 @@ void mg_stack_pool_reserve(size_t bytes);       /* before WiFi; see mg_compat.c 
 int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable);
 void mg_fs_mount(void);                         /* mg_fs_vfs.c */
 void mg_cfg_boot(void);                         /* mg_config.c, written by microgoose */
+void mg_heap_for_wifi(void);                    /* a networked program: keep WiFi's share of RAM */
 
 /* ---- HAL exposed to Goose (mg_hal.c). Only plain scalars cross. ---- */
 void mg_delay_ms(int32_t ms);

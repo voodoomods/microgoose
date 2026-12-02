@@ -2,7 +2,8 @@
 description: >-
   Each MicroGoose performance change and its measured effect on ESP32 and
   STM32H7: the H7's hardware FPU, queue locks, message nodes, worker
-  spawning, queue round trips and timer wake-ups, losses included.
+  spawning, queue round trips, timer wake-ups and workers' memory,
+  losses included.
 seo_title: "Optimizations with measured results | MicroGoose"
 ---
 
@@ -3013,3 +3014,491 @@ this change; the others are their latest runs, in [Results](results.md):
   refused, as before, but so is a third or fourth when built-in C code
   holds hardware timers of its own. `esp_timer` had no such limit on what
   C code could take.
+
+## 9. The WROOM's memory rules
+
+**Cause.** On the WROOM every boot of the suite stopped at `scale_2w`:
+its second worker was refused a data stack (`cannot reserve data stack
+address space`), in a program that had 131,528 bytes free when it
+started. The findings named two rules behind that. Every data stack in a
+program has one size, and the ESP32 port holds 64 KB of internal RAM back
+for everything else.
+
+An experiment patch (`memprobe.py` in the probes folder, not part of the
+change) measured where the memory went. It fills each data stack with a
+pattern when it is reserved and looks for how far the stack was written
+when it is released, or when the program ends. It records each
+reservation, release, refusal and copy of the globals with the heap's
+free bytes and largest free block, and each thread's native stack at its
+fullest. The suite's program ran once with it on each board, on main
+(`1a8cf86`):
+
+| the suite's memory, in bytes | reserved | written on the WROOM, up to `scale_2w` | written on the S3, the whole suite |
+|---|---|---|---|
+| main's six data stacks | 16,448 each | 16,384, 122, 120, 0, 0, 0 | 16,384, 8,000, 122, 15, 120, 121 |
+| a worker's native stack | 16,384 | 1,092 at most | 1,844 at most |
+| a worker's data stack | 16,448 | 0, in each of 88 workers | 0, in each of 211 workers |
+| a worker's copy of the globals | 37,136 | none of it is used | none of it is used |
+
+- **A worker held 70 KB and wrote 1 KB of it.** 122,556 bytes were free
+  before `scale_1w` spawned its worker and 50,512 once the worker had
+  its copy of the globals: 72,044 bytes, of which its native stack, its
+  data stack and that copy are 69,968.
+- **The copy of the globals, which the findings didn't name.** A worker's
+  entry, as Goose generates it, allocates and zeroes a copy of every
+  global in the program, then copies in the ones the worker's program
+  uses. None of the suite's six kinds of worker uses a global, so each
+  spawn allocated 37,136 bytes for nothing.
+  [Section 4](#4-spawning-a-workers-copy-of-the-globals) made that copy
+  faster to zero on the S3 and the H7. It didn't ask whether a worker
+  needs it.
+- **One size.** A worker's data stack is 16 KB because main's are, and
+  main's first is that large for one moment: the suite's 16 KB global is
+  built there before it is copied to its place, which fills the stack to
+  its last byte. The baseline found that 8 KB stacks overflow at that
+  point. No worker wrote a byte to its own data stack. Five of main's six
+  hold 8,000 bytes or less over the whole suite.
+- **64 KB held back.** The port gave a data stack from internal RAM only
+  while that left 64 KB free. On the S3 a stack that doesn't pass goes to
+  PSRAM. The WROOM has none, so the stack is refused, and a refused data
+  stack ends the program.
+- **At the refusal** both workers had their native stacks, and the first
+  had its data stack and its copy of the globals. 33,840 bytes were free,
+  the largest block 14,336. The second worker's 16,448 bytes fit no
+  block, so on main the 64 KB rule wasn't yet what decided. After the
+  first step below it was.
+- **What the 64 KB is for.** `tests/stress/heap_needs.goose` (new)
+  measures what a program without networking takes from the heap on the
+  WROOM beyond its stacks: the free heap before each thing it can do,
+  while that is open or held, and after it is closed.
+
+    | on the WROOM, in bytes | held while open | kept after |
+    |---|---|---|
+    | a queue's first message | 516 | 516 |
+    | 1,000 messages waiting in a queue | 28,152 | 3,612 |
+    | a worker with no data stack, waiting (the first, the second) | 16,876, 16,668 | 208, 0 |
+    | `timer_every` | 428 | 296 |
+    | `pin_watch` | 16 | 16 |
+    | `uart_open` | 2,488 | 204 |
+    | `i2c_open` | 1,540 | 196 |
+    | `spi_open` | 1,988 | 88 |
+    | `can_open` | 1,156 | 460 |
+    | `pwm_start` | 320 | 320 |
+    | `adc_read_mv`, then `adc_capture` | 436, 0 | 436, 0 |
+    | `dac_write` | 104 | 88 |
+    | a file written in RAM | 312 | 312 |
+    | a file written in `flash/`, then read | 0, 0 | 0, 0 |
+
+    The largest thing one call of the port's own takes is a UART's
+    2,488 bytes. Messages and workers are the program's to count. With
+    WiFi up it is different: WiFi and its servers allocate as they run,
+    whatever the program does. That wasn't measured here.
+
+**Change.** Four commits. The first three are the change, each run on
+its own. The fourth is a correctness fix the third made necessary:
+
+- **A worker's copy of the globals holds only the part it uses**
+  (`ce78e82`: `own_globals` in `microgoose/core.py`, on every board).
+    - **The part.** In a board's build a worker's entry allocates the
+      bytes from its first used global to its last, zeroed, and sets its
+      globals pointer to where the whole struct would start, so the
+      generated code reaches each field where it expects it. A worker
+      that uses none allocates nothing: its pointer is an address no
+      board maps, where a read ends the program (Checks).
+    - **Which globals.** The entry names them: the compiler copies into
+      a worker's instance the globals its program uses (Goose's spec,
+      §11.2), a worker it spawns included. MicroGoose takes that set only
+      where the generated C agrees with it. It follows every function
+      the entry can reach, by any mention of the function's name, and
+      each must touch the globals only field by field, and only fields
+      the entry names. A function named outside any function, in a table
+      say, counts as reachable from every entry. Where anything
+      disagrees, or the C isn't in the shape expected, the worker keeps
+      a whole copy, through the same path.
+    - **Across the repo:** 50 worker entries in 24 programs (the suite,
+      the stress programs, the examples and Goose's samples). 43 use no
+      global, 7 use a part, and none fell back to a whole copy. Six of
+      the 7 are in the new `tests/stress/worker_globals.goose`.
+    - **The host build** is unchanged: the compiler's `calloc` of the
+      whole struct.
+- **`--worker-reserve`: a data-stack size of their own for workers**
+  (`784b4f1`: `worker_stacks` in `core.py`, a patch to the runtime's
+  `gs_reserve_region`, on every board). A region reserved on a worker's
+  thread takes that size, in whole pages of the runtime's: 4 KB on the
+  ESP32s, 32 bytes on the H7. `microgoose build` and `run` take the
+  option, and so does `bench/run.py`. Without it nothing changes: a
+  worker's stacks are `--reserve` bytes, as before. The overflow reports
+  name both options.
+- **Without PSRAM or WiFi, a data stack leaves 8 KB, not 64 KB**
+  (`f1fc54f`: `components/microgoose/mg_compat.c`, the ESP32s). A board
+  with PSRAM keeps the 64 KB rule, where it only chooses which memory a
+  stack gets. A networked program keeps it too, on any board: its
+  start-up code says so before WiFi starts. A board with neither, the
+  WROOM running a program without networking, gives a data stack while
+  that leaves 8 KB (`MG_INTERNAL_FLOOR`): over three times the largest
+  single need in the table above.
+- **A spawn's native stack waits for finished workers too** (`c704e27`:
+  `mg_compat.c`, the ESP32s). This one is a correctness fix the third
+  step made necessary, and it is kept apart from the three above.
+    - **The defect.** `thread_wait` returns once a worker is done, and
+      ESP-IDF frees a task that deleted itself only when an idle task
+      next runs. Since the baseline's
+      [correctness fix](findings.md#correctness-issues-found-while-measuring),
+      a refused data stack waits up to five ticks for that. While 64 KB
+      was held back, the data stack was the first thing a spawn on a
+      full board couldn't have, so that wait covered the native stacks
+      as well. With 8 KB a spawn can run out at its native stack first,
+      and nothing waited there.
+    - **How it showed.** With the third step alone (`f1fc54f`) and 4 KB
+      worker stacks, one boot in ten of the suite ended at `scale_4w`
+      with `cannot create thread`, right after `scale_2w`'s workers had
+      ended. The probe caught the same in a run of its own. Eleven
+      repetitions of `scale_4w` or more got their four workers, then one
+      found no block for its fourth native stack. The heap had 16,592
+      bytes less at that point than a repetition earlier: one finished
+      worker's stack, not yet freed.
+    - **The fix.** The firmware links with `--wrap=pthread_create`, and a
+      `pthread_create` that fails for lack of memory lets the idle tasks
+      run, a tick at a time, up to five, before it gives up. Nothing
+      changes for one that succeeds. The program's last line counts the
+      stacks that waited.
+    - **The test.** `tests/stress/low_heap.goose` (new) takes workers
+      until one more wouldn't fit above the floor, checks that the
+      program still works with what is left, then lets them all go and
+      takes as many again at once, 20 times. With 4 KB worker stacks it
+      holds 8 workers with 15,420 bytes free. At `f1fc54f` it ends with
+      `cannot create thread` in those rounds. At `c704e27` it passes,
+      and one stack waited.
+- **Not taken.**
+    - **A smaller default for workers.** A 4 KB default would let the
+      suite run on the WROOM as built. It would also break a program
+      whose workers build more than 4 KB of text or arrays, and past the
+      stacks with a hardware guard an overflow is found by a canary only
+      afterwards. One suite's workers aren't grounds for that.
+    - **A size for each of main's stacks.** Which stack a function's data
+      lands on is the compiler's numbering, so sizes would have to come
+      from a measured run and could go stale with any change to the
+      program.
+    - **Reserving a stack when it is first written.** A PC does that
+      with its MMU. Here a push is an unchecked move of a pointer, and
+      the port can't see the first one.
+    - **A smaller native stack for workers.** 16 KB, of which the
+      suite's workers used 1.8 KB at most. C's workers have the same
+      16 KB, and it is what a deep call chain in any worker has to fit.
+
+**Each step on the WROOM.** Where the suite's boots stopped:
+
+| build | built with | the suite on the WROOM |
+|---|---|---|
+| main, `1a8cf86` | the defaults | stops at `scale_2w`: its second worker's data stack is refused |
+| the globals step, `ce78e82` | the defaults | stops at `scale_2w` with 77,040 to 79,624 bytes free: the 64 KB rule alone refuses the same request (16,448 + 65,536 is more) |
+| with a size for workers' stacks, `cd6dafa` | `--worker-reserve 4K` | runs `scale_2w`, stops at `scale_4w` with 51,812 to 58,588 bytes free |
+| with the floor, `f1fc54f` | the defaults | runs `scale_2w`, stops at `scale_4w`: no block is left for a 16 KB data stack |
+| with the floor, `f1fc54f` | `--worker-reserve 4K` | all 18 benchmarks in 9 boots of 10, `cannot create thread` at `scale_4w` in one |
+| with the wait, `c704e27` | the defaults | runs `scale_2w`, stops at `scale_4w`, as at `f1fc54f` |
+| with the wait, `c704e27` | `--worker-reserve 4K` | all 18 benchmarks, in 15 boots of 15 |
+
+- **A worker's memory.** On main one worker of the suite took
+  72,044 bytes. After the change a worker with one data stack takes
+  33,212 bytes as built, and 20,924 with `--worker-reserve 4K`
+  (`low_heap`'s workers, which have the same stacks as the suite's).
+- **No boot needed the wait.** In those 15 boots no spawn found its
+  native stack refused, so the suite doesn't show the last step working.
+  `low_heap` does.
+- **With the defaults the WROOM still stops at `scale_4w`.** Four workers
+  at 33,212 bytes are 132,848, and the suite has 127,088 to 129,668 free
+  there. The probe shows how it ends: all four native stacks and one data
+  stack are allocated, 39,424 bytes are free, and the largest block is
+  14,336, so the next 16,448-byte data stack fits nowhere. The floor
+  would have allowed it.
+- **With 4 KB worker stacks it has little to spare.** In the probe's run
+  of the whole suite at `c704e27` the heap's lowest point was 18,428
+  bytes free. The probe keeps 4,532 bytes of tables of its own, so about
+  23,000 without it.
+
+**A spawn.** `tests/stress/spawn_costs.goose` is
+[section 4](#4-spawning-a-workers-copy-of-the-globals)'s probe: the
+suite's globals, an empty worker spawned and waited for 200 times, twice
+a run. Medians in µs, each pair one run:
+
+| spawn and wait | S3 | WROOM | H7 |
+|---|---|---|---|
+| main, `1a8cf86` | 202, 204 and 212, 214 | 299, 299 (twice) | 101, 99 |
+| the globals step, `ce78e82` | 157, 169 | 202, 203 (twice) | not run |
+| a size for workers' stacks, `784b4f1` | not run | 229, 229 | not run |
+| the floor, `f1fc54f` | 153, 158 and 153, 161 | 276, 277 and 277, 277 | 62, 62 |
+| the wait, `c704e27` | 152, 166 | 261, 263 | 62, 62 (at `cd73810`) |
+
+- **The S3 and the H7** save what the copy cost: 49 to 59 µs of a spawn
+  on the S3 and 37 to 39 on the H7. The probe times a `calloc` and
+  `free` of the globals' 36,864 bytes at 56.5 and 41.5 µs.
+- **The WROOM's probe moved with every build,** and not by what the
+  builds changed. Each commit's number repeats exactly when it is built
+  again. But `f1fc54f` with 12 nops added to `mmap()` and nothing else
+  took 285 µs, and with 40 nops 254. `f1fc54f` with the floor's file put
+  back to the step before took 229. The probe's own empty pthread, C
+  code none of this touches, took 100.6 µs at `ce78e82`, 107.4 at
+  `784b4f1`, 116.3 at `f1fc54f`, 119.0 with 12 nops and 102.5 with 40.
+  So where a build puts the code is worth 30 µs of a spawn on this board
+  (section 4 measured 39), which is as much as the steps after the first
+  appear to cost. What they cost can't be read from this probe. At
+  `c704e27` it took 261 µs, with the empty pthread at 96.9. In the
+  suite's image `spawn_wait` took 285 µs on main, 214 at `ce78e82` and
+  218 at `c704e27`, or 212.5 with 4 KB worker stacks. Why the WROOM is
+  this sensitive to placement isn't known. A hypothesis, as in section
+  4: what the flash cache holds. It wasn't tested.
+
+**The probe after the change,** the suite's program again: at `f1fc54f`
+on the S3 and on the WROOM as built, where it stops at `scale_4w`, and
+at `c704e27` on the WROOM with 4 KB worker stacks, the whole suite.
+
+| | WROOM, as built | WROOM, `--worker-reserve 4K` | S3 |
+|---|---|---|---|
+| copies of the globals allocated | 0 | 0 | 0 |
+| a worker's data stack, reserved | 16,448 | 4,160 | 16,448 |
+| written, in any worker | 0 | 0 | 0 |
+| a worker's native stack, most used | 1,092 | 1,716 | 1,908 |
+| internal RAM free at its lowest | 34,468 | 18,428 | 46,524 (main: 41,540) |
+
+Main's six data stacks are as on main: 16,384, 8,000, 122, 15, 120 and
+121 bytes written over the whole suite, on both boards.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of one length:
+
+- **S3.** Before:
+  [20261202T151352Z-s3-goose-1a8cf86-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T151352Z-s3-goose-1a8cf86-main).
+  After:
+  [20261202T155507Z-s3-goose-c704e27](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T155507Z-s3-goose-c704e27).
+- **WROOM.** Before:
+  [20261202T151406Z-esp32-goose-1a8cf86-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T151406Z-esp32-goose-1a8cf86-main),
+  which stops at `scale_2w`, with the timers and the fault benchmark each
+  run alone (†) in the two folders beside it. After, as built:
+  [20261202T161054Z-esp32-goose-c704e27](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161054Z-esp32-goose-c704e27),
+  which stops at `scale_4w`, with the same two run alone (†). After, with
+  `--worker-reserve 4K`:
+  [20261202T161504Z-esp32-goose-c704e27-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161504Z-esp32-goose-c704e27-worker-reserve-4k),
+  the first run of the whole suite on this board.
+- **H7.** Before:
+  [20261202T143757Z-h7-goose-1a8cf86-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T143757Z-h7-goose-1a8cf86-main).
+  After:
+  [20261202T144845Z-h7-goose-f1fc54f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T144845Z-h7-goose-f1fc54f).
+  The last step changes only the ESP32s' port, so `f1fc54f` is the
+  change's code on the H7.
+- **`c704e27`** holds the change's code. Later commits change a comment,
+  the tests and the docs.
+- **Each step's runs** are in `bench/results/dev/`.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,659 | 4,659 | 1.000 | 1.93 |
+| `mandel_f64` | 166,167 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,452 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 1,688 | 1,688 | 1.000 | 1.31 |
+| `queue_2000` | 2,827 | 2,802 | 0.991 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 210 | 153 | 0.729 | 1.89 |
+| `scale_1w` | 627,789 | 626,798 | 0.998 | 1.02 |
+| `scale_2w` | 324,018 | 322,795 | 0.996 | 1.02 |
+| `scale_4w` | 327,418 | 323,382 | 0.988 | 1.02 |
+| `scale_main` | 631,151 | 631,150 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 10 | 1.000 | 0.01 |
+| `fault_contained` | 404 | 353.5 | 0.875 | — |
+
+| WROOM, medians (µs) | before | after, as built | after, with `--worker-reserve 4K` | 4K ÷ before | 4K ÷ `c` |
+|---|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,541 | 5,541 | 5,541 | 1.000 | 1.94 |
+| `mandel_f64` | 171,317 | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 3,041 | 2,922 | 3,030 | 0.996 | 0.64 |
+| `pingpong` | 25 | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 285 | 218 | 212.5 | 0.746 | 2.17 |
+| `scale_1w` | 653,175 | 653,096 | 653,057 | 1.000 | 1.04 |
+| `scale_2w` | stopped | 355,342 | 355,309 | — | 1.03 |
+| `scale_4w` | stopped | stopped | 355,750 | — | 1.03 |
+| `scale_main` | stopped | stopped | 653,093 | — | 1.04 |
+| `timer_idle_gap` | 1,000 † | 1,000 † | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 11 † | 12 † | 12 | 1.091 | 1.20 |
+| `timer_busy_gap` | 1,000 † | 1,000 † | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 † | 12 † | 12 | 1.000 | 0.01 |
+| `fault_contained` | 422 † | 336 † | 328 | 0.777 | — |
+
+† run alone, on fresh boots, because the whole run stops before it.
+"stopped": the run ended before this benchmark.
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 127 | 124 | 0.976 | 0.51 |
+| `crc32` | 1,682 | 1,682 | 1.000 | 0.69 |
+| `heapsort` | 1,777 | 1,774 | 0.998 | 2.15 |
+| `mandel_f64` | 7,251 | 7,251 | 1.000 | 1.04 |
+| `mandel_f32` | 3,394 | 3,394 | 1.000 | 0.92 |
+| `matmul_f32` | 614 | 614 | 1.000 | 1.01 |
+| `queue_2000` | 4,412 | 4,277 | 0.969 | 2.32 |
+| `pingpong` | 8 | 8 | 1.000 | 1.00 |
+| `spawn_wait` | 104 | 65 | 0.625 | 0.69 |
+| `scale_1w` | 26,585 | 26,552 | 0.999 | 1.04 |
+| `scale_2w` | 26,702 | 26,629 | 0.997 | 1.03 |
+| `scale_4w` | 26,918 | 26,767 | 0.994 | 1.03 |
+| `scale_main` | 26,479 | 26,479 | 1.000 | 1.04 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 4 | 4 | 1.000 | 0.01 |
+| `fault_contained` | 128 | 87 | 0.680 | — |
+
+**Against the other implementations.**
+
+- **Spawning.** `spawn_wait` is now 1.89 times C's on the S3, 2.17 on
+  the WROOM and 0.69 on the H7, against 2.59, 2.91 and 1.11 before. C
+  creates a FreeRTOS task with the same 16 KB stack. Goose's worker is a
+  pthread with a data stack of its own, and no longer a copy of 37 KB of
+  globals. Rust on Embassy still starts a task in 1 to 4 µs.
+- **Scaling on the WROOM,** measured for the first time: two workers
+  take 0.544 of one worker's time and four take the same as two, on two
+  cores. Both are 1.03 times C's, as `scale_1w` is 1.04.
+- **Contained faults** have no counterpart in C.
+
+**Other movements.**
+
+- **`fault_contained`:** 404 to 353.5 µs on the S3, 422 to 336 on the
+  WROOM (run alone) and 128 to 87 on the H7. Each contained fault is a
+  spawn.
+- **Scaling on the S3:** `scale_4w` takes 1.2% less, `scale_2w` 0.4% and
+  `scale_1w` 0.2%. Their workers no longer allocate and zero a copy of
+  the globals. Where each copy landed on main wasn't traced. `scale_2w`
+  is now below what it was before section 8 cost it 0.3% (322,795 µs
+  against 323,000).
+- **`queue_2000`:** 3.1% less on the H7 (4,412 to 4,277 µs, every boot).
+  Not explained. On the ESP32s its boots' medians overlap before and
+  after (2,790 to 2,827 against 2,780 to 2,828 on the S3).
+- **The H7's `clock_1000`** took 124 µs against 127 and its `heapsort`
+  1,774 against 1,777, in every boot, on code the change doesn't touch.
+  Not explained. As in earlier sections, a build that moves code moves
+  these by a few cycles a loop.
+- **The WROOM's `timer_idle_wake`,** run alone: boots' medians of 12 µs
+  five times, against 12, 11, 11, 11, 11. Each wake is 11 or 12 µs
+  before and after. In the whole-suite run with 4 KB worker stacks one
+  boot's `timer_busy_wake` had a median of 18 µs, with the others at 11
+  and 12. Neither is explained.
+- **Finished workers held longer on the S3.** `spawn_reclaim` spawns and
+  waits 1,000 times and reports the free heap's lowest point. On main
+  that was 16,764 bytes below the start on the S3: one finished worker
+  not yet freed by the idle task. After the change it was 82,660, five
+  of them. Spawns come faster and the idle task runs as often as it did.
+  The memory comes back each time, and a spawn that needs it waits for
+  it. On the WROOM it was 66,168 bytes before and after, four of them.
+  On the H7, which frees a finished worker at the next spawn, 16,704
+  and 16,672.
+- **`region_shrink` ends with a different error on the WROOM.** It holds
+  workers until memory is nearly gone and starts one more. On main the
+  port refused that worker's data stack with 72,236 bytes free. Now four
+  workers are held, 39,804 bytes are free, and the next worker's native
+  stack finds no block: `cannot create thread`, after the wait. The S3
+  ends that way before and after, and the H7 with its data stack
+  refused, 10 workers held, before and after.
+- **The H7's `clock_costs`:** its reader alone made 3.7% fewer reads of
+  the clock in its 18 s (18,311,639 against 19,022,547), and its worker
+  3.1% more beside the ticks. The suite's `clock_1000` went the other
+  way. Not explained.
+- **The image** is 48 bytes smaller on the S3 (262,112 to 262,064), 32
+  larger on the WROOM (243,120 to 243,152) and 16 larger on the H7
+  (58,000 to 58,016). Static RAM is the same on the S3, 8 bytes more on
+  the WROOM and 16 more on the H7. The suite's free heap at its start is
+  the same on the S3, 8 bytes lower on the WROOM (131,520) and 32 lower
+  on the H7 (362,664).
+
+**Checks.**
+
+- **Results:** every benchmark's result matches C's, in every boot.
+- **`tests/stress/worker_globals.goose`** (new) has workers that use no
+  global, the first scalar, the first and the last, an array in the
+  middle, a global with a data stack of its own, the two ends of the
+  struct, and one that spawns a worker of its own. It checks what each
+  reads and writes, that main's globals never change, and that the heap
+  comes back, over 800 spawns. It passes on main and on the change on
+  all three boards, and with `--worker-reserve 4K` on the ESP32s and
+  1 KB on the H7. On main the H7 ran it before its heap check allowed
+  for the runtime's pools (below), which that board didn't need.
+- **`tests/stress/low_heap.goose`** (new), on the WROOM: as built it
+  holds 4 workers with 49,972 bytes free, and with 4 KB worker stacks 8
+  with 15,420. With that left it passes 200 messages through a queue,
+  takes 50 ticks of a timer, writes and reads a file and opens a UART,
+  then takes its workers again 20 times. On main the port refuses its
+  fourth worker's data stack, which ends the program with 65,768 bytes
+  free.
+- **An address no board maps.** A read or a write at the address a
+  worker without globals is given ends the program on each board:
+  `LoadProhibited` and `StoreProhibited` on the ESP32s, a bus fault on
+  the H7.
+- **The free heap after spawns.** In both new tests the heap ends up to
+  1,548 bytes below where it started, on main as on the change. It is
+  the runtime's own pools: the queue's node cache takes chunks of 512
+  bytes, 8 at most, and each wait going on at once keeps a 96-byte
+  semaphore. Over 1,000 rounds of `worker_globals` on the WROOM the heap
+  went down by 516 bytes five times, the last by the 512th round.
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3,
+  21 of 21 on the WROOM and 22 of 22 on the H7, on the boards. The H7's
+  also passes 22 of 22 in Renode.
+- **Stress programs**, against main built in the same worktree: on the
+  S3 and the WROOM at `c704e27`, and on the H7 at the branch's head then
+  (`cd73810`), where that board's code is `f1fc54f`'s:
+    - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. None
+      of `sync_stress`'s 60 timed waits ended early. The H7's two were
+      run at `f1fc54f`.
+    - **`spawn_costs`:** above. Its `memset` check passed.
+    - **`abort_records`:** its four rounds cost 492, 512, 1,024 and 0
+      bytes on the S3 and 528, 480, 992 and -32 on the WROOM. On main,
+      480, 992 and -32 after a first reading of -81,968 on the S3, and
+      492, 548, 1,092 and -32 on the WROOM. The first reading on main
+      had finished workers' stacks in it. On the H7, 492, 512, 1,024
+      and 0 against 496, 512, 1,024 and 0.
+    - **`spawn_reclaim`** and **`region_shrink`:** above.
+    - **`clock_costs`:** no read of the clock went back, and none of its
+      4,000 or 4,001 ticks was dropped or out of order.
+    - **`delay_early`:** none of its waits ended early.
+- **The H7's board runs came in two parts.** Its ST-Link stopped
+  answering during the last round of runs and was replugged. Before
+  that, at `f1fc54f`, the board ran the suite (5 boots), `spawn_costs`,
+  `worker_globals`, the read at the address above, `sync_stress` and
+  `qnode_stress`. After it, at `cd73810`, it ran the other seven stress
+  programs, `worker_globals` as committed, the write, and the
+  conformance samples one at a time with 20 s between flashes. In
+  between, conformance, `spawn_reclaim` and `region_shrink` ran in
+  Renode and ended the same way.
+- **Unit tests:** `pytest` passes 94 tests, with 24 skipped that need a
+  C compiler on the host, which CI has. The new ones cover the part each
+  worker's entry takes and the cases that must keep a whole copy, with
+  the Goose compiler and without it, and the size of workers' stacks.
+- **Raw data.** Every probe, stress, conformance and experiment log
+  behind this section is in
+  [bench/results/probes/20261202-memory](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-memory).
+
+**What it leaves.**
+
+- **As built, the WROOM still stops at `scale_4w`.** Four workers with
+  16 KB data stacks don't fit beside main's six. It takes
+  `--worker-reserve`, which a program has to be given.
+- **Main's stacks are still one size.** They reserve 98,688 bytes and
+  the whole suite writes 24,762 of them, 16,384 in the one moment a
+  global is built. A program can't say which of its stacks need room.
+- **No report of what a stack used.** The numbers here come from an
+  experiment patch. A program's author has nothing to size
+  `--worker-reserve` by but an overflow.
+- **A part is one run of bytes.** A worker that uses the first and the
+  last global gets everything between them too.
+- **A networked program on the WROOM** still leaves 64 KB. What WiFi
+  needs there wasn't measured.
+- **The WROOM's spawn probe** moves by 30 µs with where a build puts its
+  code. The cause isn't found.
+- **Finished workers' stacks** wait for the idle task: five at once on
+  the S3 in a loop of spawns, 82,660 bytes. A spawn that needs the room
+  waits up to five ticks for it.

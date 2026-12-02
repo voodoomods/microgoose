@@ -1,0 +1,20 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\clock-main\build\stage\01_tour.goose
+[mg] 01_tour.goose: 5 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+xPack Open On-Chip Debugger 0.12.0+dev-02228-ge5888bda3-dirty (2025-10-04-22:44)
+
+Licensed under GNU GPL v2
+
+For bug reports, read
+
+	http://openocd.org/doc/doxygen/bugs.html
+
+Warn : DEPRECATED! use 'transport select swd', not 'transport select dapdirect_swd'
+
+Info : STLINK V0J8S0 (API v0) VID:PID 0000:0000
+
+Error: init mode failed (unable to connect to the target)
+
+
+
+openocd exited before RTT came up
+exit 1

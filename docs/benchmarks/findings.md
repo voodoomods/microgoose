@@ -174,6 +174,10 @@ sizes comes from the build logs kept with each run.
   `results/dev`).
 - **Where the WROOM numbers come from:** its timer and fault numbers come
   from runs of those groups alone (`--only`), on fresh boots.
+- **Since**
+  [Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules)
+  the WROOM runs `scale_2w` as built, and the whole suite when its
+  workers' data stacks are 4 KB (`--worker-reserve 4K`).
 
 ## Rust against C
 
@@ -859,8 +863,8 @@ the ESP32 port.
 3. Spawning on the S3: 18 times C, and 5 times the WROOM's own time.
    Done: see
    [Optimizations, section 4](optimizations.md#4-spawning-a-workers-copy-of-the-globals).
-   `spawn_wait` is now 2.57 times C on the S3, 2.85 on the WROOM and
-   1.11 on the H7.
+   `spawn_wait` was then 2.57 times C on the S3, 2.85 on the WROOM and
+   1.11 on the H7. Section 9 took it to 1.89, 2.17 and 0.69.
 4. The round trip through queues: 2 to 4.7 times C. After the locks, 2.5
    on both ESP32s and 1.4 on the H7. After the message nodes, 1.87 on the
    S3, 1.76 on the WROOM and 1.12 on the H7. Done: see
@@ -896,7 +900,17 @@ the ESP32 port.
    `timer_busy_wake` went from 574 µs to 10 on the S3, and
    `timer_idle_wake` is 1.25 times C's on the S3 and 1.10 on the WROOM.
 8. The WROOM's memory rules: one data-stack size for every stack, and 64 KB
-   held back for ESP-IDF.
+   held back for ESP-IDF. Done for workers: see
+   [Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules).
+   A worker of the suite held 70 KB and wrote 1 KB of it: a 16 KB data
+   stack it never wrote to, and a copy of the program's 37 KB of globals
+   it never used. A worker's copy now holds only the globals it uses, on
+   every board. `--worker-reserve` gives workers' data stacks a size of
+   their own, and a WROOM without networking leaves 8 KB free, not 64.
+   `spawn_wait` takes 0.73 of its time on the S3, 0.75 on the WROOM and
+   0.63 on the H7. With `--worker-reserve 4K` the WROOM runs the whole
+   suite. As built it still stops at `scale_4w`, and main's six data
+   stacks are still one size.
 
 Each will be profiled before it's changed, and rerun with the full suite
 and the conformance tests after.

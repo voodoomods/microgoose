@@ -1,0 +1,46 @@
+[renode] clock-main f1fc54f spawn_reclaim --seconds 120
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\clock-main\build\stage\spawn_reclaim.goose
+[mg] spawn_reclaim.goose: 1 data stacks, 1 main regions, 1 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]   6.3% (used 33004 bytes from 524288 bytes)
+Flash: [          ]   2.0% (used 42256 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 5.76 seconds =========================
+[mg] console from renode for up to 120s
+
+[microgoose] starting Goose program on STM32H743 at 16 MHz (heap 471 KB free)
+@start free 466012
+@low spawn 5 free 449496 below_start 16516
+@low spawn 18 free 449420 below_start 16592
+@low spawn 31 free 449408 below_start 16604
+@low spawn 44 free 449380 below_start 16632
+@low spawn 57 free 449364 below_start 16648
+@low spawn 76 free 449340 below_start 16672
+@low spawn 114 free 449328 below_start 16684
+@end free 466012 lowest 449328 below_start 16684
+@done
+
+[microgoose] program exited with code 0 (heap in use 17076)
+exit 0

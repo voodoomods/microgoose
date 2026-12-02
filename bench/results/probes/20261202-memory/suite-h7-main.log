@@ -1,0 +1,29 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\clock-main\build\stage\bench.goose
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each -> 96 KB for main
+boot 1: 18 benchmarks, complete
+boot 2: 18 benchmarks, complete
+boot 3: 18 benchmarks, complete
+boot 4: 18 benchmarks, complete
+boot 5: 18 benchmarks, complete
+benchmark          unit     n      min    median      p99      max    cv%  boot medians          check
+clock_1000         us      75      127       127      128      128   0.27  127 127 127 127 127   1000
+crc32              us      75     1681      1682     1684     1684   0.05  1682 1682 1682 1682 1682 2263583667
+heapsort           us      75     1777      1777     1778     1778   0.03  1777 1777 1777 1777 1777 3556262628
+mandel_f64         us      75     7250      7251     7251     7251    0.0  7251 7251 7251 7251 7251 59272
+mandel_f32         us      75     3394      3394     3395     3395   0.01  3394 3394 3394 3394 3394 59272
+matmul_f32         us      75      613       614      615      615   0.09  614 614 614 614 614   5
+queue_2000         us      75     4317      4412     4737     4737   3.33  4412 4412 4412 4412 4412 5997000
+pingpong           us    5000        6         8        9       12   5.26  8 8 8 8 8             1000
+spawn_wait         us     250      103       104      109      109   0.85  104 104 104 104 104   50
+scale_1w           us      75    26584     26585    26588    26588    0.0  26585 26585 26585 26585 26585 220079
+scale_2w           us      75    26700     26702    26709    26709   0.01  26703 26702 26702 26702 26702 220079
+scale_4w           us      75    26915     26918    26926    26926   0.01  26917 26918 26919 26917 26918 220079
+scale_main         us      75    26478     26479    26480    26480    0.0  26479 26479 26479 26479 26479 220079
+timer_idle_gap     us    5000     1000      1000     1000     1000    0.0  1000 1000 1000 1000 1000 0
+timer_idle_wake    us    5000        0         1        1        1  50.01  1 1 0 1 1             0
+timer_busy_gap     us    5000     1000      1000     1000     1000    0.0  1000 1000 1000 1000 1000 0
+timer_busy_wake    us    5000        4         4        5        5   5.87  4 4 4 4 4             0
+fault_contained    us     100      126       128      134      135   1.35  127 127 127.5 128 128 20
+
+results: bench\results\before\20261202T143757Z-h7-goose-1a8cf86-main
+exit 0

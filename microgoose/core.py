@@ -308,31 +308,223 @@ def own_qnode(c: str, runtime: bool) -> str:
 
 
 GLOBALS_MARK = "/* microgoose: own-globals applied */\n"
-GLOBALS_ALLOC = re.compile(r"^( *)gs_gl = calloc\(1, sizeof\(gs_globals_t\)\);\n", re.M)
-GLOBALS_OWN = (r"#ifdef MICROGOOSE\n"
-               r"\1gs_gl = mg_globals_alloc(sizeof(gs_globals_t));   /* the board's port */\n"
-               r"#else\n"
-               r"\1gs_gl = calloc(1, sizeof(gs_globals_t));\n"
-               r"#endif\n")
+GLOBALS_ALLOC = "    gs_gl = calloc(1, sizeof(gs_globals_t));\n"
+GLOBALS_DECL = "static GS_TLS void *gs_gl;\n"
+GLOBALS_FREE = "    free(gs_gl);\n    gs_gl = NULL;\n"
+GLOBALS_GL = "#define GS_GL ((gs_globals_t *)gs_gl)\n"
+GLOBALS_CODE = "/* ---- code ---- */\n"
+GLOBALS_ENTRY = re.compile(r"^static void (gs_tmain_\w+)\(uint8_t \*p\) \{\n", re.M)
+GLOBALS_FIELD = re.compile(r"\bGS_GL->(\w+)")
+GLOBALS_BLOCK = ("#ifdef MICROGOOSE\n"
+                 "static GS_TLS void *mg_gl_block;    /* what a worker's entry allocated of its "
+                 "globals */\n"
+                 "#endif\n")
+GLOBALS_PART = """\
+#ifdef MICROGOOSE
+/* A worker's copy of the globals holds only the part its program uses
+   (own_globals in microgoose's core.py): bytes [lo, hi) of gs_globals_t.
+   gs_gl is where the whole struct would start, so GS_GL->field reaches the
+   fields in that part. MG_GL_NONE is for a worker that uses no global:
+   nothing is allocated, and the address is one no board maps. */
+#define MG_GL_LO(f) offsetof(gs_globals_t, f)
+#define MG_GL_HI(f) (offsetof(gs_globals_t, f) + sizeof(((gs_globals_t *)0)->f))
+#define MG_GL_ADD(lo, hi, f) do { \\
+        if (MG_GL_LO(f) < lo) lo = MG_GL_LO(f); \\
+        if (MG_GL_HI(f) > hi) hi = MG_GL_HI(f); \\
+    } while (0)
+#define MG_GL_NONE ((void *)(uintptr_t)0xF0000000u)
+static void mg_gl_part(size_t lo, size_t hi) {
+    lo &= ~(size_t)7;       /* the fields keep the alignment a whole copy gives them */
+    mg_gl_block = mg_globals_alloc(hi - lo);
+    if (!mg_gl_block) gs_panic("out of memory copying globals");
+    gs_gl = (void *)((uintptr_t)mg_gl_block - lo);
+}
+#endif
+"""
+
+
+def _c_code(text: str) -> str:
+    """C with its string and character literals and comments blanked, so a
+    name or a brace found in it is code."""
+    return re.sub(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|/\*.*?\*/|//[^\n]*',
+                  lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+
+
+def worker_globals(c: str) -> tuple[dict[str, list[str] | None], str]:
+    """Which globals each worker's entry needs in its copy, from the
+    generated C: {entry: fields, or None for the whole struct}, and why the
+    whole program keeps whole copies ("" if it doesn't).
+
+    The compiler copies into a worker's instance the globals its program
+    uses (goose_spec.md 11.2), and its entry names them. That set is taken
+    only where the C agrees: every function the entry can reach, by any
+    mention of its name, touches the globals only as GS_GL->field, and only
+    fields the entry names. A function named outside any function (a table
+    of them, say) counts as reachable from every entry. Anything else, or
+    code in a shape not expected, keeps the whole copy."""
+    entries = [m.group(1) for m in GLOBALS_ENTRY.finditer(c)]
+    whole: dict[str, list[str] | None] = {e: None for e in entries}
+    at = c.find(GLOBALS_CODE)
+    if at < 0:
+        return whole, "the generated code section was not found"
+    head, code = _c_code(c[:at]), _c_code(c[at:])
+    bodies: dict[str, str] = {}
+    name, lines = None, []
+    for line in code.split("\n")[1:]:
+        if name is None:
+            if not line.strip() or line.startswith("#"):
+                continue
+            m = re.match(r"[A-Za-z_][^;{}=]*?\b(\w+)\([^;{}]*\) \{$", line)
+            if not m:
+                return whole, f"a line between functions was not expected: {line[:60]!r}"
+            name, lines = m.group(1), []
+        elif line == "}":
+            if name in bodies:
+                return whole, f"{name} is defined twice"
+            bodies[name] = "\n".join(lines)
+            name = None
+        else:
+            lines.append(line)
+    if name is not None or any(e not in bodies for e in entries):
+        return whole, "a worker's entry was not found whole"
+    # The globals pointer itself: each entry sets and checks it, the program's
+    # start sets it once, and nothing else may name it.
+    if len(re.findall(r"\bgs_gl\b", code)) != 2 * len(entries) + 1:
+        return whole, "gs_gl is used where not expected"
+    # Before the code only the declaration, the release and GS_GL name it.
+    if len(re.findall(r"\bgs_gl\b", head)) != 4 or len(re.findall(r"\bGS_GL\b", head)) != 1:
+        return whole, "gs_gl is used where not expected"
+    idents = {n: set(re.findall(r"[A-Za-z_]\w*", b)) for n, b in bodies.items()}
+    # Functions named outside any function, other than once as a prototype.
+    bare: set[str] = set()
+    protos: dict[str, int] = {}
+    for m in re.finditer(r"([A-Za-z_]\w*)(\s*\()?", head):
+        if m.group(1) in bodies:
+            if m.group(2):
+                protos[m.group(1)] = protos.get(m.group(1), 0) + 1
+            else:
+                bare.add(m.group(1))
+    loose = bare | {n for n, k in protos.items() if k > 1}
+    out: dict[str, list[str] | None] = {}
+    for e in entries:
+        named = set(GLOBALS_FIELD.findall(bodies[e]))
+        seen, todo = set(), [n for n in idents[e] | loose if n in bodies and n != e]
+        ok = True
+        while todo and ok:
+            n = todo.pop()
+            if n in seen or n in whole:     # another entry runs on its own thread
+                continue
+            seen.add(n)
+            b = bodies[n]
+            if "gs_globals_main" in idents[n] and n != "gs_program_init":
+                ok = False
+            if len(re.findall(r"\bGS_GL\b", b)) != len(GLOBALS_FIELD.findall(b)):
+                ok = False
+            if not set(GLOBALS_FIELD.findall(b)) <= named:
+                ok = False
+            todo += [x for x in idents[n] if x in bodies and x not in seen]
+        if len(re.findall(r"\bGS_GL\b", bodies[e])) != len(GLOBALS_FIELD.findall(bodies[e])):
+            ok = False
+        out[e] = sorted(named) if ok else None
+    return out, ""
 
 
 def own_globals(c: str) -> str:
-    """Let the board's port allocate each worker's copy of the globals.
+    """Give each worker a copy of only the globals it uses, from the port.
 
-    A worker's thread entry callocs a copy of all the program's globals at
-    every spawn, and fills in the ones it uses. On the S3, calloc puts a
-    block over 16 KB in PSRAM, where zeroing it is about 20 times slower
-    than in internal RAM: the bench's 37 KB took 1.2 ms of a 1.4 ms spawn.
-    mg_globals_alloc (mg_compat.c, mg_h7.c) returns the same zeroed block,
-    from where the port chooses. Only a board's build sees it: the host
-    build keeps calloc.
+    A worker's thread entry callocs a copy of every global in the program
+    at each spawn, and fills in the ones its program uses. The suite's 37 KB
+    of globals were zeroed for every worker, and none of its workers uses
+    one: a third of the WROOM's free RAM for two of them
+    (docs/benchmarks/optimizations.md, sections 4 and 9). In a board's
+    build the entry now takes the bytes from its first used global to its
+    last (worker_globals says which), through mg_globals_alloc
+    (mg_compat.c, mg_h7.c), which chooses where a zeroed block comes from;
+    a worker that uses none allocates nothing. The host build keeps calloc.
     """
     if GLOBALS_MARK in c[:400]:
         return c
-    c, n = GLOBALS_ALLOC.subn(GLOBALS_OWN, c)
-    if c.count("calloc(1, sizeof(gs_globals_t))") != n:
+    n = c.count(GLOBALS_ALLOC)
+    if n != len(GLOBALS_ENTRY.findall(c)) or c.count("calloc(1, sizeof(gs_globals_t))") != n:
         sys.exit("own_globals: a worker's globals were allocated where not expected")
+    if not n:
+        return GLOBALS_MARK + c
+    for what in (GLOBALS_DECL, GLOBALS_FREE, GLOBALS_GL):
+        if c.count(what) != 1:
+            sys.exit("own_globals: the globals pointer was not where expected")
+    fields, why = worker_globals(c)
+    if why:
+        print(f"[mg] each worker gets a whole copy of the globals: {why}", flush=True)
+
+    def entry(m: re.Match) -> str:
+        used = fields[m.group(1)]
+        if used is None:
+            part = "mg_gl_part(0, sizeof(gs_globals_t));"
+        elif not used:
+            part = "gs_gl = MG_GL_NONE;     /* this worker uses no global */"
+        else:
+            more = "".join(f"        MG_GL_ADD(lo, hi, {f});\n" for f in used[1:])
+            part = (f"{{\n        size_t lo = MG_GL_LO({used[0]}), hi = MG_GL_HI({used[0]});\n"
+                    f"{more}        mg_gl_part(lo, hi);\n    }}")
+        return (f"#ifdef MICROGOOSE\n    {part}\n#else\n{GLOBALS_ALLOC}#endif\n")
+
+    out, at = [], 0
+    for m in GLOBALS_ENTRY.finditer(c):
+        end = c.index("\n}\n", m.end())
+        body = c[m.end():end]
+        if body.count(GLOBALS_ALLOC) != 1:
+            sys.exit("own_globals: a worker's globals were allocated where not expected")
+        out += [c[at:m.end()], body.replace(GLOBALS_ALLOC, entry(m))]
+        at = end
+    c = "".join(out) + c[at:]
+    c = c.replace(GLOBALS_DECL, GLOBALS_DECL + GLOBALS_BLOCK)
+    c = c.replace(GLOBALS_FREE, "#ifdef MICROGOOSE\n    free(mg_gl_block);\n"
+                  "    mg_gl_block = NULL;\n#else\n    free(gs_gl);\n#endif\n"
+                  "    gs_gl = NULL;\n")
+    c = c.replace(GLOBALS_GL, GLOBALS_GL + GLOBALS_PART)
     return GLOBALS_MARK + c
+
+
+WORKER_MARK = "/* microgoose: worker-reserve applied */\n"
+WORKER_AT = "GS_API uint8_t *gs_reserve_region(gs_stack *stack) {\n"
+WORKER_DECL = ("#ifdef MICROGOOSE\n"
+               "/* What each data stack of a worker reserves, or 0 for the main program's\n"
+               "   size: the program's C defines it (microgoose --worker-reserve). */\n"
+               "extern const unsigned long long mg_worker_reserve;\n"
+               "#endif\n")
+WORKER_SIZE_AT = "    size_t usable = gs_region_usable;\n    uint8_t *p;\n    for (;;) {\n"
+WORKER_SIZE = ("    size_t usable = gs_region_usable;\n"
+               "#ifdef MICROGOOSE\n"
+               "    /* A worker's data stacks, in whole pages like the main program's. */\n"
+               "    if (gs_current_thread_id >= 0 && mg_worker_reserve) {\n"
+               "        usable = (size_t)mg_worker_reserve;\n"
+               "        usable -= usable % gs_region_page;\n"
+               "        if (!usable) usable = gs_region_page;\n"
+               "    }\n"
+               "#endif\n"
+               "    uint8_t *p;\n    for (;;) {\n")
+
+
+def worker_stacks(c: str) -> str:
+    """Let a worker's data stacks have a size of their own.
+
+    The runtime reserves every data stack at one size (GS_STACK_RESERVE),
+    and a board commits all of it: there is no MMU to commit only what is
+    touched. A program whose main stacks need 16 KB then pays 16 KB for
+    every stack of every worker too, whatever a worker uses. Every worker
+    of the benchmark suite used 0 bytes of its 16 KB
+    (docs/benchmarks/optimizations.md, section 9). Where a program is built
+    with --worker-reserve, a region reserved on a worker's thread takes
+    that size. A smaller region is always safe for the checks the compiler
+    leaves out (gs_reserve_region's own note), and the guard behind it
+    catches a stack that outgrows it sooner. Only a board's build sees it.
+    """
+    if WORKER_MARK in c[:600]:
+        return c
+    if c.count(WORKER_AT) != 1 or c.count(WORKER_SIZE_AT) != 1:
+        sys.exit("worker_stacks: the runtime's region reservation was not where expected")
+    c = c.replace(WORKER_AT, WORKER_DECL + WORKER_AT).replace(WORKER_SIZE_AT, WORKER_SIZE)
+    return WORKER_MARK + c
 
 
 SUMS_MARK = "/* microgoose: plain-sums applied */\n"
@@ -368,11 +560,12 @@ def plain_sums(c: str) -> str:
 # Build
 # ---------------------------------------------------------------------------
 def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
-                     includes: tuple[str, ...] = ()) -> str:
+                     includes: tuple[str, ...] = (), worker_reserve: int = 0) -> str:
     """Compile a staged Goose program to C with MicroGoose's fixes; returns the
     C as the compiler wrote it (before the fixes), for reporting. `includes`
     are C headers (beside the program) that the generated C #includes, for
-    the C functions its `extern fn`s bind."""
+    the C functions its `extern fn`s bind. `worker_reserve` is what each data
+    stack of a worker reserves, 0 for `reserve` (worker_stacks)."""
     flags = ["--debug"] if debug else ["-O2"]
     for h in includes:
         flags += ["--include", h]
@@ -385,7 +578,12 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    out.write_text(fix32(plain_sums(own_globals(own_qnode(c, runtime=False)))), encoding="utf-8")
+    text = fix32(plain_sums(own_globals(own_qnode(c, runtime=False))))
+    define = f"#define GS_STACK_RESERVE {reserve}ull\n"
+    text = text.replace(define, define + "#ifdef MICROGOOSE\n"
+                        f"const unsigned long long mg_worker_reserve = {worker_reserve}ull;"
+                        "   /* --worker-reserve; 0: as above */\n#endif\n", 1)
+    out.write_text(text, encoding="utf-8")
     return c
 
 
@@ -393,12 +591,13 @@ def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
     if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK,
-                                                                QNODE_MARK)):
+                                                                QNODE_MARK, WORKER_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
     c = dst.read_text(encoding="utf-8")
-    dst.write_text(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True), encoding="utf-8")
+    dst.write_text(worker_stacks(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True)),
+                   encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
@@ -667,8 +866,9 @@ def write_config(out: Path, networked: bool, hostname: str, program: str = "",
                      or "{0}") + "};",
                   f"const unsigned mg_cfg_ssh_key_count = {len(ssh)};",
                   # The main data stacks first, while internal RAM is in one piece.
-                  f"void mg_cfg_boot(void) {{ mg_stack_pool_reserve({stack_pool}); "
-                  "mg_ota_boot(); }"]
+                  # and data stacks leave WiFi its share of internal RAM from here on.
+                  f"void mg_cfg_boot(void) {{ mg_heap_for_wifi(); "
+                  f"mg_stack_pool_reserve({stack_pool}); mg_ota_boot(); }}"]
     text = "\n".join(parts) + "\n"
     if not out.exists() or out.read_text(encoding="utf-8") != text:
         out.write_text(text, encoding="utf-8")
@@ -686,11 +886,20 @@ def main_stack_bytes(c: str, reserve: int) -> int:
 
 def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
          stdin: Path | None = None, includes=(), net: bool = False,
-         name: str | None = None, over_wifi: bool = False) -> None:
+         name: str | None = None, over_wifi: bool = False, worker_reserve: int = 0) -> None:
     """Write the target's C for `src`. `over_wifi`: the image will be sent
-    to the board over WiFi (--ota), so it carries no WiFi settings."""
+    to the board over WiFi (--ota), so it carries no WiFi settings.
+    `worker_reserve`: what each data stack of a worker reserves, 0 for
+    `reserve`."""
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
+    # A region is whole pages of the runtime's: 4 KB where the system names
+    # none (ESP-IDF), the MPU's 32-byte granule on the H7 (mg_h7.c).
+    page = 4096 if TARGETS[target]["project"] == FW else 32
+    if worker_reserve % page:
+        sys.exit(f"--worker-reserve: {target} takes data stacks in multiples of "
+                 f"{page // 1024}K" if page >= 1024 else
+                 f"--worker-reserve: {target} takes data stacks in multiples of {page} bytes")
     sync_workspace()
     proj = TARGETS[target]["project"]
     headers = []
@@ -717,7 +926,7 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
         shutil.copyfile(hp, STAGE / hp.name)
         shutil.copyfile(hp, proj / "src" / hp.name)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
-                         tuple(hp.name for hp in headers))
+                         tuple(hp.name for hp in headers), worker_reserve)
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))
@@ -751,8 +960,10 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     stacks = re.search(r"gs_rt_init\(argc, argv, (\d+), (\d+), (\d+)\)", c)
     if stacks:
         m, mr, wr = map(int, stacks.groups())
+        each = (f"{reserve // 1024} KB each" if not (worker_reserve and wr) else
+                f"{reserve // 1024} KB each, a worker's {worker_reserve / 1024:g} KB")
         print(f"[mg] {src.name}: {m} data stacks, {mr} main regions, {wr} per worker; "
-              f"{reserve // 1024} KB each -> {(mr * (reserve + 64)) // 1024} KB for main")
+              f"{each} -> {(mr * (reserve + 64)) // 1024} KB for main")
 
 
 def _config_newer_than_build(target: str) -> bool:
