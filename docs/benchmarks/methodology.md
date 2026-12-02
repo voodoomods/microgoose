@@ -353,6 +353,32 @@ fault_heap_delta`), which catches a leak per fault.
   isn't evidence on its own. Each claim in the findings says how large a
   margin it rests on.
 
+### Lost console bytes
+
+The host can lose bytes of a boot's console, and a sample line then arrives
+cut, or not at all. The console doesn't say how many samples are coming, so
+`bench/run.py` holds each benchmark's count (15, 1000, 50 or 20: the table
+under [Benchmarks](#benchmarks)) and checks every boot against it:
+
+- A sample line counts only if it names one of the suite's benchmarks, has
+  the unit `us` and holds 1 to 20 integers. Any other is reported with its
+  line number and gives no samples, so a cut line never becomes a benchmark
+  of its own.
+- A benchmark with samples needs its check line.
+- A benchmark must have as many samples as the suite prints. A timer may be
+  short by the ticks its check says it missed, since a missed tick has no
+  sample.
+
+A boot that fails any of these is printed as `DAMAGED` with what was found.
+`samples.json` keeps the findings under `damage`, the run exits with an
+error, and the report's "complete" column says **no**. What a damaged boot
+did deliver stays in `samples.json`, so repeat the run rather than use it.
+
+The check can't see a loss that leaves whole lines and the right counts,
+such as one digit gone from inside a value, or a benchmark that left no
+line at all, its check included. Runs stored before this check have no
+`damage` entry.
+
 ## Reproducing a run
 
 You need a board, the repository at the run's revision (in `env.json`) and
