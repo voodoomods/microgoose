@@ -254,25 +254,71 @@ void _exit(int code) {
 /* ======================================================================
    Time
    ====================================================================== */
-/* 64-bit cycle count from the 32-bit DWT counter, which wraps every ~10.7 s
-   at 400 MHz; SysTick samples it every 1 ms, so no wrap is ever missed. */
-static uint32_t s_cyc_last, s_cyc_hi;
-static uint64_t cycles64(void) {
+/* The time since the DWT counter started, kept as seconds, the microseconds
+   in the second and the cycles past the microsecond. Every read moves it
+   forward by the cycles the 32-bit counter has counted since the last one,
+   with one 32-bit division. The counter wraps every ~10.7 s at 400 MHz;
+   SysTick reads the time every 1 ms, so no wrap is ever missed.
+
+   A 64-bit count of cycles would have to be divided to become a time, and
+   this core divides 64 bits in software: 72 cycles for one division, and
+   mg_micros() made three (docs/benchmarks/optimizations.md, section 7).
+
+   time_now() gives the seconds and the microseconds through its pointers
+   and returns the cycles. It is inline and hands back plain integers, not
+   a struct: this code is built with -fno-tree-sra, which keeps a returned
+   struct in memory, and a read of micros() took 69 cycles that way
+   against 49. */
+static struct { uint32_t last, cyc, usec, sec; } s_t;
+static inline __attribute__((always_inline)) uint32_t time_now(uint32_t *sec, uint32_t *usec) {
+    uint32_t per_us = SystemCoreClock / 1000000u;
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
     uint32_t c = DWT->CYCCNT;
-    if (c < s_cyc_last) s_cyc_hi++;
-    s_cyc_last = c;
-    uint64_t v = ((uint64_t)s_cyc_hi << 32) | c;
+    uint32_t d = c - s_t.last + s_t.cyc, s = s_t.sec, u = s_t.usec;
+    s_t.last = c;
+    if (d >= per_us) {
+        uint32_t q = d / per_us;
+        d -= q * per_us;
+        u += q;
+        while (u >= 1000000u) { u -= 1000000u; s++; }
+        s_t.usec = u;
+        s_t.sec = s;
+    }
+    s_t.cyc = d;
     __set_PRIMASK(primask);
-    return v;
+    *sec = s;
+    *usec = u;
+    return d;
+}
+
+/* The counter starts here, from 0 (main). */
+static void time_start(void) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    s_t.last = s_t.cyc = s_t.usec = s_t.sec = 0;
+    __set_PRIMASK(primask);
+}
+
+static int64_t now_us(void) {
+    uint32_t sec, usec;
+    (void)time_now(&sec, &usec);
+    return (int64_t)((uint64_t)sec * 1000000u + usec);
+}
+
+/* All the cycles counted, for waits shorter than a microsecond can say. */
+static uint64_t cycles64(void) {
+    uint32_t sec, usec, cyc = time_now(&sec, &usec);
+    return ((uint64_t)sec * 1000000u + usec) * (SystemCoreClock / 1000000u) + cyc;
 }
 
 int clock_gettime(clockid_t id, struct timespec *ts) {
     (void)id;
-    uint64_t ns = cycles64() * 1000u / (SystemCoreClock / 1000000u);
-    ts->tv_sec = (time_t)(ns / 1000000000u);
-    ts->tv_nsec = (long)(ns % 1000000000u);
+    uint32_t sec, usec, cyc = time_now(&sec, &usec);
+    ts->tv_sec = (time_t)sec;
+    ts->tv_nsec = (long)(usec * 1000u + cyc * 1000u / (SystemCoreClock / 1000000u));
     return 0;
 }
 
@@ -474,7 +520,7 @@ void UsageFault_Handler(void) { fault_report("UsageFault"); }
 extern void xPortSysTickHandler(void);
 void SysTick_Handler(void) {
     HAL_IncTick();
-    (void)cycles64();
+    (void)now_us();
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) xPortSysTickHandler();
     static uint32_t n;
     /* The program is interrupted here, so its stacks hold still for the check. */
@@ -934,11 +980,7 @@ uint64_t __atomic_fetch_add_8(volatile void *p, uint64_t v, int order) {
    ====================================================================== */
 void mg_delay_ms(int32_t ms) { if (ms > 0) sleep_cycles((uint64_t)ms * (SystemCoreClock / 1000u)); }
 int64_t mg_millis(void) { return (int64_t)HAL_GetTick(); }
-int64_t mg_micros(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
-}
+int64_t mg_micros(void) { return now_us(); }
 void mg_yield(void) { if (rtos_running()) taskYIELD(); }
 
 static GPIO_TypeDef *port_of(int32_t pin) {
@@ -1825,8 +1867,6 @@ static watch_t s_watch[80];
 static int8_t s_exti_pin[16];                     /* pin + 1 on each line; 0: free */
 static ev_t s_ev_last;
 
-static int64_t now_us(void) { return (int64_t)(cycles64() / (SystemCoreClock / 1000000u)); }
-
 static void ev_push(int src, int level, int64_t us) {        /* from an ISR */
     uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
     if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
@@ -2370,8 +2410,7 @@ int main(void) {
     SCB_EnableICache();
     SCB_EnableDCache();
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    time_start();
     mpu_init();
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
