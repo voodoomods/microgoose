@@ -13,7 +13,7 @@ in the same functions, but the build prints a note to switch to `import mcu;`.
 
 | Function | Returns | Notes |
 |---|---|---|
-| `delay_ms(ms: i32)` | — | sleeps; other tasks run meanwhile |
+| `delay_ms(ms: i32)` | — | sleeps for at least `ms`; other tasks run meanwhile |
 | `millis()` | `i64` | milliseconds since boot |
 | `micros()` | `i64` | microseconds since boot |
 | `yield_now()` | — | lets other tasks run |

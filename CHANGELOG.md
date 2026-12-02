@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- On the ESP32s, `delay_ms(n)` no longer returns before n ms have
+  passed. It was `vTaskDelay` for n 1 ms ticks, and FreeRTOS counts the
+  tick already under way as the first, so a wait could end up to a tick
+  early: of 5,700 waits of 1 to 50 ms in `tests/stress/delay_early.goose`,
+  3,696 did on the S3 and 3,005 on the WROOM-32, a 1 ms wait after as
+  little as 9 µs. `delay_ms` now blocks for the whole ticks and waits out
+  what is left, under a tick, on the clock `micros()` reads. None of the
+  5,700 is early, from the main thread or a worker. The end of a wait
+  that used to be cut short is spun: in a loop of back-to-back delays,
+  0.11 to 0.32 ms a call, which is 27% of a `delay_ms(1)` on the S3, 14%
+  on the WROOM-32, and under 1% of a `delay_ms(50)`. The rest of the
+  wait is blocked, as before. A turn of a `delay_ms(1)` loop went from
+  997 to 1,005 µs on the S3. The STM32H7's `delay_ms` already waited on
+  its clock.
 - On the STM32H7, reading the clock is six times as fast. `micros()` went
   through `clock_gettime()`, which made three 64-bit divisions, in
   software on this core: 305 cycles a read. The port now keeps the time

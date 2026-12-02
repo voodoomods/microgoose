@@ -498,8 +498,8 @@ and the runs are in
 Three were fixed in the H7 port, and two by the runtime's own locks, one
 on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
 confirm. One is in the Goose runtime, and a report for upstream
-is drafted. One doesn't happen on MicroGoose. One, on the ESP32s, is
-found and not fixed yet.
+is drafted. One doesn't happen on MicroGoose. One was fixed in
+the ESP32 port.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
    runtime keeps a bit for each aborted worker's id and a record holding
@@ -775,17 +775,50 @@ found and not fixed yet.
          timed waits ended early, and the latest ended 1,001 µs after
          its deadline. Renode can't run it, on main's port either: the
          port's clock counts with the DWT, which Renode doesn't model.
-9. **`delay_ms` can return early on the ESP32s (not fixed).** Section
+9. **`delay_ms` could return early on the ESP32s (fixed).** Section
    7's probe, `tests/stress/clock_costs.goose`, times `delay_ms(50)`
    with `micros()`. On the WROOM it came back after 49,770 µs in one run
    and 50,316 in another; on the S3, after 50,087 and 50,250
    ([logs](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-clock)).
-   The ESP32 port's `delay_ms` is `vTaskDelay` for that many 1 ms ticks
+   The ESP32 port's `delay_ms` was `vTaskDelay` for that many 1 ms ticks
    (`components/microgoose/mg_hal.c`), and FreeRTOS counts the tick
-   already under way as the first, so a wait can be up to a tick short.
-   That's from the code; the probe has the one early wait. The H7's
-   `delay_ms` waits on its cycle counter, and took 50,000 µs. A fix is
-   for a change of its own.
+   already under way as the first, so a wait could be up to a tick short.
+   The H7's `delay_ms` waits on its cycle counter, and took 50,000 µs.
+   - **Test.** `tests/stress/delay_early.goose` times 5,700 `delay_ms`
+     calls of 1, 2, 10 and 50 ms with `micros()`: started at every point
+     in the tick, back to back as in a loop, and from a worker
+     ([runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261202T024306Z-esp32-goose-4ae2230-delay-early)).
+     Before the fix, 3,696 came back early on the S3 and 3,005 on the
+     WROOM. A 1 ms wait ended after as little as 9 µs on the S3 and 12
+     on the WROOM, and a 50 ms wait after 49,516 and 49,812. Back to
+     back, all 2,400 were early on the S3 and all but one on the WROOM.
+     From a worker, 98 of 100 waits of 10 ms were, the shortest after
+     9,036 and 9,035 µs.
+   - **Fix.** `delay_ms` takes the wait's end from the clock `micros()`
+     reads, blocks in `vTaskDelay` for the whole ticks, so other tasks
+     run, and waits out what is left, under a tick, on that clock. None
+     of the 5,700 is early on either board. The shortest 1 ms wait took
+     1,001 µs on the S3 and 1,000 on the WROOM, and the shortest 50 ms
+     wait 50,001 and 50,000. The longest waits are where they were: the
+     fix only adds to a wait that would have been short. On the main
+     thread a wait could already run up to 0.51 ms over on the S3 and
+     0.79 ms on the WROOM, before and after. The cause wasn't looked
+     into.
+   - **Cost.** The end of a wait that `vTaskDelay` would have cut short
+     is spun. The probe measures the time a core isn't idle during a
+     wait, from the cycles each core's idle task ran: 4 to 12 µs a call
+     before. After, 25 to 125 µs with the calls spread over the tick,
+     and 112 to 321 µs back to back, whatever the wait's length. In a
+     loop of `delay_ms(1)` that is 27% of the wait on the S3 and 14% on
+     the WROOM; in a loop of `delay_ms(50)`, 0.6% and 0.2%. Such a loop
+     also turns a little slower, since a wait no longer ends on the
+     tick before its time: a turn of `delay_ms(1)` went from 997 to
+     1,005 µs on the S3 and from 999 to 1,009 on the WROOM.
+   - **Checks.** `clock_costs` passes on both boards: its `delay_ms(50)`
+     took 50,005 µs on the S3 and 50,169 on the WROOM. Conformance: all
+     24 samples that run on the S3 pass, and all 21 on the WROOM. The H7
+     has its own `delay_ms`, which the fix doesn't touch, and wasn't
+     run: its ST-Link wasn't answering.
 
 ## What the baseline points to, largest gap first
 
