@@ -8,10 +8,12 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "freertos/timers.h"
+#include "freertos/idf_additions.h"
 #include "hal/gpio_ll.h"
 #include "esp_twai.h"
 #include "esp_twai_onchip.h"
 #include "driver/gpio.h"
+#include "driver/gptimer.h"
 #include "driver/rmt_tx.h"
 #include "driver/ledc.h"
 #if !SOC_LEDC_SUPPORT_FADE_STOP
@@ -763,8 +765,13 @@ void mg_spi_close(int32_t bus) {
    Goose has no runtime function pointers, so no Goose code runs in an
    interrupt. The ISR (in IRAM, so flash writes don't hold it up) stamps
    each edge with esp_timer's microseconds and queues it; event_wait()
-   hands events to the program in order. Timers are esp_timer periodic
-   timers whose callbacks (in the esp_timer task) queue the same way. A
+   hands events to the program in order. Timers are hardware timers
+   (GPTimer, one each, counting microseconds) whose alarm interrupts stamp
+   and queue the same way. A timer's interrupt is taken on the core of the
+   task that started it, which is the core of the task waiting when the
+   program itself starts it and waits: the program then has the tick 13
+   to 15 us after it was due, against 23 to 28 through esp_timer, whose
+   callbacks run in a task on core 0 (tests/stress/timer_wake.goose). A
    full queue drops new events and counts them. Each pin also counts its
    edges, queue or not. Each edge costs the ISR 2-4 us: a pin edging at
    500 kHz starved the S3 into its interrupt watchdog, and 350 kHz hung the
@@ -783,7 +790,7 @@ static ev_t s_ev[EV_QUEUE];
 static volatile uint32_t s_ev_head, s_ev_tail;
 static volatile int64_t s_ev_dropped;
 static watch_t s_watch[SOC_GPIO_PIN_COUNT];
-static esp_timer_handle_t s_timer[EV_TIMERS];
+static gptimer_handle_t s_timer[EV_TIMERS];
 static portMUX_TYPE s_ev_mux = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_ev_sem;
 static _lock_t s_ev_lock;
@@ -879,17 +886,27 @@ int64_t mg_pin_count(int32_t pin) {
     return n;
 }
 
-static void timer_cb(void *arg) {
+static IRAM_ATTR bool timer_cb(gptimer_handle_t t, const gptimer_alarm_event_data_t *e, void *arg) {
+    (void)t; (void)e;
     int k = (int)(intptr_t)arg;
     BaseType_t woken = pdFALSE;
     int64_t us = esp_timer_get_time();
-    portENTER_CRITICAL(&s_ev_mux);
+    portENTER_CRITICAL_ISR(&s_ev_mux);
     ev_push(EV_TIMER_BASE + k, 1, us, s_timer_on[k], &woken);
-    portEXIT_CRITICAL(&s_ev_mux);
+    portEXIT_CRITICAL_ISR(&s_ev_mux);
+    return woken == pdTRUE;
+}
+
+/* Stops and frees a timer that got as far as `stage`: 1 made, 2 enabled,
+   3 started. */
+static void timer_free(gptimer_handle_t t, int stage) {
+    if (stage >= 3) gptimer_stop(t);
+    if (stage >= 2) gptimer_disable(t);
+    gptimer_del_timer(t);
 }
 
 int32_t mg_timer_every(int32_t period_us) {
-    if (period_us < 100) return -1;              /* esp_timer's task can't keep up below that */
+    if (period_us < 100) return -1;              /* an interrupt each period: the H7's limit too */
     int32_t got = -1;
     _lock_acquire(&s_ev_lock);
     ev_init();
@@ -898,15 +915,24 @@ int32_t mg_timer_every(int32_t period_us) {
         portENTER_CRITICAL(&s_ev_mux);
         s_timer_on[k] = 1;
         portEXIT_CRITICAL(&s_ev_mux);
-        esp_timer_create_args_t a = { .callback = timer_cb, .arg = (void *)(intptr_t)k,
-                                      .dispatch_method = ESP_TIMER_TASK, .name = "mg_timer",
-                                      .skip_unhandled_events = true };
-        if (esp_timer_create(&a, &s_timer[k]) != ESP_OK) { s_timer[k] = NULL; break; }
-        if (esp_timer_start_periodic(s_timer[k], (uint64_t)period_us) != ESP_OK) {
-            esp_timer_delete(s_timer[k]);
-            s_timer[k] = NULL;
+        /* The count starts again at each alarm, so ticks stay a whole
+           number of periods apart however late an interrupt is taken. */
+        gptimer_config_t c = { .clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP,
+                               .resolution_hz = 1000000 };
+        gptimer_event_callbacks_t cb = { .on_alarm = timer_cb };
+        gptimer_alarm_config_t a = { .alarm_count = (uint64_t)period_us, .reload_count = 0,
+                                     .flags.auto_reload_on_alarm = true };
+        gptimer_handle_t t = NULL;
+        int stage = 0;
+        if (gptimer_new_timer(&c, &t) == ESP_OK) stage = 1;
+        if (stage == 1 && gptimer_register_event_callbacks(t, &cb, (void *)(intptr_t)k) == ESP_OK
+            && gptimer_set_alarm_action(t, &a) == ESP_OK && gptimer_enable(t) == ESP_OK) stage = 2;
+        if (stage == 2 && gptimer_start(t) == ESP_OK) stage = 3;
+        if (stage < 3) {                             /* no hardware timer free, or it wouldn't start */
+            if (stage) timer_free(t, stage);
             break;
         }
+        s_timer[k] = t;
         got = EV_TIMER_BASE + k;
         break;
     }
@@ -923,11 +949,36 @@ void mg_timer_stop(int32_t id) {
         s_timer_on[k] = 0;                         /* a callback running now queues nothing */
         ev_purge(EV_TIMER_BASE + k);
         portEXIT_CRITICAL(&s_ev_mux);
-        esp_timer_stop(s_timer[k]);
-        esp_timer_delete(s_timer[k]);
+        timer_free(s_timer[k], 3);
         s_timer[k] = NULL;
     }
     _lock_release(&s_ev_lock);
+}
+
+/* A task that waited for an event and has it more than EV_LATE_US after
+   its timestamp didn't get its core when the event came: a task of its
+   priority was running there, and FreeRTOS lets that one finish its time
+   slice. If the other core is idle meanwhile, that task could have been
+   there all along, but FreeRTOS only moves a task to an idle core at
+   that core's tick, if the task isn't running at that moment; and once
+   this task waits again, the other task has this core back. So every
+   event comes up to a tick late, for as long as that lasts
+   (tests/stress/timer_wake.goose, `busy_on1`). Here the other core is
+   told to pick its next task now, while this task has this core, and
+   this task goes on only once it has, or after EV_HAND_US. The next
+   event finds this core idle. An event taken on an idle core reaches its
+   task in 10 to 13 us, so EV_LATE_US is well past that. */
+#define EV_LATE_US 30
+#define EV_HAND_US 50
+static void ev_hand_over(void) {
+#if portNUM_PROCESSORS > 1
+    BaseType_t other = !xPortGetCoreID();
+    TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(other);
+    if (xTaskGetCurrentTaskHandleForCore(other) != idle) return;
+    vPortYieldOtherCore(other);
+    int64_t until = esp_timer_get_time() + EV_HAND_US;
+    while (xTaskGetCurrentTaskHandleForCore(other) == idle && esp_timer_get_time() < until) {}
+#endif
 }
 
 int32_t mg_event_wait(int32_t timeout_ms) {
@@ -935,6 +986,7 @@ int32_t mg_event_wait(int32_t timeout_ms) {
     ev_init();
     _lock_release(&s_ev_lock);
     int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    int waited = 0;
     for (;;) {
         int got = 0;
         portENTER_CRITICAL(&s_ev_mux);
@@ -944,11 +996,15 @@ int32_t mg_event_wait(int32_t timeout_ms) {
             got = 1;
         }
         portEXIT_CRITICAL(&s_ev_mux);
-        if (got) return s_ev_last.src;
+        if (got) {
+            if (waited && esp_timer_get_time() - s_ev_last.us > EV_LATE_US) ev_hand_over();
+            return s_ev_last.src;
+        }
         int64_t left = until - esp_timer_get_time();
         if (left <= 0) return -1;
         TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
         xSemaphoreTake(s_ev_sem, t);
+        waited = 1;
     }
 }
 
