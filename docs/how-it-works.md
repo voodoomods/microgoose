@@ -8,6 +8,12 @@ seo_title: "How it works: Goose to firmware, data stacks | MicroGoose"
 
 # How it works
 
+<figure class="mg-chart" markdown="0">
+--8<-- "docs/assets/pipeline.svg"
+</figure>
+
+In more detail, with the board's port:
+
 ```text
 app.goose ──goose -o──▶ app.c ──┐
 lib/mcu.goose (extern fns)      ├─ fixes ───────▶ PlatformIO ─▶ firmware

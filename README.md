@@ -86,6 +86,10 @@ firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
 `microgoose velxio` builds for [Velxio](https://velxio.dev), which runs an
 ESP32 in the browser wired to LEDs, buttons, knobs and servos.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/voodoomods/microgoose/main/docs/assets/velxio-traffic.webp" alt="The MicroGoose traffic light example running in the Velxio browser simulator: an ESP32 wired to three LEDs and a button, with the program's serial output below" width="800">
+</p>
+
 ## Writing hardware code
 
 ```rust
@@ -134,6 +138,10 @@ a port. See [Boards](https://microgoose.dev/boards/).
 MicroGoose is benchmarked against optimized C, Rust (Embassy), TinyGo and
 MicroPython on the same boards, and every result is published, losses
 included. Goose's time divided by C's (lower is better):
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/voodoomods/microgoose/main/docs/benchmarks/charts/vs-c.svg" alt="Chart of MicroGoose's time divided by C's for ten benchmarks on the ESP32-S3, ESP32 WROOM-32 and STM32H743; the main figures are in the table below" width="800">
+</p>
 
 | Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) |
 |---|---|---|---|
