@@ -22,7 +22,7 @@
 //      interrupts masked, a binary semaphore given to itself and taken,
 //      and one made in static memory and deleted.
 // Times in nanoseconds. From this folder:
-//   python ../../mg.py run pingpong_costs.goose --target s3 --include pingpong_costs.h
+//   microgoose run pingpong_costs.goose --target s3 --include pingpong_costs.h
 import mcu;
 extern fn pp_board() -> i32;
 extern fn pp_cores() -> i32;

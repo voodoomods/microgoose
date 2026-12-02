@@ -23,7 +23,7 @@
 // with two workers): that is reported (@slice), and doesn't fail the probe.
 // Anywhere else, none.
 // From this folder:
-//   python ../../mg.py run event_wake.goose --target h7 --include event_wake.h --seconds 240
+//   microgoose run event_wake.goose --target h7 --include event_wake.h --seconds 240
 import mcu;
 
 extern fn timer_phase(id: i32, offset_ns: i32) -> i32;

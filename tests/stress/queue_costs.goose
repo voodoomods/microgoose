@@ -6,7 +6,7 @@
 // then qput and qget on one thread, and a message from a worker to main,
 // as queue_2000 sends them. Each n times, twice. Builds with and without
 // mg_sync.c (queue_costs.h). From this folder:
-//   python ../../mg.py run queue_costs.goose --target s3 --include queue_costs.h
+//   microgoose run queue_costs.goose --target s3 --include queue_costs.h
 import mcu;
 extern fn qp_malloc_free(n: i64);
 extern fn qp_mutex(n: i64);

@@ -11,7 +11,7 @@
 // the lines give the fastest, the median and the slowest run in µs, and
 // the result, which must be the same in every line of a benchmark. From
 // this folder:
-//   python ../../mg.py run loops_costs.goose --target s3 --include loops_costs.h --seconds 60
+//   microgoose run loops_costs.goose --target s3 --include loops_costs.h --seconds 60
 import std;
 import mcu;
 

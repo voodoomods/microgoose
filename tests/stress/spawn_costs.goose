@@ -15,7 +15,7 @@
 //   4. memset's results, at every alignment and small length.
 //   5. spawn_wait again.
 // From this folder:
-//   python ../../mg.py run spawn_costs.goose --target s3 --include spawn_costs.h
+//   microgoose run spawn_costs.goose --target s3 --include spawn_costs.h
 import mcu;
 extern fn sp_board() -> i32;
 extern fn sp_reset_samples();

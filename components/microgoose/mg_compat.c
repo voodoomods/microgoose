@@ -145,8 +145,9 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     if (!(flags & MAP_ANONYMOUS)) { errno = ENODEV; return MAP_FAILED; }
     if (flags & MAP_FIXED) { errno = ENOTSUP; return MAP_FAILED; }
     /* `len` is usable + GS_STACK_GAP. MicroGoose builds set GS_STACK_GAP to
-       MG_GUARD_BYTES (mg.py), so the whole request is the usable part plus
-       the guard zone; the runtime then calls mprotect(p + usable, gap). */
+       MG_GUARD_BYTES (firmware/src/CMakeLists.txt), so the whole request is
+       the usable part plus the guard zone; the runtime then calls
+       mprotect(p + usable, gap). */
     size_t want = len;
     uint8_t *p = mg_alloc(want);
     if (!p) { errno = ENOMEM; return MAP_FAILED; }

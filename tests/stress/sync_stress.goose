@@ -15,7 +15,7 @@
 //      producer's arrive in the order it sent them
 //   5. timed queue waits: one that a message ends, one that times out
 // Prints what it measured, then @pass or @FAIL. From this folder:
-//   python ../../mg.py run sync_stress.goose --target s3 --include sync_stress.h
+//   microgoose run sync_stress.goose --target s3 --include sync_stress.h
 import mcu;
 
 extern fn sync_reset();

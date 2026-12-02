@@ -15,7 +15,7 @@
 //      size, through the cache's free while it holds nodes.
 //   4. what the cache did, and on the ESP32s a check of the whole heap.
 // Prints what it measured, then @pass or @FAIL. From this folder:
-//   python ../../mg.py run qnode_stress.goose --target s3 --include qnode_stress.h
+//   microgoose run qnode_stress.goose --target s3 --include qnode_stress.h
 import mcu;
 
 extern fn qn_stats(what: i64) -> i64;

@@ -31,7 +31,7 @@
 //   delay     delay_ms(50) must take 50 to 52 ms by micros(), and on the
 //               H7 the same by the probe's own count, to 3 us.
 // `@pass` if every count of wrong reads is 0. From this folder:
-//   python ../../mg.py run clock_costs.goose --target h7 --include clock_costs.h --seconds 60
+//   microgoose run clock_costs.goose --target h7 --include clock_costs.h --seconds 60
 import std;
 import mcu;
 
