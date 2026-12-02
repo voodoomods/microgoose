@@ -77,7 +77,7 @@ thread ends that worker only, and the thread that started it is told.
 
 ## Is MicroGoose ready for production?
 
-It is alpha software (version 0.1). It suits prototypes, internal tools,
+It is alpha software (version 0.2). It suits prototypes, internal tools,
 test fixtures and connected devices where you can update the firmware. It
 is not certified for safety-critical use, and its APIs may change before
 1.0. [For engineering teams](evaluate.md#readiness) lists what is ready and

@@ -191,7 +191,7 @@ log what each change gained and cost, and the
 
 ## Status
 
-MicroGoose is at version 0.1, released as alpha software. The compiler
+MicroGoose is at version 0.2, released as alpha software. The compiler
 pipeline, the four boards above, the overflow guards and the APIs on these
 pages are tested on hardware and in CI. It has no safety certification, and
 APIs may change before 1.0. [For engineering teams](evaluate.md) sets out

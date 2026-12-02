@@ -177,7 +177,7 @@ Details: [How it works](https://microgoose.dev/how-it-works/).
 
 ## Status
 
-MicroGoose is alpha software (0.1). The pipeline, the boards above, the
+MicroGoose is alpha software (0.2). The pipeline, the boards above, the
 overflow guards and the documented APIs are tested on hardware and in CI. It
 has no safety certification, and APIs may change before 1.0.
 [For engineering teams](https://microgoose.dev/evaluate/) sets out what is

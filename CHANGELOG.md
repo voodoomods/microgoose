@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-02)
+
+The second release. Since 0.1: a hardware library for the peripherals the
+three boards share (`import mcu;`), networking, updates over WiFi, SSH and
+files that survive a reset on the ESP32s (`import net;`), threads on the
+STM32H7, an emulator for each target, and a benchmark suite against C,
+Rust, TinyGo and MicroPython with nine measured performance changes
+([the report](https://microgoose.dev/benchmarks/report/)).
+
+Coming from 0.1:
+
+- `import esp;` is now `import mcu;`. The old name still works, with a
+  note at build time.
+- The root `mg.py` is gone: run `microgoose`.
+- The ESP32s have a partition table of their own, and the WROOM-32's app
+  slots are 1.75 MB. A board flashed with 0.1 picks it up, with its
+  `flash/` folder, at its next USB flash.
+- On the ESP32s `timer_every()` takes the chip's four general-purpose
+  timers, so C code built in with `--include` can use only the ones a
+  program leaves.
+
+All changes, newest first:
 
 - The benchmark work has a report, `docs/benchmarks/report.md`: MicroGoose
   at the baseline, after the nine changes, against C, Rust, TinyGo and

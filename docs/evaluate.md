@@ -25,7 +25,7 @@ ready.
 | What happens on a fault? | Overflows trap in hardware; a worker's out-of-bounds write ends that worker and its supervisor is told | [Overflow protection](findings.md#overflow-protection) |
 | Can devices update in the field? | ESP32s: signed WiFi updates to an A/B slot, with rollback | [Updates over WiFi](networking.md#updates-over-wifi) |
 | What licence? | Apache-2.0, with its patent grant. The Goose compiler is Apache-2.0 too | [Licensing](#licensing) |
-| Is it production-ready? | Alpha (0.1). Fit for prototypes, tools and fixtures today; not certified for safety-critical use | [Readiness](#readiness) |
+| Is it production-ready? | Alpha (0.2). Fit for prototypes, tools and fixtures today; not certified for safety-critical use | [Readiness](#readiness) |
 
 ## Readiness
 
