@@ -11,6 +11,16 @@ seo_title: "Benchmark results: Goose vs C, Rust, TinyGo, MicroPython"
 
 Medians of every sample from every boot of the latest run of each implementation on each board, with p99 and maximum where the tail is the point. MicroGoose as it was at [`perf-baseline`](methodology.md#the-phases) is `goose @ perf-baseline` (revision `d9d2275`), and `goose` is its latest run where there is a newer one. [Methodology](methodology.md) defines each benchmark; each run's folder holds its raw console output, every sample, its build log and its configuration.
 
+Drawn from the same runs by `bench/charts.py`; the tables below hold every figure.
+
+<figure class="mg-chart" markdown="0">
+--8<-- "docs/benchmarks/charts/vs-c.svg"
+</figure>
+
+<figure class="mg-chart" markdown="0">
+--8<-- "docs/benchmarks/charts/languages-s3.svg"
+</figure>
+
 ### ESP32-S3 (N16R8, 240 MHz, 2 cores)
 
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
