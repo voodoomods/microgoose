@@ -10,7 +10,7 @@ Key facts:
 - Networking on the ESP32s (`import net;`): WiFi, HTTP(S) client and server, MQTT, TCP/UDP, signed over-the-air updates with rollback, Ed25519 SSH and SFTP.
 - Conformance: every Goose stock sample that fits a board prints byte-for-byte what it prints on a PC (24/24 ESP32-S3, 21/21 ESP32 WROOM-32, 22/22 STM32H743).
 - Emulation: `--emulate` runs the firmware in QEMU (ESP32s) or Renode (STM32H7).
-- Status: alpha (0.1); not certified for safety-critical use.
+- Status: alpha (0.2); not certified for safety-critical use.
 
 ## Docs
 
