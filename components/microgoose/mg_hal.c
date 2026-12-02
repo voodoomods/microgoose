@@ -46,9 +46,22 @@
 static const char *TAG = "mg_hal";
 
 /* ---- time ---------------------------------------------------------------- */
+/* Never shorter than asked. vTaskDelay(n) counts the tick already under way
+   as its first, so by itself it returns up to a tick before n ms have
+   passed. Here it blocks for the whole ticks, so other tasks run, and what
+   is left of the wait, always under a tick, is waited out on the clock
+   micros() reads. */
 void mg_delay_ms(int32_t ms) {
     if (ms <= 0) { taskYIELD(); return; }
-    vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
+    const int64_t tick_us = portTICK_PERIOD_MS * 1000;
+    int64_t end = esp_timer_get_time() + (int64_t)ms * 1000;
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    for (;;) {
+        if (ticks) vTaskDelay(ticks);
+        int64_t left = end - esp_timer_get_time();
+        if (left <= 0) return;
+        ticks = (TickType_t)(left / tick_us);
+    }
 }
 int64_t mg_millis(void) { return esp_timer_get_time() / 1000; }
 int64_t mg_micros(void) { return esp_timer_get_time(); }
