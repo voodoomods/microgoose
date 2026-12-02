@@ -17,10 +17,12 @@
 // the clock wraps every 10.74 s, so that is two wraps.
 //   alone     main reads micros(), a count of cycles the probe keeps for
 //               itself (the H7 only) and clock_gettime(), over and over,
-//               until 19 s. No read may be earlier than the one before;
-//               clock_gettime() must fall between the micros() on either
-//               side of it; and micros() must stay within 3 us of the
-//               probe's own count.
+//               until 19 s. No read may be earlier than the one before,
+//               and micros() must stay within 3 us of clock_gettime() and
+//               of the probe's own count. The two clocks needn't start
+//               together (on the ESP32s micros() is esp_timer's): the
+//               check takes how far apart they are at its start, prints
+//               it (`micros_ahead_us`), and holds them to it.
 //   together  for 4 s more, a worker reads the clock the same way while a
 //               1 kHz timer's interrupt stamps events with it and main
 //               takes them. No read may go back in either thread, and no
@@ -116,6 +118,20 @@ fn c_reads(v: i64, round: i64) {
     show(cname(v), round, t[..]);
 }
 
+// How far micros() is ahead of clock_gettime(): from the closest pair of
+// micros() around a read of it, in 16 tries.
+fn micros_ahead() -> i64 {
+    var ahead: i64 = 0;
+    var best: i64 = 1000000000;
+    for i in 16 {
+        let a = micros();
+        let t = cc_ts_us();
+        let b = micros();
+        if b - a < best { best = b - a; ahead = (a + b) / 2 - t; }
+    }
+    return ahead;
+}
+
 // Main alone, until `until_us` on the clock. Returns the wrong reads.
 fn check_alone(until_us: i64) -> i64 {
     let have_ref = cc_ref_us() >= 0;
@@ -131,6 +147,7 @@ fn check_alone(until_us: i64) -> i64 {
             if b - a < best { best = b - a; off = (a + b) / 2 - r; }
         }
     }
+    let ahead = micros_ahead();
     var reads = 0;
     var back = 0;
     var off_ref = 0;
@@ -144,7 +161,7 @@ fn check_alone(until_us: i64) -> i64 {
         let t = cc_ts_us();
         let b = micros();
         if a < prev || b < a { back++; }
-        if t < a || t > b { bad_ts++; }
+        if t < 0 || t + ahead < a - 3 || t + ahead > b + 3 { bad_ts++; }
         if have_ref {
             let e = r + off;
             var err: i64 = 0;
@@ -157,12 +174,12 @@ fn check_alone(until_us: i64) -> i64 {
         reads++;
     }
     print("@check alone from_us ", from, " to_us ", prev, " reads ", reads, " went_back ", back,
-          " bad_clock_gettime ", bad_ts, " reference ", have_ref, " off_reference ", off_ref,
-          " worst_us ", worst);
+          " micros_ahead_us ", ahead, " off_clock_gettime ", bad_ts, " reference ", have_ref,
+          " off_reference ", off_ref, " worst_us ", worst);
     return back + bad_ts + off_ref;
 }
 
-thread_fn reader(us: i64) {
+thread_fn reader(us: i64, ahead: i64) {
     var reads = 0;
     var wrong = 0;
     let t0 = micros();
@@ -171,7 +188,7 @@ thread_fn reader(us: i64) {
         let a = micros();
         let t = cc_ts_us();
         let b = micros();
-        if a < prev || b < a || t < a || t > b { wrong++; }
+        if a < prev || b < a || t < 0 || t + ahead < a - 3 || t + ahead > b + 3 { wrong++; }
         prev = b;
         reads++;
     }
@@ -181,7 +198,7 @@ thread_fn reader(us: i64) {
 // A worker reading, a timer's interrupt stamping, and main taking the
 // events, for `us`. Returns the wrong reads and stamps.
 fn check_together(us: i64) -> i64 {
-    let id = thread_spawn(reader, us);
+    let id = thread_spawn(reader, us, micros_ahead());
     let tid = timer_every(1000);
     var ticks = 0;
     var other = 0;
