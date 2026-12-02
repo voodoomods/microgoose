@@ -981,6 +981,8 @@ void mg_timer_stop(int32_t id) {
    else running, and in one build every event took 32
    (docs/benchmarks/optimizations.md, section 8). An interrupt on the
    other core can't tell what this core was doing, so there age decides.
+   So the interrupt's answer comes first (ev_in_the_way()), and the clock
+   is read only for a wake it doesn't clear: a read costs 0.6 to 0.9 us.
    A try can still find nothing to hand over: the task in the way was
    tied to this core, or is gone. It then waits its whole EV_HAND_US for
    nothing, so the next try comes no sooner than EV_HAND_AGAIN_US later,
@@ -991,12 +993,19 @@ void mg_timer_stop(int32_t id) {
 #define EV_HAND_US 50
 #define EV_HAND_AGAIN_US 10000
 #define EV_HAND_AGAIN_MAX_US 2560000
-static void ev_hand_over(int64_t now, unsigned kept) {
+static inline int ev_in_the_way(unsigned kept) {
+#if portNUM_PROCESSORS > 1
+    return (BaseType_t)(kept >> 1) != xPortGetCoreID() || (kept & 1);
+#else
+    (void)kept;
+    return 0;                               /* one core: nowhere to hand a task over to */
+#endif
+}
+static void ev_hand_over(int64_t now) {
 #if portNUM_PROCESSORS > 1
     static int64_t not_before;              /* one task waits for events, as a rule */
     static uint32_t again_us;
     BaseType_t me = xPortGetCoreID();
-    if ((BaseType_t)(kept >> 1) == me && !(kept & 1)) return;    /* this core was the waiter's to take */
     if (now < not_before) return;
     TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(!me);
     if (xTaskGetCurrentTaskHandleForCore(!me) != idle) return;
@@ -1012,7 +1021,7 @@ static void ev_hand_over(int64_t now, unsigned kept) {
     }
     again_us = 0;
 #else
-    (void)now; (void)kept;
+    (void)now;
 #endif
 }
 
@@ -1032,9 +1041,9 @@ int32_t mg_event_wait(int32_t timeout_ms) {
         }
         portEXIT_CRITICAL(&s_ev_mux);
         if (got) {
-            if (waited) {
+            if (waited && ev_in_the_way(s_ev_last.kept)) {
                 int64_t now = esp_timer_get_time();
-                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now, s_ev_last.kept);
+                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now);
             }
             return s_ev_last.src;
         }
