@@ -77,7 +77,9 @@ microgoose run blinky/main.goose --emulate       # no board: QEMU or Renode
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
 output until the program exits. `build` stops after the firmware.
-`--reserve 32K` changes the size of each data stack (the default is 16K).
+`--reserve 32K` changes the size of each data stack (the default is 16K),
+and `--worker-reserve 4K` gives the data stacks of `thread_spawn` workers
+a size of their own.
 `--data data/` gives the program files to `read_file`, and `--stdin
 input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same

@@ -1,0 +1,81 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6272
+load:0x40078000,len:15896
+load:0x40080400,len:3988
+entry 0x4008063c
+I (27) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (27) boot: compile time Dec  2 2026 10:06:54
+I (28) boot: Multicore bootloader
+I (29) boot: chip revision: v3.0
+I (31) boot.esp32: SPI Speed      : 40MHz
+I (35) boot.esp32: SPI Mode       : DIO
+I (39) boot.esp32: SPI Flash Size : 4MB
+I (42) boot: Enabling RNG early entropy source...
+I (47) boot: Partition Table:
+I (49) boot: ## Label            Usage          Type ST Offset   Length
+I (56) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (62) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (69) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (75) boot:  3 ota_0            OTA app          00 10 00010000 001c0000
+I (82) boot:  4 ota_1            OTA app          00 11 001d0000 001c0000
+I (88) boot:  5 storage          Unknown data     01 83 00390000 00070000
+I (95) boot: End of partition table
+I (98) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0cb40h ( 52032) map
+I (124) esp_image: segment 1: paddr=0001cb68 vaddr=3ffb0000 size=02c08h ( 11272) load
+I (129) esp_image: segment 2: paddr=0001f778 vaddr=40080000 size=008a0h (  2208) load
+I (130) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=1ea10h (125456) map
+I (180) esp_image: segment 4: paddr=0003ea38 vaddr=400808a0 size=0cb38h ( 52024) load
+I (202) esp_image: segment 5: paddr=0004b578 vaddr=50000000 size=00028h (    40) load
+I (209) boot: Loaded app from partition at offset 0x10000
+I (209) boot: Disabling RNG early entropy source...
+I (220) quad_psram: This chip is ESP32-D0WD
+E (220) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (222) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+E cpu_start: Failed to init external RAM; continuing without it.
+I (234) quad_psram: This chip is ESP32-D0WD
+E (238) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+E (246) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+I (253) cpu_start: Multicore app
+I (267) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+I (267) cpu_start: Pro cpu start user code
+I (267) cpu_start: cpu freq: 240000000 Hz
+I (271) app_init: Application information:
+I (275) app_init: Project name:     microgoose_app
+I (279) app_init: App version:      perf-baseline-117-gc704e27
+I (285) app_init: Compile time:     Dec  2 2026 10:03:05
+I (290) app_init: ELF file SHA256:  7a08b10e8...
+I (294) app_init: ESP-IDF:          6.1.0
+I (298) efuse_init: Min chip rev:     v0.0
+I (302) efuse_init: Max chip rev:     v3.99 
+I (306) efuse_init: Chip rev:         v3.0
+I (310) heap_init: Initializing. RAM available for dynamic allocation:
+I (316) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+I (321) heap_init: At 3FFBE118 len 00021EE8 (135 KiB): DRAM
+I (326) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+I (332) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+I (337) heap_init: At 4008D3D8 len 00012C28 (75 KiB): IRAM
+I (344) spi_flash: detected chip: generic
+I (346) spi_flash: flash io: dio
+I (351) main_task: Started on CPU0
+I (353) main_task: Calling app_main()
+
+[microgoose] starting Goose program (free heap 251192, internal 327136, psram 0)
+I (363) main_task: Returned from app_main()
+@meta impl goose
+@meta cpu_mhz 240
+@meta main_core 1
+@meta hardware_threads 2
+@meta only faults
+@heap start 131520
+@v fault_contained us 1690 391 335 336 342 335 335 344 336 336 344 335 336 344 335 336 343 335 338 338
+@check fault_contained 20
+@meta fault_heap_delta -620
+@heap fault_contained 130900
+@done
+
+[microgoose] program exited with code 0 (free heap 130900)

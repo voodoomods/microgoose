@@ -71,6 +71,7 @@ pushed 100 squares, last 9801
 |---|---|
 | `--target s3\|esp32\|h7` | which board (`MG_TARGET` sets the default) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
+| `--worker-reserve 4K` | bytes per data stack of a `thread_spawn` worker; without it, a worker's take `--reserve` too (see [Sizing data stacks](#sizing-data-stacks)) |
 | `--debug` | Goose's own range and overflow checks on |
 | `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
@@ -156,3 +157,18 @@ If a program stops with `goose runtime error: data stack overflow ... raise
 --reserve`, give it more with `--reserve 64K` (or more, up to what the
 board has). If it stops with `cannot reserve data stack address space`, the
 total doesn't fit: use a smaller `--reserve`, or a board with PSRAM.
+
+Each `thread_spawn` worker reserves data stacks of its own (`1 per worker`
+in a line like the one above), beside a 16 KB native stack. They are
+`--reserve` bytes each unless `--worker-reserve` gives them another size:
+
+```text
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each, a worker's 4 KB -> 96 KB for main
+```
+
+A worker that computes on numbers and passes messages writes little or
+nothing to a data stack. One that builds strings or arrays writes more. The
+size is a multiple of 4K on the ESP32s and of 32 bytes on the H7. On a
+board with no PSRAM this is what decides how many workers fit: on the
+WROOM-32, four workers with 16 KB data stacks take 130 KB, and with 4 KB
+ones 82 KB.

@@ -31,6 +31,10 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
   settings live in `firmware/sdkconfig.defaults.esp32`.
 - **WROOM-32:** no PSRAM and 298 KB of free heap. A program with many data
   stacks may need `--reserve 8K`. Goose's 03_strings, with 16 stacks, does.
+  A program with several workers may need `--worker-reserve 4K`: each
+  worker takes a 16 KB native stack and its own data stacks. A data stack
+  is given while it leaves 8 KB free, or 64 KB in a networked program,
+  where WiFi allocates as it runs.
 - **WROVER-E:** 8 MB PSRAM, of which ESP-IDF maps 4 MB. PSRAM on the classic
   ESP32 is a 40 MHz quad SPI bus, so keep data that's used often in internal
   RAM. A cache-hostile sieve over 200 KB of PSRAM took 720 ms, against 12 ms

@@ -1,0 +1,25 @@
+tests/stress/abort_records.goose: faulty_g: none; noop_g: none
+tests/stress/alloc_costs.goose: idle_worker_g: none
+tests/stress/clock_costs.goose: reader_g: none
+tests/stress/delay_early.goose: worker_g: none
+tests/stress/event_wake.goose: spinner_g: none
+tests/stress/fpu_registers.goose: float_then_fault_g: none; mandel_worker_g: none
+tests/stress/heap_needs.goose: holder_g: none
+tests/stress/low_heap.goose: holder_g: none
+tests/stress/pin_wake.goose: spinner_g: none
+tests/stress/pingpong_costs.goose: ponger_g: none; ponger_cores_g: none
+tests/stress/qnode_flow.goose: producer_g: none
+tests/stress/qnode_stress.goose: producer_g: none; take_edge_g: none; take_huge_g: none; take_mid_g: none
+tests/stress/queue_costs.goose: producer_g: none
+tests/stress/region_shrink.goose: big_g: none; holder_g: none; small_g: none
+tests/stress/spawn_costs.goose: noop_g: none
+tests/stress/spawn_reclaim.goose: noop_g: none
+tests/stress/sync_stress.goose: consumer_g: none; hammerer_g: none; late_sender_g: none; player_g: none; producer_g: none; timer_g: none
+tests/stress/timer_wake.goose: spinner_g: none; taker_g: none; worker_work_g: part ['SINK_g']
+tests/stress/wall_clock.goose: late_sender_g: none
+tests/stress/worker_globals.goose: spawner_g: part ['COUNT_g', 'LAST_g', 'MID_g']; uses_array_g: part ['BIG_g']; uses_dynamic_g: part ['NAME_g', 'gs_gstk_NAME_g']; uses_ends_g: part ['COUNT_g', 'LAST_g']; uses_first_g: part ['COUNT_g']; uses_none_g: none; uses_pads_g: part ['PAD0_g', 'PAD1_g']
+examples/threads.goose: worker_g: none
+bench/goose/bench.goose: faulty_g: none; mandel_part_g: none; noop_g: none; ponger_g: none; producer_g: none; spinner_g: none
+samples/23_mandelbrot_threads.goose: worker_g: none
+samples/32_pool_worker_snapshots.goose: worker_g: none
+{'programs': 67, 'with workers': 24, 'entries': 50, 'none': 43, 'part': 7, 'whole': 0, 'failed': 1}

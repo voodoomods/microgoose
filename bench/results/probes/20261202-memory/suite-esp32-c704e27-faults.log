@@ -1,0 +1,12 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\bench.goose
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each -> 96 KB for main
+boot 1: 1 benchmarks, complete
+boot 2: 1 benchmarks, complete
+boot 3: 1 benchmarks, complete
+boot 4: 1 benchmarks, complete
+boot 5: 1 benchmarks, complete
+benchmark          unit     n      min    median      p99      max    cv%  boot medians          check
+fault_contained    us     100      334       336     1690     1690  72.45  336 336 336 336 336   20
+
+results: bench\results\20261202T161424Z-esp32-goose-c704e27-faults
+exit 0

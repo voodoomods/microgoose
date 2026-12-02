@@ -85,6 +85,11 @@ is compiled to C at `-O2` with the port's flags. On every target those
 include `-fno-tree-sra -fno-ipa-sra`, a workaround for an Xtensa GCC
 miscompile (see [Findings](../findings.md)). The suite runs with the
 default 16 KB data-stack reservation unless a run's label says otherwise.
+One does: the WROOM's `worker-reserve-4k` run is built with
+`--worker-reserve 4K`, which gives each worker's data stack 4 KB. As
+built, that board has no room for `scale_4w`'s four workers
+([Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules)).
+The S3's results are the same either way.
 
 ### C (`bench/c/`)
 
@@ -104,7 +109,7 @@ The C reference differs from Goose in these ways:
 | | Goose | C |
 |---|---|---|
 | Main program | task pinned to core 1, priority 5, 24 KB stack (ESP32s); priority 1 on the DTCM stack (H7) | the same |
-| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7) | FreeRTOS task, the same priority, affinity and stack |
+| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7). Beside that stack, one data stack of 16 KB (4 KB in the WROOM's `worker-reserve-4k` run), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
 | Ending a worker | `thread_wait` | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
 | Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority |

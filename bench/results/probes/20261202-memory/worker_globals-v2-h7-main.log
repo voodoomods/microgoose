@@ -1,0 +1,39 @@
+[run] clock-main 1a8cf86 worker_globals 
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\clock-main\build\stage\worker_globals.goose
+[mg] worker_globals.goose: 2 data stacks, 3 main regions, 2 per worker; 16 KB each -> 48 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]   5.5% (used 28820 bytes from 524288 bytes)
+Flash: [          ]   2.3% (used 48504 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 2.24 seconds =========================
+[mg] RTT console via ST-Link for up to 40s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 475 KB free)
+@start free 436740
+@end free 436740 lowest seen 420000 below_start 16740 lost 0
+@done rounds 100 fails 0
+
+[microgoose] program exited with code 0 (heap in use 50532)
+exit 0

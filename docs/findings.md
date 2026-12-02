@@ -235,8 +235,8 @@ reports "native call stack overflow" instead of silently corrupting RAM.
 
 The compiler knows statically how many data stacks a program needs
 (`gs_rt_init(argc, argv, stacks, regions, per_worker)`), and `microgoose` prints
-it. Memory is therefore *stacks × --reserve*, known before flashing. Typical
-samples need 2–16 stacks. The runtime does not unmap the main data stacks at
+it. Memory is therefore *stacks × --reserve*, known before flashing, plus
+each worker's *stacks × --worker-reserve*. Typical samples need 2–16 stacks. The runtime does not unmap the main data stacks at
 exit (on a PC the process dies), which is why about 33–53 KB still shows as in
 use after `hello`. That is not a leak.
 

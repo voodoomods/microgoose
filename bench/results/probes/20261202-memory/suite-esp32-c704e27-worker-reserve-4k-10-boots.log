@@ -1,0 +1,34 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\bench.goose
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each, a worker's 4 KB -> 96 KB for main
+boot 1: 18 benchmarks, complete
+boot 2: 18 benchmarks, complete
+boot 3: 18 benchmarks, complete
+boot 4: 18 benchmarks, complete
+boot 5: 18 benchmarks, complete
+boot 6: 18 benchmarks, complete
+boot 7: 18 benchmarks, complete
+boot 8: 18 benchmarks, complete
+boot 9: 18 benchmarks, complete
+boot 10: 18 benchmarks, complete
+benchmark          unit     n      min    median      p99      max    cv%  boot medians          check
+clock_1000         us     150      580       584      585      585   0.37  584 584 584 584 584 584 584 584 584 584 1000
+crc32              us     150     3698      3702     3702     3702   0.05  3701 3702 3701 3701 3701 3701 3702 3702 3702 3702 2263583667
+heapsort           us     150     5540      5541     5545     5545   0.04  5541 5541 5541 5541 5541 5541 5541 5541 5541 5541 3556262628
+mandel_f64         us     150   171313    171317   171322   171322    0.0  171316 171317 171316 171317 171316 171317 171316 171317 171317 171317 59272
+mandel_f32         us     150     8424      8425     8429     8429   0.02  8425 8425 8425 8425 8425 8425 8425 8425 8425 8425 59272
+matmul_f32         us     150     1958      1961     1962     1962   0.03  1961 1961 1961 1961 1961 1961 1961 1961 1961 1961 5
+queue_2000         us     150     2710      2876     8766    10844  31.14  3047 2755 3047 2769 2811 2974 3053 2753 2976 2796 5997000
+pingpong           us   10000       15        25       36       56   9.04  25 25 25 25 25 25 25 25 25 25 1000
+spawn_wait         us     500      205       212      253      507  10.15  216.5 210 216.5 215.5 212 212 212 211 212 209 50
+scale_1w           us     150   650470    653088   653111   653111   0.09  653051 653091 653051 653089 653092 653089 653093 653087 653097 653091 220079
+scale_2w           us     150   355068    355322   355693   355693   0.03  355298 355400 355298 355226 355300 355337 355346 355361 355322 355342 220079
+scale_4w           us     150   354705    355875   356792   357072   0.12  355726 355949 355726 355936 355880 355923 355754 355805 355940 355818 220079
+scale_main         us     150   653087    653093   653098   653099    0.0  653092 653093 653092 653091 653092 653092 653093 653092 653093 653094 220079
+timer_idle_gap     us   10000     1000      1000     1000     1000    0.0  1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 0
+timer_idle_wake    us   10000       11        12       12       16   3.57  12 12 12 12 11 12 12 11 12 12 0
+timer_busy_gap     us   10000     1000      1000     1000     1000    0.0  1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 0
+timer_busy_wake    us   10000       11        12       14       14   8.02  14 11 14 12 12 11 12 12 12 12 0
+fault_contained    us     200      322       327      699      937  24.64  329 328.5 329 325 327.5 332.5 327 325.5 328 325 20
+
+results: bench\results\dev\20261202T161923Z-esp32-goose-c704e27-worker-reserve-4k-10-boots
+exit 0

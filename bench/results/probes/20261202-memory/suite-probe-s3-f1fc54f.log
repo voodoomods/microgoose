@@ -1,0 +1,801 @@
+[probe] timer-main f1fc54f with memprobe.py 
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-main\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-main\build\stage\bench.goose
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each -> 96 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\timer-main\firmware -e esp32s3
+Processing esp32s3 (platform: espressif32@8.0.0; board: esp32-s3-devkitc-1; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-s3-devkitc-1.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 8MB Flash
+DEBUG: Current (esp-builtin) On-board (esp-builtin) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-riscv32-esp @ 15.2.0+20251204 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\esp32s3\src\app.c.o
+Compiling .pio\build\esp32s3\mg_compat.c.o
+Compiling .pio\build\esp32s3\mg_main.c.o
+Archiving .pio\build\esp32s3\esp-idf\microgoose\libmicrogoose.a
+Generating project linker script .pio\build\esp32s3\sections.ld
+NOTE: ~/.platformio/packages/framework-espidf/components/bt/host/nimble/Kconfig.in:1428: BT_NIMBLE_MESH_PROVISIONER: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:240: FATFS_PRINT_LLI: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+NOTE: ~/.platformio/packages/framework-espidf/components/fatfs/Kconfig:245: FATFS_PRINT_FLOAT: 'default 0' is not a valid bool value (only 'y' and 'n' are allowed). Value is treated as 'n'.
+Skipping linker fragment parsing, fragment files unchanged
+Linking .pio\build\esp32s3\firmware.elf
+Retrieving maximum program size .pio\build\esp32s3\firmware.elf
+Checking size .pio\build\esp32s3\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  19.7% (used 64684 bytes from 327680 bytes)
+Flash: [=         ]  12.9% (used 262971 bytes from 2031616 bytes)
+Building .pio\build\esp32s3\firmware.bin
+esptool v5.4.0
+Creating ESP32-S3 image...
+Merged 3 ELF sections.
+Successfully created ESP32-S3 image.
+========================= [SUCCESS] Took 43.96 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32s3        SUCCESS   00:00:43.964
+========================= 1 succeeded in 00:00:43.964 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\timer-main\firmware -e esp32s3 -t upload --upload-port COM5
+Processing esp32s3 (platform: espressif32@8.0.0; board: esp32-s3-devkitc-1; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-s3-devkitc-1.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 8MB Flash
+DEBUG: Current (esp-builtin) On-board (esp-builtin) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-mkfatfs @ 2.0.1 
+ - tool-mklittlefs @ 1.203.210628 (2.3) 
+ - tool-mkspiffs @ 2.230.0 (2.30) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-riscv32-esp @ 15.2.0+20251204 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Retrieving maximum program size .pio\build\esp32s3\firmware.elf
+Checking size .pio\build\esp32s3\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  19.7% (used 64684 bytes from 327680 bytes)
+Flash: [=         ]  12.9% (used 262971 bytes from 2031616 bytes)
+Configuring upload protocol...
+AVAILABLE: cmsis-dap, esp-bridge, esp-builtin, esp-prog, espota, esptool, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa
+CURRENT: upload_protocol = esptool
+Looking for upload port...
+Using manually specified: COM5
+Uploading .pio\build\esp32s3\firmware.bin
+esptool v5.4.0
+Serial port COM5:
+Connecting....
+Connected to ESP32-S3 on COM5:
+Chip type:          ESP32-S3 (QFN56) (revision v0.2)
+Features:           Wi-Fi, BT 5 (LE), Dual Core + LP Core, 240MHz, Embedded PSRAM 8MB (AP_3v3)
+Crystal frequency:  40MHz
+MAC:                xx:xx:xx:xx:xx:xx
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 921600...
+Changed.
+
+Configuring flash size...
+
+Writing '~\Projects\microgoose\.claude\worktrees\timer-main\firmware\.pio\build\esp32s3\bootloader.bin' at 0x00000000...
+SHA digest in image updated.
+Flash will be erased from 0x00000000 to 0x00005fff...
+Compressed 21200 bytes to 13648...
+Writing at 0x000052d0 ============================== 100.0% 13.33kB/13.33kB [0s] 
+Wrote 21200 bytes (13648 compressed) at 0x00000000 in 0.3 seconds (494.1 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\timer-main\firmware\.pio\build\esp32s3\partitions.bin' at 0x00008000...
+Flash will be erased from 0x00008000 to 0x00008fff...
+Compressed 3072 bytes to 145...
+Writing at 0x00008c00 ============================== 100.0% 145B/145B [0s] 
+Wrote 3072 bytes (145 compressed) at 0x00008000 in 0.0 seconds (1093.5 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\timer-main\firmware\.pio\build\esp32s3\ota_data_initial.bin' at 0x0000d000...
+Flash will be erased from 0x0000d000 to 0x0000efff...
+Compressed 8192 bytes to 31...
+Writing at 0x0000f000 ============================== 100.0% 31B/31B [0s] 
+Wrote 8192 bytes (31 compressed) at 0x0000d000 in 0.0 seconds (1711.5 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '.pio\build\esp32s3\firmware.bin' at 0x00010000...
+Flash will be erased from 0x00010000 to 0x00050fff...
+Compressed 263440 bytes to 165431...
+Writing at 0x0001b394 ==>                              9.9% 16.00kB/161.55kB [0s] 
+Writing at 0x0002359e =====>                          19.8% 32.00kB/161.55kB [0s] 
+Writing at 0x00028849 ========>                       29.7% 48.00kB/161.55kB [0s] 
+Writing at 0x0002d7f5 ===========>                    39.6% 64.00kB/161.55kB [1s] 
+Writing at 0x00032c77 ==============>                 49.5% 80.00kB/161.55kB [1s] 
+Writing at 0x0003827f =================>              59.4% 96.00kB/161.55kB [1s] 
+Writing at 0x0003dd55 ====================>           69.3% 112.00kB/161.55kB [1s] 
+Writing at 0x00043eed =======================>        79.2% 128.00kB/161.55kB [1s] 
+Writing at 0x00049eb4 ==========================>     89.1% 144.00kB/161.55kB [2s] 
+Writing at 0x0004fa9e =============================>  99.0% 160.00kB/161.55kB [2s] 
+Writing at 0x00050510 ============================== 100.0% 161.55kB/161.55kB [2s] 
+Wrote 263440 bytes (165431 compressed) at 0x00010000 in 2.4 seconds (868.2 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Staying in bootloader.
+========================= [SUCCESS] Took 12.96 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32s3        SUCCESS   00:00:12.961
+========================= 1 succeeded in 00:00:12.961 =========================
+[mg] monitoring COM5 for up to 300s
+ESP-ROM:esp32s3-20210327
+
+Build:Mar 27 2021
+
+rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)
+
+SPIWP:0xee
+
+mode:DIO, clock div:1
+
+load:0x3fce2820,len:0x14f0
+
+load:0x403c8700,len:0xde4
+
+load:0x403cb700,len:0x2fa0
+
+entry 0x403c88fc
+
+I (24) boot: ESP-IDF 6.1.0 2nd stage bootloader
+
+I (25) boot: compile time Dec  2 2026 08:45:04
+
+I (25) boot: Multicore bootloader
+
+I (25) boot: chip revision: v0.2
+
+I (28) boot: efuse block revision: v1.3
+
+I (31) boot.esp32s3: Boot SPI Speed : 80MHz
+
+I (35) boot.esp32s3: SPI Mode       : DIO
+
+I (39) boot.esp32s3: SPI Flash Size : 16MB
+
+I (43) boot: Enabling RNG early entropy source...
+
+I (47) boot: Partition Table:
+
+I (50) boot: ## Label            Usage          Type ST Offset   Length
+
+I (56) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+
+I (63) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+
+I (69) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+
+I (76) boot:  3 ota_0            OTA app          00 10 00010000 001f0000
+
+I (82) boot:  4 ota_1            OTA app          00 11 00200000 001f0000
+
+I (89) boot:  5 storage          Unknown data     01 83 003f0000 00c10000
+
+I (95) boot: End of partition table
+
+I (98) boot: No factory image, trying OTA 0
+
+I (102) esp_image: segment 0: paddr=00010020 vaddr=3c030020 size=0cde0h ( 52704) map
+
+I (119) esp_image: segment 1: paddr=0001ce08 vaddr=3fc91000 size=03210h ( 12816) load
+
+I (123) esp_image: segment 2: paddr=00020020 vaddr=42000020 size=23104h (143620) map
+
+I (151) esp_image: segment 3: paddr=0004312c vaddr=3fc94210 size=003fch (  1020) load
+
+I (152) esp_image: segment 4: paddr=00043530 vaddr=40374000 size=0cf84h ( 53124) load
+
+I (167) esp_image: segment 5: paddr=000504bc vaddr=50000000 size=00024h (    36) load
+
+I (173) boot: Loaded app from partition at offset 0x10000
+
+I (179) boot: Set actual ota_seq=1 in otadata[0]
+
+I (179) boot: Disabling RNG early entropy source...
+
+I (189) octal_psram: vendor id    : 0x0d (AP)
+
+I (189) octal_psram: dev id       : 0x02 (generation 3)
+
+I (190) octal_psram: density      : 0x03 (64 Mbit)
+
+I (192) octal_psram: good-die     : 0x01 (Pass)
+
+I (196) octal_psram: Latency      : 0x01 (Fixed)
+
+I (200) octal_psram: VCC          : 0x01 (3V)
+
+I (204) octal_psram: SRF          : 0x01 (Fast Refresh)
+
+I (209) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+
+I (214) octal_psram: BurstLen     : 0x01 (32 Byte)
+
+I (219) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+
+I (224) octal_psram: DriveStrength: 0x00 (1/1)
+
+I (228) esp_psram: Found 8MB PSRAM device
+
+I (232) esp_psram: Speed: 40MHz
+
+I (235) cpu_start: Multicore app
+
+I (969) esp_psram: SPI SRAM memory test OK
+
+I (977) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+
+I (977) cpu_start: Pro cpu start user code
+
+I (978) cpu_start: cpu freq: 240000000 Hz
+
+I (979) app_init: Application information:
+
+I (983) app_init: Project name:     microgoose_app
+
+I (987) app_init: App version:      perf-baseline-115-gf1fc54f
+
+I (993) app_init: Compile time:     Dec  2 2026 08:41:08
+
+I (998) app_init: ELF file SHA256:  ac7d372e3...
+
+I (1002) app_init: ESP-IDF:          6.1.0
+
+I (1006) efuse_init: Min chip rev:     v0.0
+
+I (1010) efuse_init: Max chip rev:     v0.99 
+
+I (1014) efuse_init: Chip rev:         v0.2
+
+I (1018) heap_init: Initializing. RAM available for dynamic allocation:
+
+I (1025) heap_init: At 3FCA0CB0 len 00048A60 (290 KiB): RAM
+
+I (1030) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+
+I (1035) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+
+I (1040) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM
+
+I (1046) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+
+I (1053) spi_flash: detected chip: generic
+
+I (1056) spi_flash: flash io: dio
+
+I (1060) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+
+I (1066) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+
+I (1073) main_task: Started on CPU0
+I (1096) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+
+I (1097) main_task: Calling app_main()
+
+[microgoose] starting Goose program (free heap 8721123, internal 335211, psram 8385912)
+I (1104) main_task: Returned from app_main()
+@meta impl goose
+@meta cpu_mhz 240
+@meta main_core 1
+@meta hardware_threads 2
+@meta only 
+@heap start 8601455
+@v clock_1000 us 855 850 855 855 855 855 855 855 850 855 855 855 854 855 855
+@check clock_1000 1000
+@v crc32 us 3564 3568 3563 3568 3568 3563 3568 3564 3567 3564 3568 3567 3564 3568 3563
+@check crc32 2263583667
+@heap crc32 8601455
+@v heapsort us 4678 4656 4659 4660 4660 4659 4659 4660 4660 4659 4660 4660 4655 4655 4656
+@check heapsort 3556262628
+@heap heapsort 8601455
+@v mandel_f64 us 166163 166166 166168 166169 166168 166166 166166 166166 166167 166170 166167 166165 166166 166166 166164
+@check mandel_f64 59272
+@heap mandel_f64 8601455
+@v mandel_f32 us 7452 7448 7448 7452 7449 7452 7448 7452 7448 7453 7451 7453 7448 7448 7452
+@check mandel_f32 59272
+@heap mandel_f32 8601455
+@v matmul_f32 us 1684 1685 1688 1689 1689 1688 1689 1685 1684 1685 1689 1689 1688 1689 1688
+@check matmul_f32 5
+@heap matmul_f32 8601455
+@meta queue_worker_core 0 main_core 1
+@v queue_2000 us 2793 2817 2773 2731 2749 5734 2943 3021 2970 2991 2979 2983 2986 3018 2956
+@check queue_2000 5997000
+@heap queue_2000 8597023
+@v pingpong us 25 25 24 25 24 25 25 24 24 24 25 25 24 24 18 21 25 24 24 25
+@v pingpong us 25 25 24 25 25 25 25 31 23 30 23 25 25 30 33 25 25 25 24 25
+@v pingpong us 25 24 25 25 25 24 24 25 25 25 24 24 28 23 25 25 25 24 25 25
+@v pingpong us 25 25 25 24 25 25 25 24 25 25 25 24 23 25 25 24 24 25 25 24
+@v pingpong us 24 25 25 24 24 25 25 25 24 25 25 27 23 25 25 25 24 25 25 24
+@v pingpong us 24 25 25 24 25 25 24 24 24 25 24 15 23 24 25 25 25 24 25 25
+@v pingpong us 24 24 25 25 25 24 24 25 25 24 27 23 25 25 25 24 25 25 25 24
+@v pingpong us 25 25 25 24 25 25 25 24 24 25 23 25 24 24 25 25 25 25 24 24
+@v pingpong us 31 23 25 24 24 24 25 24 25 18 21 25 25 25 24 25 25 25 25 24
+@v pingpong us 25 25 24 24 25 25 25 24 25 23 24 25 25 25 25 25 24 25 25 25
+@v pingpong us 24 25 31 23 25 24 24 25 20 20 24 25 25 25 24 25 25 25 25 24
+@v pingpong us 25 25 24 25 25 25 24 24 31 23 24 25 25 25 25 24 25 25 24 24
+@v pingpong us 25 25 24 24 25 25 24 30 24 25 25 24 25 25 24 25 25 24 31 23
+@v pingpong us 25 24 24 25 25 24 34 23 25 25 24 25 25 25 24 24 25 25 24 25
+@v pingpong us 25 24 24 25 25 27 23 25 25 24 24 25 25 25 24 25 25 25 24 24
+@v pingpong us 25 25 24 24 24 23 25 25 24 25 25 24 25 25 24 24 25 25 24 24
+@v pingpong us 25 25 24 25 28 23 24 25 25 25 24 24 25 25 25 24 25 25 25 25
+@v pingpong us 24 24 25 24 26 25 24 25 25 25 25 24 25 25 25 24 24 25 25 25
+@v pingpong us 24 24 25 18 21 25 25 25 24 25 25 25 25 24 25 25 24 25 25 25
+@v pingpong us 25 24 25 28 23 24 25 24 25 25 25 24 24 25 25 24 25 25 25 25
+@v pingpong us 24 25 18 21 25 25 24 25 24 25 24 25 25 24 24 25 25 24 25 25
+@v pingpong us 25 24 31 23 25 25 25 24 25 25 25 25 24 25 25 24 24 24 25 25
+@v pingpong us 24 18 21 25 25 24 24 25 25 25 24 25 25 25 24 24 25 25 24 25
+@v pingpong us 25 31 23 25 25 24 24 25 25 24 24 25 25 25 24 24 25 25 24 24
+@v pingpong us 30 24 24 24 25 25 25 24 24 25 25 25 24 25 25 24 25 25 25 35
+@v pingpong us 23 24 25 25 25 24 24 25 25 25 24 25 25 24 24 24 25 24 26 23
+@v pingpong us 25 25 25 24 25 25 25 24 24 25 25 25 24 25 25 25 24 25 23 25
+@v pingpong us 24 24 25 25 25 25 24 24 25 25 25 24 25 25 25 24 25 27 24 25
+@v pingpong us 24 24 25 25 24 25 25 25 25 24 24 25 25 25 24 25 25 26 25 24
+@v pingpong us 25 25 25 24 25 25 25 24 24 25 25 24 24 25 25 24 17 21 25 25
+@v pingpong us 25 24 24 25 25 24 24 25 25 25 24 24 25 25 25 24 22 25 25 24
+@v pingpong us 25 25 24 24 25 25 25 24 25 25 25 25 24 24 25 27 23 24 25 25
+@v pingpong us 25 25 24 25 25 25 24 25 25 25 24 25 25 24 24 23 25 25 24 24
+@v pingpong us 25 25 25 25 24 24 25 25 24 24 25 25 25 24 17 22 24 25 25 25
+@v pingpong us 25 24 25 25 25 24 25 25 25 24 25 25 25 24 31 23 25 24 25 25
+@v pingpong us 24 24 25 25 24 25 25 25 25 24 25 25 25 30 24 25 25 24 25 25
+@v pingpong us 24 24 25 25 25 24 24 25 25 25 24 25 36 23 25 25 24 25 25 25
+@v pingpong us 24 25 25 25 24 25 25 25 24 25 25 26 24 24 24 25 25 25 25 24
+@v pingpong us 25 25 25 25 24 25 25 24 25 25 25 28 23 24 31 23 25 25 24 25
+@v pingpong us 25 24 24 25 31 23 25 24 25 25 28 25 24 24 24 25 25 24 24 25
+@v pingpong us 25 24 25 25 25 25 24 24 25 32 23 24 25 25 25 24 25 25 25 24
+@v pingpong us 24 25 24 24 25 25 24 24 28 23 25 25 25 24 25 25 24 24 25 25
+@v pingpong us 25 24 24 25 25 25 24 25 26 25 25 25 24 25 25 25 24 24 25 25
+@v pingpong us 24 24 25 24 24 25 25 18 21 25 24 25 25 25 25 25 24 25 25 25
+@v pingpong us 24 24 25 25 24 24 25 22 24 25 25 25 24 24 25 25 24 24 25 25
+@v pingpong us 25 24 25 25 24 24 28 23 25 25 24 25 25 25 24 24 25 25 25 24
+@v pingpong us 24 24 25 25 30 23 16 24 25 25 25 24 25 25 25 24 25 25 25 24
+@v pingpong us 25 25 25 24 24 27 23 25 25 24 25 24 24 24 25 25 24 25 25 25
+@v pingpong us 25 24 25 25 24 16 25 24 25 25 24 25 25 25 25 24 25 25 25 24
+@v pingpong us 24 25 25 24 27 23 25 25 24 24 25 25 25 24 25 25 24 24 25 25
+@check pingpong 1000
+@heap pingpong 8597023
+@v spawn_wait us 1314 1332 1313 1311 1312 1311 1311 1316 1317 1311 1311 1317 1311 1311 1311 1313 1313 1313 1315 1313
+@v spawn_wait us 1313 1319 1316 1312 1312 1313 1317 1319 1313 1313 1319 1313 1313 1312 1315 1312 1312 1319 1311 1312
+@v spawn_wait us 1318 1311 1318 1318 1312 1314 1318 1311 1311 1318
+@check spawn_wait 50
+@heap spawn_wait 8597023
+@v scale_1w us 628093 628072 628111 628071 628086 628107 628089 628073 628083 628114 628084 628078 628121 628073 628074
+@check scale_1w 220079
+@heap scale_1w 8597023
+@v scale_2w us 324257 324260 324290 324289 324284 324265 324281 324313 324282 324280 324298 324317 324268 324296 324291
+@check scale_2w 220079
+@heap scale_2w 8597023
+@v scale_4w us 326379 326561 326304 327057 325851 326109 327136 326549 326237 326134 326873 325760 325876 325797 325789
+@check scale_4w 220079
+@heap scale_4w 8597023
+@v scale_main us 631149 631155 631150 631154 631148 631150 631151 631154 631150 631150 631148 631147 631146 631154 631154
+@check scale_main 220079
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 12 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@v timer_idle_wake us 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10
+@check timer_idle 0
+@heap timer_idle 8596735
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_gap us 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000 1000
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 10 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 10 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@v timer_busy_wake us 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+@check timer_busy 0
+@heap timer_busy 8580211
+@v fault_contained us 1888 1511 1569 1461 1556 1457 1553 1459 1551 1458 1554 1458 1553 1454 1551 1455 1554 1458 1553 1454
+@check fault_contained 20
+@meta fault_heap_delta -424
+@heap fault_contained 8596311
+@done
+#mem events=428 maps=217 unmaps=211 globals=0 refused=0
+#mem worker data stacks used: 0 to 0 bytes
+#mem worker native stack: least left 14476 bytes
+#mem largest globals copy 0 bytes
+#mem main native stack: least left 11560 bytes
+#mem live stack 0 p=0x3fcea180 usable=16384 used=16384 pool=0
+#mem live stack 1 p=0x3fcb4080 usable=16384 used=8000 pool=0
+#mem live stack 2 p=0x3fcb8100 usable=16384 used=122 pool=0
+#mem live stack 3 p=0x3fcbc180 usable=16384 used=15 pool=0
+#mem live stack 4 p=0x3fcc0200 usable=16384 used=120 pool=0
+#mem live stack 5 p=0x3fcc4280 usable=16384 used=121 pool=0
+#mem internal free=210399 largest=135168 lowest-ever=46524
+#mem ev 0 M p=0x3fcea180 size=16448 a=0 free=298091 largest=217088 task=main
+#mem ev 1 M p=0x3fcb4080 size=16448 a=0 free=281639 largest=200704 task=main
+#mem ev 2 M p=0x3fcb8100 size=16448 a=0 free=265187 largest=184320 task=main
+#mem ev 3 M p=0x3fcbc180 size=16448 a=0 free=248735 largest=167936 task=main
+#mem ev 4 M p=0x3fcc0200 size=16448 a=0 free=232283 largest=151552 task=main
+#mem ev 5 M p=0x3fcc4280 size=16448 a=0 free=215831 largest=135168 task=main
+#mem ev 6 M p=0x3fccc300 size=16448 a=0 free=182223 largest=102400 task=worker
+#mem ev 7 U p=0x3fccc300 size=0 a=15148 free=181643 largest=102400 task=worker
+#mem ev 8 M p=0x3fcd0300 size=16448 a=0 free=181611 largest=86016 task=worker
+#mem ev 9 U p=0x3fcd0300 size=0 a=15144 free=181127 largest=86016 task=worker
+#mem ev 10 M p=0x3fccc300 size=16448 a=0 free=181095 largest=102400 task=worker
+#mem ev 11 U p=0x3fccc300 size=0 a=15148 free=181127 largest=102400 task=worker
+#mem ev 12 M p=0x3fccc300 size=16448 a=0 free=181095 largest=102400 task=worker
+#mem ev 13 U p=0x3fccc300 size=0 a=15132 free=181127 largest=102400 task=worker
+#mem ev 14 M p=0x3fccc300 size=16448 a=0 free=181095 largest=102400 task=worker
+#mem ev 15 U p=0x3fccc300 size=0 a=15100 free=180611 largest=102400 task=worker
+#mem ev 16 M p=0x3fcd0300 size=16448 a=0 free=180579 largest=86016 task=worker
+#mem ev 17 U p=0x3fcd0300 size=0 a=15144 free=180611 largest=86016 task=worker
+#mem ev 18 M p=0x3fccc300 size=16448 a=0 free=180579 largest=102400 task=worker
+#mem ev 19 U p=0x3fccc300 size=0 a=15148 free=180611 largest=102400 task=worker
+#mem ev 20 M p=0x3fcd0300 size=16448 a=0 free=180579 largest=86016 task=worker
+#mem ev 21 U p=0x3fcd0300 size=0 a=15112 free=178031 largest=86016 task=worker
+#mem ev 22 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 23 U p=0x3fccc300 size=0 a=15132 free=178031 largest=102400 task=worker
+#mem ev 24 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 25 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 26 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 27 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 28 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 29 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 30 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 31 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 32 M p=0x3fcd0300 size=16448 a=0 free=177999 largest=86016 task=worker
+#mem ev 33 U p=0x3fcd0300 size=0 a=15144 free=178031 largest=86016 task=worker
+#mem ev 34 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 35 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 36 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 37 U p=0x3fccc300 size=0 a=15148 free=178031 largest=102400 task=worker
+#mem ev 38 M p=0x3fcd0300 size=16448 a=0 free=177999 largest=86016 task=worker
+#mem ev 39 U p=0x3fcd0300 size=0 a=15144 free=178031 largest=86016 task=worker
+#mem ev 40 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 41 U p=0x3fccc300 size=0 a=15164 free=178031 largest=102400 task=worker
+#mem ev 42 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 43 U p=0x3fccc300 size=0 a=15404 free=178031 largest=102400 task=worker
+#mem ev 44 M p=0x3fcd0300 size=16448 a=0 free=177987 largest=86016 task=worker
+#mem ev 45 U p=0x3fcd0300 size=0 a=15400 free=178019 largest=86016 task=worker
+#mem ev 46 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 47 U p=0x3fccc300 size=0 a=15404 free=178031 largest=102400 task=worker
+#mem ev 48 M p=0x3fccc300 size=16448 a=0 free=177999 largest=102400 task=worker
+#mem ev 49 U p=0x3fccc300 size=0 a=15404 free=178031 largest=102400 task=worker
+#mem ev 50 M p=0x3fccc300 size=16448 a=0 free=177987 largest=102400 task=worker
+#mem ev 51 U p=0x3fccc300 size=0 a=15180 free=178019 largest=102400 task=worker
+#mem ev 52 M p=0x3fccc300 size=16448 a=0 free=177987 largest=102400 task=worker
+#mem ev 53 U p=0x3fccc300 size=0 a=15404 free=178019 largest=102400 task=worker
+#mem ev 54 M p=0x3fccc300 size=16448 a=0 free=177987 largest=102400 task=worker
+#mem ev 55 U p=0x3fccc300 size=0 a=15404 free=178019 largest=102400 task=worker
+#mem ev 56 M p=0x3fccc300 size=16448 a=0 free=177987 largest=102400 task=worker
+#mem ev 57 U p=0x3fccc300 size=0 a=15164 free=178019 largest=102400 task=worker
+#mem ev 58 M p=0x3fccc300 size=16448 a=0 free=177987 largest=102400 task=worker
+#mem ev 59 U p=0x3fccc300 size=0 a=15404 free=178019 largest=102400 task=worker
+#mem ev 328 M p=0x3fcd4300 size=16448 a=0 free=144859 largest=69632 task=worker
+#mem ev 329 M p=0x3fcdc380 size=16448 a=0 free=111739 largest=36864 task=worker
+#mem ev 330 M p=0x3fce4400 size=16448 a=0 free=78611 largest=31744 task=worker
+#mem ev 331 M p=0x3c040ac0 size=16448 a=0 free=78555 largest=31744 task=worker
+#mem ev 332 U p=0x3fcd4300 size=0 a=15308 free=78595 largest=31744 task=worker
+#mem ev 333 U p=0x3fcdc380 size=0 a=15304 free=95223 largest=31744 task=worker
+#mem ev 334 U p=0x3c040ac0 size=0 a=15308 free=111907 largest=31744 task=worker
+#mem ev 335 U p=0x3fce4400 size=0 a=15308 free=178027 largest=49152 task=worker
+#mem ev 336 M p=0x3fcc8300 size=16448 a=0 free=128195 largest=48128 task=worker
+#mem ev 337 M p=0x3fccc380 size=16448 a=0 free=111743 largest=32256 task=worker
+#mem ev 338 M p=0x3fca6380 size=16448 a=0 free=78627 largest=31744 task=worker
+#mem ev 339 M p=0x3c040ac0 size=16448 a=0 free=78583 largest=31744 task=worker
+#mem ev 340 U p=0x3fccc380 size=0 a=15304 free=78623 largest=31744 task=worker
+#mem ev 341 U p=0x3fcc8300 size=0 a=15300 free=95251 largest=31744 task=worker
+#mem ev 342 U p=0x3c040ac0 size=0 a=15308 free=111887 largest=31744 task=worker
+#mem ev 343 U p=0x3fca6380 size=0 a=15296 free=178031 largest=114688 task=worker
+#mem ev 344 M p=0x3fcd0300 size=16448 a=0 free=144859 largest=65536 task=worker
+#mem ev 345 M p=0x3fcdc380 size=16448 a=0 free=111603 largest=36864 task=worker
+#mem ev 346 M p=0x3fce0400 size=16448 a=0 free=95111 largest=31744 task=worker
+#mem ev 347 M p=0x3fce4480 size=16448 a=0 free=78615 largest=31744 task=worker
+#mem ev 348 U p=0x3fcd0300 size=0 a=15308 free=78655 largest=31744 task=worker
+#mem ev 349 U p=0x3fcdc380 size=0 a=15304 free=95283 largest=31744 task=worker
+#mem ev 350 U p=0x3fce4480 size=0 a=15304 free=111919 largest=31744 task=worker
+#mem ev 351 U p=0x3fce0400 size=0 a=15308 free=178023 largest=32768 task=worker
+#mem ev 352 M p=0x3fcd0300 size=16448 a=0 free=161243 largest=69632 task=worker
+#mem ev 353 M p=0x3fcd8380 size=16448 a=0 free=128227 largest=53248 task=worker
+#mem ev 354 M p=0x3fce0400 size=16448 a=0 free=95099 largest=31744 task=worker
+#mem ev 355 M p=0x3fce4480 size=16448 a=0 free=78591 largest=31744 task=worker
+#mem ev 356 U p=0x3fcd0300 size=0 a=15308 free=78631 largest=31744 task=worker
+#mem ev 357 U p=0x3fcd8380 size=0 a=15304 free=95259 largest=31744 task=worker
+#mem ev 358 U p=0x3fce0400 size=0 a=15308 free=111943 largest=31744 task=worker
+#mem ev 359 U p=0x3fce4480 size=0 a=15308 free=111943 largest=31744 task=worker
+#mem ev 360 M p=0x3fcd0300 size=16448 a=0 free=161239 largest=69632 task=worker
+#mem ev 361 M p=0x3fcd8380 size=16448 a=0 free=128223 largest=53248 task=worker
+#mem ev 362 M p=0x3fce0400 size=16448 a=0 free=95087 largest=31744 task=worker
+#mem ev 363 M p=0x3fce4480 size=16448 a=0 free=78591 largest=31744 task=worker
+#mem ev 364 U p=0x3fcd0300 size=0 a=15308 free=78627 largest=31744 task=worker
+#mem ev 365 U p=0x3fcd8380 size=0 a=15304 free=95275 largest=31744 task=worker
+#mem ev 366 U p=0x3fce4480 size=0 a=15308 free=111943 largest=31744 task=worker
+#mem ev 367 U p=0x3fce0400 size=0 a=15308 free=178023 largest=32768 task=worker
+#mem ev 368 M p=0x3fcd0300 size=16448 a=0 free=161211 largest=69632 task=worker
+#mem ev 369 M p=0x3fcd8380 size=16448 a=0 free=128227 largest=53248 task=worker
+#mem ev 370 M p=0x3fce0400 size=16448 a=0 free=95099 largest=31744 task=worker
+#mem ev 371 M p=0x3fce4480 size=16448 a=0 free=78591 largest=31744 task=worker
+#mem ev 372 U p=0x3fcd0300 size=0 a=15308 free=78631 largest=31744 task=worker
+#mem ev 373 U p=0x3fcd8380 size=0 a=15304 free=95259 largest=31744 task=worker
+#mem ev 374 U p=0x3fce4480 size=0 a=15308 free=111943 largest=31744 task=worker
+#mem ev 375 U p=0x3fce0400 size=0 a=15308 free=178023 largest=32768 task=worker
+#mem ev 376 M p=0x3fcd0300 size=16448 a=0 free=161211 largest=69632 task=worker
+#mem ev 377 M p=0x3fcd8380 size=16448 a=0 free=128227 largest=53248 task=worker
+#mem ev 378 M p=0x3fce0400 size=16448 a=0 free=95099 largest=31744 task=worker
+#mem ev 379 M p=0x3fce4480 size=16448 a=0 free=78591 largest=31744 task=worker
+#mem ev 380 U p=0x3fcd0300 size=0 a=15068 free=78631 largest=31744 task=worker
+#mem ev 381 U p=0x3fcd8380 size=0 a=15304 free=95259 largest=31744 task=worker
+#mem ev 382 U p=0x3fce4480 size=0 a=15308 free=111943 largest=31744 task=worker
+#mem ev 383 U p=0x3fce0400 size=0 a=15308 free=178023 largest=32768 task=worker
+#mem ev 384 M p=0x3fccc300 size=16448 a=0 free=177587 largest=102400 task=worker
+#mem ev 385 U p=0x3fccc300 size=0 a=15372 free=177743 largest=102400 task=worker
+#mem ev 386 M p=0x3fccc300 size=16448 a=0 free=177711 largest=102400 task=worker
+#mem ev 387 U p=0x3fccc300 size=0 a=14620 free=177587 largest=102400 task=worker
+#mem ev 388 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 389 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 390 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 391 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 392 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 393 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 394 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 395 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 396 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 397 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 398 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 399 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 400 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 401 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 402 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 403 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 404 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 405 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 406 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 407 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 408 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 409 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 410 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 411 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 412 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 413 U p=0x3fccc300 size=0 a=14476 free=177163 largest=102400 task=worker
+#mem ev 414 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 415 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 416 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 417 U p=0x3fccc300 size=0 a=14476 free=177163 largest=102400 task=worker
+#mem ev 418 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 419 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 420 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 421 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 422 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 423 U p=0x3fccc300 size=0 a=14620 free=177163 largest=102400 task=worker
+#mem ev 424 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 425 U p=0x3fccc300 size=0 a=14476 free=177163 largest=102400 task=worker
+#mem ev 426 M p=0x3fccc300 size=16448 a=0 free=177287 largest=102400 task=worker
+#mem ev 427 U p=0x3fccc300 size=0 a=15404 free=177319 largest=102400 task=worker
+
+[microgoose] program exited with code 0 (free heap 8596311)
+exit 0

@@ -44,6 +44,10 @@ MCUs have kilobytes of RAM and, mostly, no MMU. So MicroGoose:
 
 - **shrinks each reservation** to `--reserve` (16 KB by default). This is safe
   because the compiler's elided checks assume *at most* the reservation;
+- **lets a worker's stacks have their own size.** A board commits every
+  byte it reserves, so a program whose main stacks need 16 KB would pay
+  16 KB for each stack of each `thread_spawn` worker too. `--worker-reserve`
+  sets what those reserve;
 - **guards the end of each stack** with what the chip has:
 
 | | First stacks | The rest |
@@ -106,3 +110,12 @@ runtime makes on its tasks:
 - A worker's stack and task are freed by the next spawn, or by the idle
   task, rather than by the idle task alone, which never runs while some
   task computes.
+
+On every board, a worker's copy of the globals holds only what it uses.
+In Goose a worker gets its own copy of the globals its program uses, and
+the compiler's C allocates and zeroes a copy of every global in the
+program for it, then fills those in. MicroGoose allocates the bytes from
+the worker's first used global to its last, and nothing for a worker that
+uses none. It takes that set from the worker's entry in the generated C,
+and only where every function the entry can reach touches no other
+global. Otherwise the worker keeps a whole copy.

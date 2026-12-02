@@ -1,0 +1,160 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 35371fe..6c4009b 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -71,6 +71,73 @@ static int in_pool(const void *p) {
+     return s_pool && (const uint8_t *)p >= s_pool && (const uint8_t *)p < s_pool + s_pool_size;
+ }
+ 
++
++/* ---- memory probe (experiment) ------------------------------------------- */
++#define MP_FILL 0xC3u
++#define MP_FIRST 60
++#define MP_LAST 100
++typedef struct {
++    char kind;              /* M map, U unmap, G globals, R refused, W waited */
++    void *p, *task;
++    uint32_t size, a, free, largest;
++} mp_ev_t;
++static mp_ev_t mp_first[MP_FIRST], mp_last[MP_LAST];
++static unsigned mp_n;
++static uint32_t mp_maps, mp_unmaps, mp_globals, mp_refused;
++static uint32_t mp_wused_max, mp_wused_min = 0xffffffffu, mp_wnative_min = 0xffffffffu;
++static uint32_t mp_gbytes_max;
++extern void *mg_probe_main_task;
++
++static void mp_note(char kind, void *p, uint32_t size, uint32_t a) {
++    mp_ev_t e = { kind, p, xTaskGetCurrentTaskHandle(), size, a,
++                  (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
++                  (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) };
++    taskENTER_CRITICAL(&s_lock);
++    if (mp_n < MP_FIRST) mp_first[mp_n] = e;
++    mp_last[mp_n % MP_LAST] = e;
++    mp_n++;
++    taskEXIT_CRITICAL(&s_lock);
++}
++
++static uint32_t mp_used(const uint8_t *base, size_t usable) {
++    size_t n = usable;
++    while (n && base[n - 1] == MP_FILL) n--;
++    return (uint32_t)n;
++}
++
++static void mp_print(const mp_ev_t *e, unsigned i) {
++    printf("#mem ev %u %c p=%p size=%u a=%u free=%u largest=%u task=%s\n", i, e->kind, e->p,
++           (unsigned)e->size, (unsigned)e->a, (unsigned)e->free, (unsigned)e->largest,
++           e->task == mg_probe_main_task ? "main" : "worker");
++}
++
++void mg_probe_report(void) {
++    printf("#mem events=%u maps=%u unmaps=%u globals=%u refused=%u\n", mp_n, (unsigned)mp_maps,
++           (unsigned)mp_unmaps, (unsigned)mp_globals, (unsigned)mp_refused);
++    printf("#mem worker data stacks used: %u to %u bytes\n",
++           (unsigned)(mp_wused_min == 0xffffffffu ? 0 : mp_wused_min), (unsigned)mp_wused_max);
++    printf("#mem worker native stack: least left %u bytes\n",
++           (unsigned)(mp_wnative_min == 0xffffffffu ? 0 : mp_wnative_min));
++    printf("#mem largest globals copy %u bytes\n", (unsigned)mp_gbytes_max);
++    printf("#mem main native stack: least left %u bytes\n",
++           (unsigned)uxTaskGetStackHighWaterMark(mg_probe_main_task));
++    for (int i = 0; i < s_nguards; i++)
++        printf("#mem live stack %d p=%p usable=%u used=%u pool=%d\n", i, s_guards[i].base,
++               (unsigned)s_guards[i].usable,
++               (unsigned)mp_used(s_guards[i].base, s_guards[i].usable), in_pool(s_guards[i].base));
++    printf("#mem internal free=%u largest=%u lowest-ever=%u\n",
++           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
++           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
++           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
++    unsigned first = mp_n < MP_FIRST ? mp_n : MP_FIRST;
++    for (unsigned i = 0; i < first; i++) mp_print(&mp_first[i], i);
++    if (mp_n > MP_FIRST) {
++        unsigned from = mp_n > MP_LAST ? mp_n - MP_LAST : 0;
++        if (from < MP_FIRST) from = MP_FIRST;
++        for (unsigned i = from; i < mp_n; i++) mp_print(&mp_last[i % MP_LAST], i);
++    }
++}
++
+ static uint8_t *mg_alloc_internal(size_t want) {
+ #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
+@@ -100,10 +167,13 @@ void *mg_globals_alloc(size_t n) {
+     if (s_has_psram &&
+         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
+         void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        if (p) return p;
++        if (p) { mp_globals++; if (n > mp_gbytes_max) mp_gbytes_max = n; mp_note('G', p, n, 1); return p; }
+     }
+ #endif
+-    return calloc(1, n);
++    void *q = calloc(1, n);
++    mp_globals++; if (n > mp_gbytes_max) mp_gbytes_max = n;
++    mp_note('G', q, n, 0);
++    return q;
+ }
+ 
+ /* Ticks to let the idle tasks run before a data stack is refused. */
+@@ -133,6 +203,7 @@ static uint8_t *mg_alloc(size_t want) {
+        each). So let the idle tasks run, a tick at a time, before refusing. */
+     if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return NULL;
+     s_stack_waits++;
++    mp_note('W', NULL, want, 0);
+     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
+         vTaskDelay(1);
+         p = mg_alloc_internal(want);
+@@ -150,7 +221,10 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+        mprotect(p + usable, gap). */
+     size_t want = len;
+     uint8_t *p = mg_alloc(want);
+-    if (!p) { errno = ENOMEM; return MAP_FAILED; }
++    if (!p) { mp_refused++; mp_note('R', NULL, want, 0); errno = ENOMEM; return MAP_FAILED; }
++    memset(p, MP_FILL, want - MG_GUARD_BYTES);
++    mp_maps++;
++    mp_note('M', p, want, (uint32_t)in_pool(p));
+     taskENTER_CRITICAL(&s_lock);
+     if (s_nguards < MG_MAX_GUARDS) {
+         mg_guard_t *g = &s_guards[s_nguards++];
+@@ -222,6 +296,17 @@ int munmap(void *addr, size_t len) {
+         esp_cpu_clear_watchpoint(copy.wp);
+         s_wp_used[copy.core][copy.wp] = 0;
+     }
++    if (g) {
++        uint32_t used = mp_used(copy.base, copy.usable);
++        uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
++        if (xTaskGetCurrentTaskHandle() != mg_probe_main_task) {
++            if (used > mp_wused_max) mp_wused_max = used;
++            if (used < mp_wused_min) mp_wused_min = used;
++            if (left < mp_wnative_min) mp_wnative_min = left;
++        }
++        mp_unmaps++;
++        mp_note('U', addr, used, left);
++    }
+     if (!in_pool(addr)) heap_caps_free(addr);   /* pool regions live as long as the program */
+     return 0;
+ }
+diff --git a/components/microgoose/mg_main.c b/components/microgoose/mg_main.c
+index c046110..b8c3b59 100644
+--- a/components/microgoose/mg_main.c
++++ b/components/microgoose/mg_main.c
+@@ -23,12 +23,15 @@
+ int goose_main(int argc, char **argv);
+ 
+ static TaskHandle_t s_task;
++void *mg_probe_main_task;
++void mg_probe_report(void);
+ static volatile int s_exit_code = -1;
+ 
+ static void mg_report_exit(int code) {
+     fflush(stdout);
+     fflush(stderr);
+     mg_check_guards();
++    mg_probe_report();
+     printf("\n[microgoose] program exited with code %d (free heap %u", code,
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+     if (mg_stack_waits())
+@@ -100,6 +103,7 @@ static void mg_guard_timer(void *arg) {
+ static void goose_task(void *arg) {
+     (void)arg;
+     static char *argv[] = { "goose", NULL };
++    mg_probe_main_task = xTaskGetCurrentTaskHandle();
+     int code = goose_main(1, argv);
+     mg_report_exit(code);
+     vTaskDelete(NULL);

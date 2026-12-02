@@ -1,0 +1,22 @@
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\timer-vary\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\timer-vary\build\stage\bench.goose
+[mg] bench.goose: 6 data stacks, 6 main regions, 1 per worker; 16 KB each -> 96 KB for main
+boot 1: 11 benchmarks, INCOMPLETE
+boot 2: 11 benchmarks, INCOMPLETE
+boot 3: 11 benchmarks, INCOMPLETE
+boot 4: 11 benchmarks, INCOMPLETE
+boot 5: 11 benchmarks, INCOMPLETE
+benchmark          unit     n      min    median      p99      max    cv%  boot medians          check
+clock_1000         us      75      579       584      585      585   0.39  584 584 584 584 584   1000
+crc32              us      75     3698      3702     3702     3702   0.04  3702 3702 3701 3701 3701 2263583667
+heapsort           us      75     5540      5541     5545     5545   0.03  5544 5544 5541 5541 5541 3556262628
+mandel_f64         us      75   171315    171317   171322   171322    0.0  171317 171317 171316 171317 171316 59272
+mandel_f32         us      75     8424      8425     8429     8429   0.02  8425 8425 8425 8425 8425 59272
+matmul_f32         us      75     1961      1961     1962     1962   0.02  1961 1961 1961 1961 1961 5
+queue_2000         us      75     2717      2922    10491    10491  44.39  2783 2783 2948 3166 2948 5997000
+pingpong           us    5000       16        25       36       57    9.2  25 25 25 25 25        1000
+spawn_wait         us     250      213       218      251      515  12.11  219 219 217 218 217   50
+scale_1w           us      75   650485    653096   653123   653123   0.08  653096 653096 653066 653096 653066 220079
+scale_2w           us      75   355077    355342   355589   355589   0.03  355326 355326 355358 355380 355358 220079
+
+results: bench\results\20261202T161054Z-esp32-goose-c704e27
+exit 1
