@@ -132,30 +132,110 @@ def test_queue_nodes_are_freed_through_the_cache(tmp_path):
     assert "mg_qnode_alloc(sizeof(gs_qnode)" in r
 
 
-@needs_goose
-def test_every_workers_globals_come_from_the_port(tmp_path):
-    """Each worker's thread entry allocates its copy of the globals through
-    mg_globals_alloc in a board's build, after reserving its stacks; none is
-    left calling calloc there."""
+GLOBALS_PROGRAM = (
+    "var BIG: u8[20000] = [0; 20000];\n"
+    "var N: i64 = 3;\n"
+    "var M: i64 = 4;\n"
+    "recursive fn bump(k: i64) -> i64 {\n"      # recursive, so it isn't inlined
+    "    if k > 0 { return bump(k - 1) + 1; }\n"
+    "    M += 1;\n"
+    "    return M;\n"
+    "}\n"
+    "thread_fn a() { print(N); }\n"
+    "thread_fn b(k: i64) { BIG[0] = 1; print(k + bump(k)); }\n"
+    "thread_fn c(k: i64) { print(k); }\n"
+    "fn main() {\n"
+    "    N += 1;\n"
+    "    thread_wait(thread_spawn(a));\n"
+    "    thread_wait(thread_spawn(b, 2));\n"
+    "    thread_wait(thread_spawn(c, 2));\n"
+    "    print(BIG[0]);\n"
+    "}\n")
+
+
+def _pristine(tmp_path: Path) -> str:
+    """The compiler's own C for GLOBALS_PROGRAM, before MicroGoose's fixes."""
     src = tmp_path / "g.goose"
-    src.write_text("var BIG: u8[20000] = [0; 20000];\n"
-                   "var N: i64 = 3;\n"
-                   "thread_fn a() { print(N); }\n"
-                   "thread_fn b(k: i64) { BIG[0] = 1; print(k); }\n"
-                   "fn main() {\n"
-                   "    thread_wait(thread_spawn(a));\n"
-                   "    thread_wait(thread_spawn(b, 2));\n"
-                   "    print(BIG[0]);\n"
-                   "}\n", encoding="utf-8")
-    out = tmp_path / "g.c"
-    mg.generate_program(src, out, 16 * 1024)
-    c = out.read_text(encoding="utf-8")
-    board = re.sub(r"#else\n[^#]*#endif\n", "", c)          # what MICROGOOSE compiles
-    assert board.count("gs_gl = mg_globals_alloc(sizeof(gs_globals_t));") == 2
+    src.write_text(GLOBALS_PROGRAM, encoding="utf-8")
+    return mg.generate_program(src, tmp_path / "g.c", 16 * 1024)
+
+
+def _worker_entries(c: str) -> dict[str, str]:
+    """Each worker entry's body, as a board's build compiles it."""
+    board = re.sub(r"#else\n[^#]*#endif\n", "", c)
+    return dict(re.findall(r"^static void (gs_tmain_\w+)\(uint8_t \*p\) \{\n(.*?)^\}\n", board,
+                           re.M | re.S))
+
+
+@needs_goose
+def test_a_workers_globals_are_the_part_it_uses(tmp_path):
+    """In a board's build each worker's entry takes, from the port, the part
+    of the globals its program uses, after reserving its stacks: the fields
+    its entry names, those a function it calls uses included. A worker that
+    uses none allocates nothing. None is left calling calloc, and the
+    release frees what the entry allocated."""
+    pristine = _pristine(tmp_path)
+    assert mg.worker_globals(pristine) == (
+        {"gs_tmain_a_g": ["N_g"], "gs_tmain_b_g": ["BIG_g", "M_g"], "gs_tmain_c_g": []}, "")
+    c = (tmp_path / "g.c").read_text(encoding="utf-8")
+    board = re.sub(r"#else\n[^#]*#endif\n", "", c)
     assert "calloc(1, sizeof(gs_globals_t))" not in board
-    for name in ("gs_tmain_a_g", "gs_tmain_b_g"):
-        body = board[board.index(f"static void {name}(uint8_t *p) {{"):]
-        assert body.index("gs_stack_block(") < body.index("mg_globals_alloc(")
+    assert "    free(mg_gl_block);\n    mg_gl_block = NULL;\n    gs_gl = NULL;\n" in board
+    entries = _worker_entries(c)
+    assert "size_t lo = MG_GL_LO(N_g), hi = MG_GL_HI(N_g);\n        mg_gl_part(lo, hi);" \
+        in entries["gs_tmain_a_g"]
+    assert ("size_t lo = MG_GL_LO(BIG_g), hi = MG_GL_HI(BIG_g);\n"
+            "        MG_GL_ADD(lo, hi, M_g);\n        mg_gl_part(lo, hi);") in entries["gs_tmain_b_g"]
+    assert "gs_gl = MG_GL_NONE;" in entries["gs_tmain_c_g"]
+    assert "mg_gl_part" not in entries["gs_tmain_c_g"]
+    for body in entries.values():
+        assert body.index("gs_stack_block(") < body.index("#ifdef MICROGOOSE")
+        assert 'if (!gs_gl) gs_panic("out of memory copying globals");' in body
+    # The host build is the compiler's: a whole calloc in every entry.
+    host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#else\n", "", c)
+    assert host.count("gs_gl = calloc(1, sizeof(gs_globals_t));") == 3
+
+
+@needs_goose
+def test_a_worker_keeps_a_whole_copy_where_the_c_does_not_agree(tmp_path):
+    """worker_globals takes an entry's set of globals only where the C
+    agrees with it: a reachable function that uses a global the entry does
+    not name, or the globals as a whole, leaves that worker a whole copy,
+    and code in a shape not expected leaves every worker one."""
+    c = _pristine(tmp_path)
+    code = c.index("/* ---- code ---- */\n")
+    m = re.compile(r"^static [\w ]+\bbump_g\([^)]*\) \{\n", re.M).search(c, code)
+    start, end = m.start(), c.index("\n}\n", m.end())
+    # bump() reads a global that b's entry does not name
+    assert "GS_GL->M_g" in c[start:end]
+    extra = c[:start] + c[start:end].replace("GS_GL->M_g", "GS_GL->N_g") + c[end:]
+    fields, why = mg.worker_globals(extra)
+    assert why == "" and fields["gs_tmain_b_g"] is None and fields["gs_tmain_a_g"] == ["N_g"]
+    # a function that takes the globals whole
+    whole = c[:m.end()] + "    (void)GS_GL;\n" + c[m.end():]
+    fields, why = mg.worker_globals(whole)
+    assert why == "" and fields["gs_tmain_b_g"] is None and fields["gs_tmain_c_g"] == []
+    # the pointer used somewhere else
+    fields, why = mg.worker_globals(c[:start] + "static void *peek(void) {\n    return gs_gl;\n}\n"
+                                    + c[start:])
+    assert why and all(v is None for v in fields.values())
+    # something between the functions that is not one
+    fields, why = mg.worker_globals(c[:start] + "static int table[] = { 1 };\n" + c[start:])
+    assert why and all(v is None for v in fields.values())
+    # a function named in a table before the code reaches every worker
+    loose = c[:code] + "static void *mg_test_table[] = { bump_g };\n" + c[code:]
+    fields, why = mg.worker_globals(loose)
+    assert why == "" and fields["gs_tmain_c_g"] is None and fields["gs_tmain_a_g"] is None
+    assert fields["gs_tmain_b_g"] == ["BIG_g", "M_g"]
+    # and the build still writes every entry: a whole copy through the port
+    out = mg.own_globals(whole)
+    assert _worker_entries(out)["gs_tmain_b_g"].count("mg_gl_part(0, sizeof(gs_globals_t));") == 1
+
+
+def test_own_globals_refuses_unknown_compiler_output():
+    with pytest.raises(SystemExit):
+        mg.own_globals("static void gs_tmain_x(uint8_t *p) {\n    gs_gl = malloc(4);\n}\n"
+                       "void f(void) {\n    gs_gl = calloc(1, sizeof(gs_globals_t));\n}\n")
 
 
 @needs_goose
