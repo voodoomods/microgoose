@@ -24,7 +24,7 @@
 // 3 ms blocked, where it should read about 300.
 //
 // `@pass` if no call was early. From this folder:
-//   python ../../mg.py run delay_early.goose --target s3 --include delay_early.h --seconds 60
+//   microgoose run delay_early.goose --target s3 --include delay_early.h --seconds 60
 import std;
 import mcu;
 
