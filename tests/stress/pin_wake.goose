@@ -4,11 +4,13 @@
 // How long a pin's edge takes to reach a program that waits for it: from
 // the edge's timestamp, taken in the pin's interrupt, to event_wait()
 // having returned it. No wiring: the pin puts out a 997 Hz PWM wave and
-// watches its own rising edges, so no task makes them. A timer of the
-// same period (1,003 us) goes through the same loop, for comparison.
-// Neither period divides the scheduler's 1 ms tick, so the edges fall
-// everywhere in it. TICKS events are counted after WARM, in three rounds
-// of each:
+// watches its own rising edges, so no task makes them. Nothing else may
+// drive the pin: two boards with that pin wired together, both running
+// this, see each other's edges (gaps of a few us, and of half a period).
+// A timer of the same period (1,003 us) goes through the same loop, for
+// comparison. Neither period divides the scheduler's 1 ms tick, so the
+// edges fall everywhere in it. TICKS events are counted after WARM, in
+// three rounds of each:
 //   idle, timer_idle:  nothing else runs
 //   busy, timer_busy:  a worker spins, at the program's priority
 // Each `@p` line is one run: the fastest wake, the median, the 99th
