@@ -1,3 +1,11 @@
+---
+description: >-
+  The import net API for Goose on the ESP32 and ESP32-S3: WiFi, NTP, HTTP
+  and HTTPS client, HTTP server, sockets, MQTT, signed over-the-air updates,
+  a network console, SSH and SFTP.
+seo_title: "ESP32 networking: WiFi, HTTPS, MQTT, OTA, SSH | MicroGoose"
+---
+
 # Networking
 
 `import net;` gives a Goose program WiFi, HTTP, MQTT and sockets on the

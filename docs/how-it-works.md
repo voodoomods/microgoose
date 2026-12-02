@@ -1,3 +1,11 @@
+---
+description: >-
+  How MicroGoose turns Goose into firmware: the build pipeline, data stacks
+  sized for SRAM and guarded by watchpoints or the MPU, two source fixes for
+  32-bit chips, and threads on FreeRTOS.
+seo_title: "How it works: Goose to firmware, data stacks | MicroGoose"
+---
+
 # How it works
 
 ```text

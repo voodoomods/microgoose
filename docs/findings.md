@@ -1,11 +1,19 @@
+---
+description: >-
+  What it took to run stock Goose on ESP32 and STM32H7 microcontrollers: the
+  runtime port, data stacks without an MMU, an Xtensa GCC calling-convention
+  bug, conformance results, and why 8-bit AVR is out of reach.
+seo_title: "Is Goose feasible on a microcontroller? | MicroGoose"
+---
+
 # MicroGoose: how feasible is Goose on a microcontroller?
 
 **Short answer: feasible on 32-bit MCUs, and more practical than expected.**
 Stock Goose v2026.4 programs, compiled by the unmodified Goose compiler, run
 unchanged on an ESP32-S3 (Xtensa, ESP-IDF/FreeRTOS) and an STM32H743
 (Cortex-M7, FreeRTOS). Every stock sample that fits a board prints
-exactly what the PC prints: 20 of 20 on the H7, and more on the ESP32s
-(see [Conformance](#conformance)). Getting there took a few hundred lines of C shim and HAL per
+exactly what the PC prints: 24 of 24 on the S3, 21 of 21 on the
+WROOM-32 and 22 of 22 on the H7 (see [Conformance](#conformance)). Getting there took a few hundred lines of C shim and HAL per
 port, a small build script, two source-level fixes for 32-bit targets, and a
 workaround for a real Xtensa GCC calling-convention bug that this project
 found. An 8-bit Arduino Nano is out of reach (see below).
