@@ -67,13 +67,13 @@ All implementations follow the same rules:
   implementation whose result differs from C's, and any boot whose result
   differs from another boot's.
 - **The same chip setup.** C uses MicroGoose's settings:
-  - the clocks and the cache setup;
-  - the RTOS and its configuration;
-  - the console;
-  - the optimization level;
-  - the task priorities and the stack sizes.
+    - the clocks and the cache setup;
+    - the RTOS and its configuration;
+    - the console;
+    - the optimization level;
+    - the task priorities and the stack sizes.
 
-  The H7's C startup code copies the port's.
+    The H7's C startup code copies the port's.
 
 - **Written the way someone fluent in the language would write it.** That
   means no deliberate pessimization, and no tuning a real program wouldn't
@@ -234,14 +234,14 @@ every board.
   boot. Everything else is MicroPython's default build for the board. The
   benchmark adds no C code.
 - **Boards.**
-  - *S3:* `ESP32_GENERIC_S3` with the `SPIRAM_OCT` variant, the
-    firmware MicroPython offers for an N16R8 module.
-  - *WROOM:* `ESP32_GENERIC`.
-  - *H7:* a board of our own, `boards/DEVEBOX_H743`, because MicroPython
-    has none for the DevEBox. It is MicroPython's `VCC_GND_H743VI` board,
-    the same chip with a 25 MHz crystal too, set to 400 MHz with 2 flash
-    wait states as the C reference is. It has no USB and no internal-flash
-    filesystem.
+    - *S3:* `ESP32_GENERIC_S3` with the `SPIRAM_OCT` variant, the
+      firmware MicroPython offers for an N16R8 module.
+    - *WROOM:* `ESP32_GENERIC`.
+    - *H7:* a board of our own, `boards/DEVEBOX_H743`, because MicroPython
+      has none for the DevEBox. It is MicroPython's `VCC_GND_H743VI` board,
+      the same chip with a 25 MHz crystal too, set to 400 MHz with 2 flash
+      wait states as the C reference is. It has no USB and no internal-flash
+      filesystem.
 - **ESP-IDF.** 5.5.2, the version MicroPython 1.29 recommends. It isn't
   the 6.1 that C and Goose use: MicroPython 1.29 supports 5.3 to 5.5.4.
 - **The H7 console.** MicroPython's stm32 port has no RTT. `rtt.py` writes
@@ -328,12 +328,12 @@ fault_heap_delta`), which catches a leak per fault.
 
 - **The clock.** Every time comes from `micros()` (Goose) or `bp_now_us()`
   (C), at 1 µs resolution:
-  - On the ESP32s both read `esp_timer_get_time()`.
-  - On the H7 both read the DWT cycle counter, extended to 64 bits. Goose's
-    `micros()` reads it through `clock_gettime()`.
+    - On the ESP32s both read `esp_timer_get_time()`.
+    - On the H7 both read the DWT cycle counter, extended to 64 bits. Goose's
+      `micros()` reads it through `clock_gettime()`.
 
-  `clock_1000` measures what a read costs, and every other result includes
-  two reads.
+    `clock_1000` measures what a read costs, and every other result includes
+    two reads.
 
 - **Repetitions and boots.** `bench/run.py` builds and flashes once, then
   resets the board `--boots` times (5 for the published runs). Each boot
@@ -341,13 +341,13 @@ fault_heap_delta`), which catches a leak per fault.
   also gives each boot's median, so differences between boots show up
   separately from differences within one.
 - **Statistics** (`bench/stats.py`, plain Python):
-  - Percentiles are nearest-rank, so every reported minimum, percentile
-    and maximum is a value the board printed.
-  - The 95% confidence interval of the median is a percentile bootstrap
-    with a fixed seed, so recomputing it from `samples.json` gives the same
-    interval.
-  - `summary.json` also has the mean, the standard deviation and the
-    coefficient of variation.
+    - Percentiles are nearest-rank, so every reported minimum, percentile
+      and maximum is a value the board printed.
+    - The 95% confidence interval of the median is a percentile bootstrap
+      with a fixed seed, so recomputing it from `samples.json` gives the same
+      interval.
+    - `summary.json` also has the mean, the standard deviation and the
+      coefficient of variation.
 - **Code placement matters.** On the H7, the C `crc32` went from 2171 µs to
   2425 µs when unrelated code changed elsewhere in the image. That's a 12%
   swing from layout alone: flash wait states, instruction-cache alignment
