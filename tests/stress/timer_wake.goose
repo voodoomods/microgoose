@@ -34,7 +34,7 @@
 //   c_task, c_isr, c_gpt   the same wait written in C, three ways to bring
 //            the tick (timer_wake.h describes them, and `how`)
 // From this folder:
-//   python ../../mg.py run timer_wake.goose --target s3 --include timer_wake.h --seconds 200
+//   microgoose run timer_wake.goose --target s3 --include timer_wake.h --seconds 240
 import std;
 import mcu;
 
