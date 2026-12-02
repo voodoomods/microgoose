@@ -1,3 +1,11 @@
+---
+description: >-
+  What the benchmarks show: where MicroGoose matches C, where it is ahead,
+  where it is behind, multicore scaling, memory and image size, Rust, TinyGo
+  and MicroPython against C, and correctness issues found.
+seo_title: "Benchmark findings: Goose vs C on ESP32 and STM32 | MicroGoose"
+---
+
 # Benchmark findings: the baseline
 
 This page covers MicroGoose at [`perf-baseline`](methodology.md#the-phases)

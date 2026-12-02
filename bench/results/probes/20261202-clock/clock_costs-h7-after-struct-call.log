@@ -1,0 +1,76 @@
+[clock] clock-work 9594ece after-struct-call, probe b134178
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-work\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include clock_costs.h ~\Projects\microgoose\.claude\worktrees\clock-work\build\stage\clock_costs.goose
+[mg] clock_costs.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\clock-work\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\mg_h7.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   3.2% (used 16796 bytes from 524288 bytes)
+Flash: [          ]   2.5% (used 53352 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 3.11 seconds =========================
+[mg] RTT console via ST-Link for up to 60s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 487 KB free)
+@meta cpu_mhz 400
+@meta probe clock_costs board 2
+@b goose_bench round 0 reads 1000 us 150 150 151
+@c goose round 0 reads 1000 cycles 58921 58921 59173 ns 147302 147302 147932
+@c c_mg_micros round 0 reads 1000 cycles 60994 61007 61243 ns 152485 152517 153107
+@c c_clock_gettime round 0 reads 1000 cycles 71437 71452 71689 ns 178592 178630 179222
+@c c_cycles64 round 0 reads 1000 cycles 24023 24023 24292 ns 60057 60057 60730
+@c c_div_us round 0 reads 1000 cycles 97024 97024 97240 ns 242560 242560 243100
+@c c_to_ns round 0 reads 1000 cycles 125127 125179 125413 ns 312817 312947 313532
+@c c_timespec round 0 reads 1000 cycles 266148 266365 266408 ns 665370 665912 666020
+@c c_micros round 0 reads 1000 cycles 282178 284421 284446 ns 705445 711052 711115
+@c c_track round 0 reads 1000 cycles 30871 30871 31186 ns 77177 77177 77965
+@c c_base round 0 reads 1000 cycles 22027 23027 24319 ns 55067 57567 60797
+@b goose_bench round 1 reads 1000 us 149 150 150
+@c goose round 1 reads 1000 cycles 58921 58921 59160 ns 147302 147302 147900
+@c c_mg_micros round 1 reads 1000 cycles 60994 61007 61268 ns 152485 152517 153170
+@c c_clock_gettime round 1 reads 1000 cycles 71441 71454 71686 ns 178602 178635 179215
+@c c_cycles64 round 1 reads 1000 cycles 24023 24023 24285 ns 60057 60057 60712
+@c c_div_us round 1 reads 1000 cycles 96024 96024 96230 ns 240060 240060 240575
+@c c_to_ns round 1 reads 1000 cycles 125124 125182 125418 ns 312810 312955 313545
+@c c_timespec round 1 reads 1000 cycles 267149 267366 267399 ns 667872 668415 668497
+@c c_micros round 1 reads 1000 cycles 284157 284418 284438 ns 710392 711045 711095
+@c c_track round 1 reads 1000 cycles 30871 30871 31159 ns 77177 77177 77897
+@c c_base round 1 reads 1000 cycles 22027 23027 24300 ns 55067 57567 60750
+@b goose_bench round 2 reads 1000 us 149 150 150
+@c goose round 2 reads 1000 cycles 58921 58921 59160 ns 147302 147302 147900
+@c c_mg_micros round 2 reads 1000 cycles 62033 62033 62345 ns 155082 155082 155862
+@c c_clock_gettime round 2 reads 1000 cycles 71442 71454 71687 ns 178605 178635 179217
+@c c_cycles64 round 2 reads 1000 cycles 24023 24023 24285 ns 60057 60057 60712
+@c c_div_us round 2 reads 1000 cycles 96024 96024 96252 ns 240060 240060 240630
+@c c_to_ns round 2 reads 1000 cycles 125124 125203 125418 ns 312810 313007 313545
+@c c_timespec round 2 reads 1000 cycles 267161 267374 267538 ns 667902 668435 668845
+@c c_micros round 2 reads 1000 cycles 284160 284416 284550 ns 710400 711040 711375
+@c c_track round 2 reads 1000 cycles 30871 30871 31161 ns 77177 77177 77902
+@c c_base round 2 reads 1000 cycles 22027 23027 24308 ns 55067 57567 60770
+@check delay_ms 50 micros 50000 reference 50001 wrong 0
+@check alone from_us 691223 to_us 19000000 reads 18233699 went_back 0 micros_ahead_us 0 off_clock_gettime 0 reference true off_reference 0 worst_us 0
+@check together from_us 19000052 to_us 23000056 ticks 4000 waits_without_one 0 went_back 0 bad_stamp 0 dropped 0 worker_reads 6191631 worker_wrong 0
+@pass
+@done
+
+[microgoose] program exited with code 0 (heap in use 17636)
+exit 0

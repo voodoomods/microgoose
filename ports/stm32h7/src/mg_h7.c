@@ -265,10 +265,10 @@ void _exit(int code) {
    mg_micros() made three (docs/benchmarks/optimizations.md, section 7).
 
    time_now() gives the seconds and the microseconds through its pointers
-   and returns the cycles. It is inline and hands back plain integers, not
-   a struct: this code is built with -fno-tree-sra, which keeps a returned
-   struct in memory, and a read of micros() took 69 cycles or more that
-   way against 51. */
+   and returns the cycles. It is inline and hands back plain integers. Its
+   first version built the three in a struct and returned that: this code
+   is built with -fno-tree-sra, GCC copied the struct through the stack,
+   and a read of micros() took 70 cycles against 50. */
 static struct { uint32_t last, cyc, usec, sec; } s_t;
 static inline __attribute__((always_inline)) uint32_t time_now(uint32_t *sec, uint32_t *usec) {
     uint32_t per_us = SystemCoreClock / 1000000u;

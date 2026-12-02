@@ -1,6 +1,10 @@
 site_name: MicroGoose
 site_url: https://microgoose.dev/
-site_description: Run stock Goose programs on microcontrollers - ESP32, ESP32-S3 and STM32H7.
+site_description: >-
+  MicroGoose compiles unmodified Goose programs into firmware for ESP32,
+  ESP32-S3 and STM32H7 microcontrollers, with hardware-guarded memory,
+  FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.
+site_author: VoodooMods
 repo_url: https://github.com/voodoomods/microgoose
 repo_name: voodoomods/microgoose
 edit_uri: edit/main/docs/
@@ -8,29 +12,35 @@ copyright: "© 2026 VoodooMods · Apache-2.0 · not affiliated with the Goose la
 
 theme:
   name: material
+  custom_dir: overrides
+  language: en
   features:
     - navigation.sections
     - navigation.top
     - navigation.footer
+    - navigation.tracking
+    - toc.follow
     - content.code.copy
     - content.action.edit
+    - content.tabs.link
     - search.suggest
+    - search.highlight
+  logo: assets/logo-head.png
+  favicon: assets/favicon.ico
   icon:
-    logo: material/chip
     repo: fontawesome/brands/github
-  favicon: assets/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: teal
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: teal
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Light mode
@@ -38,28 +48,52 @@ theme:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Boards: boards.md
-  - Hardware API: hardware-api.md
-  - Networking: networking.md
-  - How it works: how-it-works.md
-  - Findings: findings.md
+  - For engineering teams: evaluate.md
+  - Guides:
+      - Boards: boards.md
+      - Hardware API: hardware-api.md
+      - Networking: networking.md
+  - Under the hood:
+      - How it works: how-it-works.md
+      - Feasibility findings: findings.md
   - Benchmarks:
       - Methodology: benchmarks/methodology.md
       - Results: benchmarks/results.md
       - Findings: benchmarks/findings.md
       - Optimizations: benchmarks/optimizations.md
-  - Contributing: contributing.md
+  - Project:
+      - Security: security.md
+      - FAQ: faq.md
+      - Changelog: changelog.md
+      - Contributing: contributing.md
+
+extra:
+  home_title: "MicroGoose: the Goose programming language on ESP32 and STM32"
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/voodoomods/microgoose
+      name: MicroGoose on GitHub
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/microgoose/
+      name: MicroGoose on PyPI
 
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - footnotes
   - tables
   - toc:
       permalink: true
   - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight
   - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
   - pymdownx.tabbed:
       alternate_style: true
 

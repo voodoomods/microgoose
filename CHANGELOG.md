@@ -16,6 +16,11 @@
   wait is blocked, as before. A turn of a `delay_ms(1)` loop went from
   997 to 1,005 µs on the S3. The STM32H7's `delay_ms` already waited on
   its clock.
+- The documentation at [microgoose.dev](https://microgoose.dev) has a
+  logo, a new home page, and new pages for engineering teams evaluating
+  MicroGoose, its security model, questions and answers, and this
+  changelog. Each page has its own search description, title and social
+  preview. `SECURITY.md` says how to report a vulnerability.
 - On the STM32H7, reading the clock is six times as fast. `micros()` went
   through `clock_gettime()`, which made three 64-bit divisions, in
   software on this core: 305 cycles a read. The port now keeps the time

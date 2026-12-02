@@ -1,3 +1,11 @@
+---
+description: >-
+  The import mcu API for Goose on microcontrollers: time, GPIO, ADC, DAC,
+  PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
+  information, the same on ESP32 and STM32H7.
+seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
+---
+
 # Hardware API
 
 `import mcu;` brings in `lib/mcu.goose`. Every function there is an

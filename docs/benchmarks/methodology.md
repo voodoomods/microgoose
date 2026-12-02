@@ -1,3 +1,11 @@
+---
+description: >-
+  How MicroGoose is benchmarked against C, Rust (Embassy), TinyGo and
+  MicroPython on ESP32-S3, ESP32 and STM32H743: implementations, benchmarks,
+  measurement, and how to reproduce a run.
+seo_title: "Benchmark methodology: Goose vs C, Rust, TinyGo, MicroPython"
+---
+
 # Benchmark methodology
 
 The point of these benchmarks is to find out where MicroGoose does well,
