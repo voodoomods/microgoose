@@ -9,7 +9,8 @@
 // global with a data stack of its own, the two ends, and one that spawns a
 // worker of its own. Each sends what it read and wrote back to main, which
 // checks the values and that its own globals never changed. The rounds
-// repeat, and after the first the free heap must end where it started.
+// repeat, 800 spawns in all, and after the first round the free heap must
+// end where it started, but for the chunks the queue's node cache keeps.
 import mcu;
 
 var PAD0: u8[3000] = [1; 3000];
@@ -95,8 +96,6 @@ fn mine(round: i64) {
     }
 }
 
-var LOW: i64 = 0;
-
 fn one_round(n: i64) {
     var id = thread_spawn(uses_none, 21);
     expect("uses_none", qget<Res>(), 0, 42, 0);
@@ -115,8 +114,6 @@ fn one_round(n: i64) {
     thread_wait(id);
     id = thread_spawn(uses_pads);
     expect("uses_pads", qget<Res>(), 5, 13000, 18);
-    let f = free_heap();
-    if f < LOW { LOW = f; }
     thread_wait(id);
     id = thread_spawn(spawner);
     expect("spawner's worker", qget<Res>(), 2, 1007, 3);
@@ -130,18 +127,17 @@ fn main() {
     // The first round makes the allocations that stay: the queue's nodes
     // and the runtime's locks. A finished worker's native stack is freed
     // when an idle task next runs, hence the waits.
-    LOW = free_heap();
     one_round(0);
     delay_ms(20);
     let start = free_heap();
     print("@start free ", start);
-    LOW = start;
     for n in ROUNDS { one_round(n + 1); }
     delay_ms(20);
     let end = free_heap();
-    print("@end free ", end, " lowest seen ", LOW, " below_start ", start - LOW,
-          " lost ", start - end);
-    if end != start {
+    print("@end free ", end, " lost ", start - end);
+    // The queue's node cache may take more chunks as the rounds go: 8 of
+    // 512 bytes at most (mg_qnode.c). A leak of 6 bytes a spawn would pass that.
+    if start - end < 0 || start - end > 4200 {
         FAILS += 1;
         print("@FAIL the free heap ended ", start - end, " bytes lower");
     }
