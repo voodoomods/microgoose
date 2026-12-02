@@ -866,8 +866,9 @@ def write_config(out: Path, networked: bool, hostname: str, program: str = "",
                      or "{0}") + "};",
                   f"const unsigned mg_cfg_ssh_key_count = {len(ssh)};",
                   # The main data stacks first, while internal RAM is in one piece.
-                  f"void mg_cfg_boot(void) {{ mg_stack_pool_reserve({stack_pool}); "
-                  "mg_ota_boot(); }"]
+                  # and data stacks leave WiFi its share of internal RAM from here on.
+                  f"void mg_cfg_boot(void) {{ mg_heap_for_wifi(); "
+                  f"mg_stack_pool_reserve({stack_pool}); mg_ota_boot(); }}"]
     text = "\n".join(parts) + "\n"
     if not out.exists() or out.read_text(encoding="utf-8") != text:
         out.write_text(text, encoding="utf-8")

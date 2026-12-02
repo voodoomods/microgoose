@@ -53,8 +53,39 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static size_t s_bytes_reserved;
 
 /* Internal SRAM is fast; PSRAM is large. Data stacks go to internal RAM while
-   that leaves MG_INTERNAL_KEEP bytes for ESP-IDF itself, then spill to PSRAM. */
+   that leaves room for everything else that allocates there, then spill to
+   PSRAM. How much room depends on what the alternative is:
+     - With PSRAM, MG_INTERNAL_KEEP. A stack kept out of internal RAM still
+       gets memory, only slower memory.
+     - With WiFi (a networked program), MG_INTERNAL_KEEP too, PSRAM or not:
+       WiFi and its servers allocate as they run, whatever the program does.
+     - With neither (a WROOM-32 running a program without networking), the
+       alternative is to refuse the stack, which ends the program, and
+       64 KB held back was a third of the RAM the program starts with: the
+       benchmark suite's second worker was refused with 130 KB free. Nothing
+       but the program's own calls allocates then, and the largest thing one
+       call of the port's takes is a UART's 2.5 KB
+       (tests/stress/heap_needs.goose). MG_INTERNAL_FLOOR is kept for those. */
 #define MG_INTERNAL_KEEP (64 * 1024)
+#define MG_INTERNAL_FLOOR (8 * 1024)
+
+#if CONFIG_SPIRAM
+static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
+static int mg_has_psram(void) {
+    if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+    return s_has_psram;
+}
+#else
+static int mg_has_psram(void) { return 0; }
+#endif
+
+static uint8_t s_wifi;      /* a networked program: mg_cfg_boot says so before WiFi starts */
+
+void mg_heap_for_wifi(void) { s_wifi = 1; }
+
+static size_t mg_internal_keep(void) {
+    return mg_has_psram() || s_wifi ? MG_INTERNAL_KEEP : MG_INTERNAL_FLOOR;
+}
 
 /* A pool set aside at boot, before WiFi and its servers take (and split up)
    the internal RAM: a networked program's main data stacks come from it. */
@@ -74,30 +105,24 @@ static int in_pool(const void *p) {
 static uint8_t *mg_alloc_internal(size_t want) {
 #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + MG_INTERNAL_KEEP)
+        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + mg_internal_keep())
         return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 #endif
     (void)want;
     return NULL;
 }
 
-/* A worker's copy of the program's globals (mg_prefix.h): calloc puts a
-   block over CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16 KB) in PSRAM, where
-   zeroing the bench's 37 KB takes 1.1 ms on the S3, against 0.05 ms in
-   internal RAM (tests/stress/spawn_costs.goose). So internal RAM first, on
-   the data stacks' terms: while it leaves MG_INTERNAL_KEEP for ESP-IDF.
-   A thread entry reserves its data stacks before its globals, so a
-   worker's own stacks come first. Without PSRAM (the WROOM's build has
-   CONFIG_SPIRAM but finds none), calloc is internal RAM already, and it's
-   left to choose as before. */
-#if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
-static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
-#endif
-
+/* The part of the program's globals a worker uses (mg_prefix.h): calloc
+   puts a block over CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16 KB) in PSRAM,
+   where zeroing 37 KB takes 1.1 ms on the S3, against 0.05 ms in internal
+   RAM (tests/stress/spawn_costs.goose). So internal RAM first, on the data
+   stacks' terms: while it leaves MG_INTERNAL_KEEP. A thread entry reserves
+   its data stacks before its globals, so a worker's own stacks come first.
+   Without PSRAM (the WROOM's build has CONFIG_SPIRAM but finds none),
+   calloc is internal RAM already, and it's left to choose as before. */
 void *mg_globals_alloc(size_t n) {
 #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
-    if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
-    if (s_has_psram &&
+    if (mg_has_psram() &&
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
         void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (p) return p;

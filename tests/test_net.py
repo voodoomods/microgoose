@@ -82,6 +82,7 @@ def test_config_without_network_is_empty(wifi_file, tmp_path):
     mg.write_config(out, networked=False, hostname="")
     text = out.read_text()
     assert "void mg_cfg_boot(void) {}" in text and "mg_net.h" not in text
+    assert "mg_heap_for_wifi" not in text      # no WiFi: data stacks needn't leave its share
     assert mg._c_str("s3cret-pass")[1:-1] not in text
 
 
@@ -97,6 +98,8 @@ def test_config_for_usb_carries_the_settings(wifi_file, tmp_path):
     text = out.read_text()
     assert "mg_ota_boot();" in text and mg._c_str("s3cret-pass") in text
     assert "mg_cfg_ota_key_len = 32;" in text
+    # WiFi's share of RAM is claimed before the stack pool and WiFi itself
+    assert "void mg_cfg_boot(void) { mg_heap_for_wifi(); mg_stack_pool_reserve(0); mg_ota_boot(); }" in text
 
 
 def test_config_for_wifi_carries_no_secrets(wifi_file, tmp_path):
@@ -145,7 +148,8 @@ def test_config_strings_survive_c(wifi_file, tmp_path):
     inc = tmp_path / "inc"
     inc.mkdir()
     (inc / "microgoose.h").write_text("#include <stddef.h>\nvoid mg_cfg_boot(void);\n"
-                                      "void mg_stack_pool_reserve(size_t bytes);\n")
+                                      "void mg_stack_pool_reserve(size_t bytes);\n"
+                                      "void mg_heap_for_wifi(void);\n")
     (inc / "mg_net.h").write_text("void mg_ota_boot(void);\n")
     main = tmp_path / "main.c"
     main.write_text(
@@ -156,6 +160,7 @@ def test_config_strings_survive_c(wifi_file, tmp_path):
         'void mg_cfg_boot(void);\n'
         'void mg_ota_boot(void) {}\n'
         'void mg_stack_pool_reserve(size_t bytes) { (void)bytes; }\n'
+        'void mg_heap_for_wifi(void) {}\n'
         'int main(void) { mg_cfg_boot(); fputs(mg_cfg_wifi_ssid, stdout); putchar(0);\n'
         '  fputs(mg_cfg_wifi_password, stdout); putchar(0); fputs(mg_cfg_hostname, stdout);\n'
         '  putchar(0); fputs(mg_cfg_program, stdout); putchar(0);\n'
