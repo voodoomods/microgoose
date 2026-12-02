@@ -19,6 +19,7 @@ workaround for a real Xtensa GCC calling-convention bug that this project
 found. An 8-bit Arduino Nano is out of reach (see below).
 
 Tested on:
+
 - ESP32-S3 (QFN56) rev v0.2, 16 MB flash, 8 MB octal PSRAM, CH343 USB-UART,
   ESP-IDF 6.1.0 (picolibc), xtensa-esp-elf-gcc 15.2.0.
 - STM32H743VIT6 (DevEBox), 2 MB flash, ST-Link V2 (SWD), STM32Cube HAL,
@@ -103,6 +104,7 @@ Goose declares every scalar this way, to allow unaligned packed data, so
 nearly any 64-bit value crossing a non-inlined call was at risk.
 
 **Workaround** (`microgoose/core.py:xtensa_abi_fix`, component CMake flags):
+
 - 64-bit *value* typedefs (`gs_i64`, `gs_u64`, `gs_f64`) get natural
   alignment. Only *pointers* to them keep `aligned(1)` (`gs_i64u *`), so loads
   and stores of unaligned packed data still use byte accesses. This is safe

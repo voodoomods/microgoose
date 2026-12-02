@@ -15,6 +15,7 @@ holds the tables, generated from `results/`.
 | `run.py` | builds, flashes, captures each boot, keeps everything in `results/<run>/` |
 | `stats.py` | the statistics, in plain Python |
 | `report.py` | `results/` → `docs/benchmarks/results.md` |
+| `charts.py` | `results/` → the SVG charts in `docs/benchmarks/charts/` |
 | `results/` | every published run: raw console, samples, build log, configuration |
 | `results/dev/` | runs of earlier versions of the suite, made while writing it; not in the report |
 | `results/before/` | runs of main just before an [optimization](../docs/benchmarks/optimizations.md), where it had changed since the last published run; not in the report |
@@ -26,4 +27,8 @@ python bench/run.py --target s3 --impl goose --boots 5
 
 ```bash
 python bench/report.py
+python bench/charts.py
 ```
+
+Both take `--check`, which fails if what they would write differs from
+what is committed.

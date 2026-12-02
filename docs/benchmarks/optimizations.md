@@ -24,6 +24,13 @@ because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's.
 
+Where the changes have taken the benchmarks they aimed at, from the
+baseline to the latest runs:
+
+<figure class="mg-chart" markdown="0">
+--8<-- "docs/benchmarks/charts/progress.svg"
+</figure>
+
 ## 1. The H7's FPU
 
 **Cause.** The H7 port was built for software floating point, which is
@@ -32,6 +39,7 @@ PlatformIO's default for the board. The C reference built for the FPU
 without it.
 
 **Change.**
+
 - **Build:** the H7 port is built for the double-precision FPU
   (`-mfpu=fpv5-d16 -mfloat-abi=hard`) and links the hard-float newlib and
   libm.
@@ -105,6 +113,7 @@ FPU, and another change in layout could take it away. It also points at
 the spawning work (item 3): every spawn fills 33 KB one byte at a time.
 
 **Other movements**, all smaller than 2%:
+
 - **`heapsort`: 1.3% slower** in every boot (1,776 against 1,799 µs). It
   runs no floating point. Code placement, which moved `crc32` by 12%
   between two C builds of the baseline, would explain it. That's a
@@ -116,6 +125,7 @@ the spawning work (item 3): every spawn fills 33 KB one byte at a time.
 - **`queue_2000`: 0.7% slower; `pingpong`'s mean 1.3% faster.**
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in all 5 boots.
 - **Conformance:** `tests/conformance.py --target h7` passes 22 of 22, as
   before.
@@ -143,6 +153,7 @@ the spawning work (item 3): every spawn fills 33 KB one byte at a time.
   instruction for that; C links the same ones.
 
 **What it leaves.**
+
 - **`matmul_f32`** is now 1.60 times `c-fpu`. Software floating point had
   hidden that: the baseline had it at 1.07 times `c`. The ESP32s run it at
   3.0 and 3.5 times C. The baseline's findings put that, as a hypothesis,
@@ -342,6 +353,7 @@ starts 4 bytes past one (`0x08009ccc`).
   (see "What it leaves").
 
 **Other movements.**
+
 - **Spawning got faster on the ESP32s.** `spawn_wait` went from 1,476 to
   1,422 µs on the S3, and from 334 to 262 µs on the WROOM.
   `fault_contained` went from 1,635 to 1,594.5 µs on the S3. All three
@@ -391,6 +403,7 @@ starts 4 bytes past one (`0x08009ccc`).
   flash, and static RAM from 53,580 to 53,588.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot on
   every board.
 - **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3, 21 of
@@ -459,6 +472,7 @@ starts 4 bytes past one (`0x08009ccc`).
 **A correctness fix that came with it: timed waits after the wall clock
 is set (ESP32s).** `ntp_sync` sets the wall clock. After that, a timed
 queue wait (`qget<T>(ms)`) on main can't receive anything.
+
 - **Cause.** The runtime gives a timed wait a deadline on the monotonic
   clock, which counts from boot. ESP-IDF's `pthread_cond_timedwait`
   compares it with the wall clock instead, by which it has long passed,
@@ -487,6 +501,7 @@ The runtime's queue waits check the time again and wait on, so Goose's
 mg_sync none ended early. The findings list it as item 7.
 
 **What it leaves.**
+
 - **The allocator.** With the locks this cheap, a 32-byte `malloc` and
   `free` take 6 µs on the S3, 9 to 10 µs on the WROOM and 1.0 µs on
   the H7, against `qput`'s 6.1, 7.7 and 1.3 µs. Every message
@@ -739,6 +754,7 @@ The cache keeps its chunks from one run to the next.
   cache holds.
 
 **Other movements.**
+
 - **Spawning on the ESP32s: slower in the suite, not alone.** In the suite,
   `spawn_wait` took 8 µs longer on the S3 and 13 µs on the WROOM, and the
   S3's `fault_contained` 46.5 µs longer, in every boot. Both come after
@@ -817,6 +833,7 @@ The cache keeps its chunks from one run to the next.
   - The H7's went from 57,564 to 58,176 bytes, and 53,588 to 53,744.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot on
   every board.
 - **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and 21
@@ -866,6 +883,7 @@ The cache keeps its chunks from one run to the next.
   [bench/results/probes/20261130-queue-nodes](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-queue-nodes).
 
 **What it leaves.**
+
 - **The H7's `queue_2000`** is still 2.39 times C's. Most of its nodes
   come from `malloc`, because one core lets more messages wait than the
   cache holds. A larger cap would help this benchmark, but the cap was set
@@ -938,6 +956,7 @@ In the first table, the globals' `calloc` and `free` are 84% of a spawn
 and wait on the S3, 59% on the H7 and 18% on the WROOM.
 
 **Change.**
+
 - **The hook.** `core.py` changes each worker entry's `calloc` of the
   globals into `mg_globals_alloc(sizeof(gs_globals_t))`, in a board's
   build. The build stops if a worker allocates its globals any other way.
@@ -1089,6 +1108,7 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
   and a goroutine is TinyGo's own (findings). Goose and C both start one.
 
 **Other movements.**
+
 - **The `scale` runs and `fault_contained` include spawns.** `scale_1w`,
   `scale_2w` and `scale_4w` time from before the first spawn to after the
   last wait.
@@ -1151,6 +1171,7 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
   - The H7's went from 58,176 to 58,304 bytes, with the same 53,744.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot on
   every board.
 - **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and 21
@@ -1258,6 +1279,7 @@ isn't one of the boards in [Results](results.md), so its runs are in
   - The logs are in the probes folder above, named `-wrover-`.
 
 **What it leaves.**
+
 - **The WROVER-E's reserve.** On a classic ESP32 with PSRAM, a program
   whose main keeps less internal RAM, like the probe, gets the gain. The
   suite's program doesn't. Letting the globals into the 64 KB reserve, as
@@ -1607,6 +1629,7 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
   queue. On the H7 it takes 2.40 times C's.
 
 **Other movements.**
+
 - **`spawn_wait` and `fault_contained` on the S3: slower.** `spawn_wait`
   went from 207 to 223 µs, and every boot's median from 206–208 to
   223–223.5. At step 5 it was 227. `fault_contained`, which spawns a
@@ -1721,6 +1744,7 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
   - The H7's went from 58,304 to 58,352 bytes, with the same 53,744.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot on
   every board.
 - **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and
@@ -1804,6 +1828,7 @@ and after
   - The logs are in the probes folder above, named `-wrover-`.
 
 **What it leaves.**
+
 - **The two speeds.** On the S3 the suite's `pingpong` runs in the slow
   mode, 25 µs; the fast mode's loop takes about 19. What picks the mode
   isn't known. A pause before the send helps it, so the cost is in how
@@ -2033,6 +2058,7 @@ point.
   `int`, both 32 bits on these cores; Goose's `i64` takes two registers.
 
 **Other movements.**
+
 - **`heapsort` and `crc32`: the same Goose, different machine code.** On
   the ESP32s they're in the same C function as `matmul`, `compute_g`, and
   the change's smaller loop changes how GCC compiles the whole function:
@@ -2075,6 +2101,7 @@ point.
   (58,352 to 58,240), with the same static RAM.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot on
   every board. `matmul_f32`'s result is the same as main's.
 - **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3
@@ -2137,6 +2164,7 @@ and after
   weren't run.
 
 **What it leaves.**
+
 - **`heapsort`:** 1.93 to 2.15 times C. In C, 64-bit indexes alone take
   1.51 to 1.77 times as long. MicroGoose compiles the C Goose writes and
   can't narrow its `i64`: whether an index fits in 32 bits is for the
@@ -2284,6 +2312,7 @@ counts microseconds (`time-driver-tim2`, `tick-hz-1_000_000`), so a read
 divides nothing.
 
 **Other movements.**
+
 - **Shorter because the clock is.** Every sample is the difference of
   two reads of `micros()`, so it holds about one read's time, and a read
   costs 0.64 µs less. `pingpong`'s mean
@@ -2307,6 +2336,7 @@ divides nothing.
   bytes more of static RAM (53,744 to 53,752).
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot.
 - **The clock** (`clock_costs`'s checks, on main and on the change),
   until 23 s after boot, so across two wraps of the counter:
@@ -2379,6 +2409,7 @@ suite again. They ran the probe once, on main, for what it measures:
   to 306 cycles on main and 50 after.
 
 **What it leaves.**
+
 - **C's read** is now the slower one on the H7, by its one division.
   `bench/c` is left as it is: it's the reference.
 - **A timer that counts microseconds** would need no division at all, as
@@ -2452,6 +2483,7 @@ with nothing else running, medians in µs, the same in every round:
     four timer benchmarks, run alone on main for this section, had every
     wake of `timer_busy_wake` at 609 to 620 µs or at 1,601 to 1,608, in
     every boot: medians of 1,107 to 1,114.
+
 - **Beside two workers, one on each core,** every way waits for a time
   slice, C's on the hardware timer too: the port took a median of 972 to
   988 µs on both boards, and C 415 to 585 on the S3 and 565 to 569 on the
@@ -2654,6 +2686,7 @@ the WROOM, with a build of the second step that logs every hand-over
   14 late wakes came a whole number of checks apart (6 to 33 of them),
   all within 0.8 ms of one point of the check's period, and all 14
   hand-overs found the worker.
+
 - **All or nothing at 100 ms.** The check then falls at one point of the
   tick for a whole run. So a run has none of these, as that build's 30
   rounds, or one every 100 ms.
@@ -2770,6 +2803,7 @@ this change; the others are their latest runs, in [Results](results.md):
   (`tinygo-cores`, S3) it takes 13 µs.
 
 **Other movements.**
+
 - **A pin's edge** goes through the same wait, so the new
   `tests/stress/pin_wake.goose` times one: a pin puts out a 997 Hz wave
   and watches its own rising edges, 1,000 after 10, in three rounds idle
@@ -2795,6 +2829,7 @@ this change; the others are their latest runs, in [Results](results.md):
   - **The third step cost a pin 1 µs:** 11 µs idle on the S3 and 13 on
     the WROOM, for the clock read. With the read behind the interrupt's
     answer an edge takes what it took on main.
+
 - **`scale_2w` on the S3: 0.3% slower,** 323,000 to 324,011 µs, in every
   boot. `scale_4w` went from 327,435 to 327,944 and `scale_1w` from
   627,769 to 627,807.
@@ -2812,12 +2847,14 @@ this change; the others are their latest runs, in [Results](results.md):
     | the first step (`76c40f2`), with the counters | 324,003 | 17 |
 
     The array puts the heap's start where the first step's is.
+
   - **An instrument can tip it by itself.** Section 5's record of where
     the globals went took 2,564 bytes of static RAM, and found 69 copies
     a boot in PSRAM. Here a boot of main has 51 with the 16-byte
     counters and 68 with the array added: about 18 of that section's 69
     were there because of the record. Its conclusion, about
     `spawn_wait`'s workers, doesn't rest on them.
+
 - **`fault_contained` on the S3: 341 to 393 µs** (1.152), in every boot
   (389.5 to 402.5). It runs none of the changed code. It took 438 µs at
   the first step, 363 to 366 at the second, 397.5 at the third and 394
@@ -2850,6 +2887,7 @@ this change; the others are their latest runs, in [Results](results.md):
   they are on main.
 
 **Checks.**
+
 - **Results:** every benchmark's result matches C's, in every boot.
 - **The probes' own checks** pass on both boards, on main and on the
   change: no tick or edge missed, out of order or dropped in any run;
@@ -2930,6 +2968,7 @@ this change; the others are their latest runs, in [Results](results.md):
   [bench/results/probes/20261202-timer](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-timer).
 
 **What it leaves.**
+
 - **Both cores busy.** With a worker on each core, an event waits for
   the scheduler's tick, as on main: 568 to 684 µs at the median here, and
   up to a time slice more. There is no idle core to hand a task to.

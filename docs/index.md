@@ -54,6 +54,18 @@ microgoose run blinky/main.goose                 # build, flash, show the output
 microgoose run blinky/main.goose --emulate       # no board: run it in QEMU
 ```
 
+## See it run, no board needed
+
+<figure class="mg-shot" markdown>
+<img src="assets/velxio-traffic.webp" width="1600" height="884" loading="lazy" alt="A MicroGoose traffic light running in the Velxio browser simulator: an ESP32 wired to red, yellow and green LEDs and a button, with the red LED lit and the serial monitor showing the program's output">
+<figcaption markdown>The [traffic light example](https://github.com/voodoomods/microgoose/blob/main/examples/velxio/traffic/main.goose), built with `microgoose velxio` and running in the [Velxio](boards.md#in-a-browser-velxio) browser simulator. The button is a pin interrupt that cuts green short.</figcaption>
+</figure>
+
+```bash
+microgoose new lights --example velxio/traffic
+microgoose velxio lights/main.goose        # writes the firmware and circuit Velxio loads
+```
+
 ## Why teams look at MicroGoose
 
 <div class="grid cards" markdown>
@@ -138,14 +150,20 @@ MicroPython running the same algorithms on the same boards, with every
 result published, losses included. Goose's time divided by C's (lower is
 better):
 
-| Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) |
-|---|---|---|---|
-| Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
-| CRC-32 | **0.90** | **0.89** | **0.69** |
-| Typed queue, 2,000 messages | **0.81** | **0.59** | 2.40 |
-| Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
-| Heapsort | 1.93 | 1.94 | 2.15 |
-| Spawn and join a worker | 2.70 | 2.77 | 1.11 |
+<figure class="mg-chart" markdown="0">
+--8<-- "docs/benchmarks/charts/vs-c.svg"
+</figure>
+
+??? note "The same figures as a table"
+
+    | Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) |
+    |---|---|---|---|
+    | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
+    | CRC-32 | **0.90** | **0.89** | **0.69** |
+    | Typed queue, 2,000 messages | **0.81** | **0.59** | 2.40 |
+    | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
+    | Heapsort | 1.93 | 1.94 | 2.15 |
+    | Spawn and join a worker | 2.70 | 2.77 | 1.11 |
 
 Where Goose is slower, the gap is published with it, with what is known
 of its cause. Heapsort takes about twice C's time on every board: Goose

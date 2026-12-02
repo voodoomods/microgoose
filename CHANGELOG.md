@@ -44,6 +44,13 @@
   preview. `SECURITY.md` says how to report a vulnerability.
 - The root `mg.py` is gone. Run `microgoose` after `pip install -e .`, or
   `python -m microgoose` from the checkout without installing.
+- The documentation and README show MicroGoose running in the Velxio
+  browser simulator, and the benchmark pages have charts: MicroGoose
+  against C on each board, the languages on the ESP32-S3, and each
+  optimization's before and after. `bench/charts.py` draws them from
+  `bench/results/`, as `bench/report.py` writes the tables, and both
+  take `--check`. Lists on the benchmark and findings pages that ran into
+  the paragraph above them render as lists.
 - On the STM32H7, reading the clock is six times as fast. `micros()` went
   through `clock_gettime()`, which made three 64-bit divisions, in
   software on this core: 305 cycles a read. The port now keeps the time
