@@ -102,7 +102,7 @@ The same pages will be published at [microgoose.dev](https://microgoose.dev).
 ```bash
 git clone https://github.com/voodoomods/microgoose && cd microgoose
 pip install -e . -r requirements-dev.txt
-python mg.py run examples/hello.goose   # same as `microgoose`, building in the checkout
+microgoose run examples/hello.goose     # builds in the checkout; `python -m microgoose` works uninstalled
 python -m pytest && ruff check .
 ```
 

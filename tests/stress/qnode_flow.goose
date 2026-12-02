@@ -6,7 +6,7 @@
 // queue_2000 does, 17 times. For each run it prints the time, and how
 // many nodes came from the cache and how many from malloc because the
 // cache was full. Uses qnode_stress.h for the counters. From this folder:
-//   python ../../mg.py run qnode_flow.goose --target s3 --include qnode_stress.h
+//   microgoose run qnode_flow.goose --target s3 --include qnode_stress.h
 import mcu;
 
 extern fn qn_stats(what: i64) -> i64;

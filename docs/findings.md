@@ -24,7 +24,7 @@ All builds go through PlatformIO 6.2.
 | Goose property | What it means on an MCU |
 |---|---|
 | No heap, no GC, no RC | No allocator pauses and no fragmentation. All dynamic data lives on compiler-managed bump-pointer *data stacks*. |
-| Compiler counts data stacks statically | Memory per program is known at build time (`gs_rt_init(.., stacks, regions, ..)`). `mg.py` prints it. |
+| Compiler counts data stacks statically | Memory per program is known at build time (`gs_rt_init(.., stacks, regions, ..)`). `microgoose` prints it. |
 | Whole-program compile to one C file | Any C toolchain can be a backend. No LLVM target, no Goose port needed. |
 | `extern fn` with plain C shapes | HAL bindings are one line each, with direct calls and no marshalling. |
 | Threads share nothing, typed queues | Maps cleanly onto FreeRTOS tasks and pthreads on the S3's two cores. |
@@ -94,7 +94,7 @@ affected, because RV32 doesn't pair-align arguments.
 Goose declares every scalar this way, to allow unaligned packed data, so
 nearly any 64-bit value crossing a non-inlined call was at risk.
 
-**Workaround** (`mg.py:xtensa_abi_fix`, component CMake flags):
+**Workaround** (`microgoose/core.py:xtensa_abi_fix`, component CMake flags):
 - 64-bit *value* typedefs (`gs_i64`, `gs_u64`, `gs_f64`) get natural
   alignment. Only *pointers* to them keep `aligned(1)` (`gs_i64u *`), so loads
   and stores of unaligned packed data still use byte accesses. This is safe
@@ -176,7 +176,7 @@ Conformance turned up these problems, all fixed:
    backend computes every stride and offset with 8-byte pointers
    (implementation.md §6.1: it "targets 64-bit hosts"), so a struct holding a
    slice is 28 bytes to Goose but 24 to a 32-bit C compiler.
-   `mg.py:ptr64_layout` pads every pointer member inside Goose's packed type
+   `microgoose/core.py:ptr64_layout` pads every pointer member inside Goose's packed type
    regions to 8 bytes (`union { T *p; uint64_t pad; }`). Member access and
    initializers are untouched. This affects every 32-bit target, not just
    Xtensa. With the fix, the H7 passed 16_records on its first run.
@@ -224,7 +224,7 @@ reports "native call stack overflow" instead of silently corrupting RAM.
 ### Memory
 
 The compiler knows statically how many data stacks a program needs
-(`gs_rt_init(argc, argv, stacks, regions, per_worker)`), and `mg.py` prints
+(`gs_rt_init(argc, argv, stacks, regions, per_worker)`), and `microgoose` prints
 it. Memory is therefore *stacks × --reserve*, known before flashing. Typical
 samples need 2–16 stacks. The runtime does not unmap the main data stacks at
 exit (on a PC the process dies), which is why about 33–53 KB still shows as in
@@ -232,7 +232,7 @@ use after `hello`. That is not a leak.
 
 ## Classic ESP32 (WROOM-32, WROVER-E)
 
-Same ESP-IDF project, `env:esp32` (`mg.py --target esp32`). The HAL now
+Same ESP-IDF project, `env:esp32` (`microgoose ... --target esp32`). The HAL now
 selects the temperature sensor (absent on the ESP32) and ADC calibration
 (line fitting, not curve fitting) per chip, through `soc_caps.h`. The ESP32
 is also Xtensa (LX6), so both fixes apply. `hello` builds to 160 KB.

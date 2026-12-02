@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 VoodooMods
-"""Unit tests for mg.py's source fixes. Run: python -m pytest tests"""
+"""Unit tests for the source fixes in microgoose/core.py. Run: python -m pytest tests"""
 import re
 import subprocess
 import sys

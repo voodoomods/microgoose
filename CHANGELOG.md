@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The root `mg.py` is gone. Run `microgoose` after `pip install -e .`, or
+  `python -m microgoose` from the checkout without installing.
 - On the STM32H7, reading the clock is six times as fast. `micros()` went
   through `clock_gettime()`, which made three 64-bit divisions, in
   software on this core: 305 cycles a read. The port now keeps the time

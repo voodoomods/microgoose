@@ -94,7 +94,7 @@ jobs:
               continue
             fi
             echo "::group::$ex"
-            python mg.py build "$ex" --target ${{ matrix.target }}
+            python -m microgoose build "$ex" --target ${{ matrix.target }}
             echo "::endgroup::"
           done
 
@@ -133,7 +133,7 @@ jobs:
       - name: The hardware guard catches a data stack overflow
         run: |
           set -euo pipefail
-          python mg.py run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
+          python -m microgoose run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
           grep -q "goose runtime error: data stack overflow (the 16384-byte data stack at .* is full" overflow.txt
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

@@ -9,7 +9,7 @@
 //   3. a worker that was computing in floats and aborts, again and again,
 //      leaves the next worker's results right
 // From this folder:
-//   python ../../mg.py run fpu_registers.goose --target h7 --include fpu_registers.h
+//   microgoose run fpu_registers.goose --target h7 --include fpu_registers.h
 import mcu;
 
 extern fn fpu_jump_check() -> i32;

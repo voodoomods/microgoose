@@ -8,7 +8,7 @@
 // queue node cache's alloc and free (mg_qnode.c). Each n times, twice,
 // with a worker alive (as when a queue has a producer) and without.
 // From this folder:
-//   python ../../mg.py run alloc_costs.goose --target s3 --include alloc_costs.h
+//   microgoose run alloc_costs.goose --target s3 --include alloc_costs.h
 import mcu;
 extern fn ac_board() -> i32;
 extern fn ac_loop(n: i64);

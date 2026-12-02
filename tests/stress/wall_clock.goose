@@ -8,7 +8,7 @@
 //   1. a worker sends a message after 20 ms; main waits up to 500 ms for it
 //   2. main waits 50 ms for a message nobody sends
 // Each before and after the wall clock is set. From this folder:
-//   python ../../mg.py run wall_clock.goose --target s3 --include wall_clock.h
+//   microgoose run wall_clock.goose --target s3 --include wall_clock.h
 import mcu;
 
 extern fn wall_clock_set() -> i32;

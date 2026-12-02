@@ -5,7 +5,7 @@
 ```bash
 git clone https://github.com/voodoomods/microgoose && cd microgoose
 python -m pip install -e . -r requirements-dev.txt
-python mg.py run examples/hello.goose   # = `microgoose`, building inside the checkout
+microgoose run examples/hello.goose     # builds in the checkout; `python -m microgoose` works uninstalled
 python -m pytest            # unit tests for the source fixes
 ruff check .                # lint
 mkdocs serve                # this site, live at http://127.0.0.1:8000
@@ -84,7 +84,6 @@ Version tags are protected: they can't be moved or deleted.
 | Path | What |
 |---|---|
 | `microgoose/` | the package: `core.py` (pipeline, fixes, consoles), `goose.py` (compiler download), `cli.py` |
-| `mg.py` | runs the CLI from a checkout |
 | `lib/mcu.goose` | the Goose side of the hardware API (`lib/esp.goose` is its 0.1 name) |
 | `components/microgoose/` | ESP-IDF component: POSIX shim, HAL, main task |
 | `firmware/` | ESP-IDF project for `s3` and `esp32` |

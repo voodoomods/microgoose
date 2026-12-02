@@ -7,7 +7,7 @@
 // array), and on the H7 the block after one can be a worker's stack, which
 // begins with an MPU guard: a read past the end faults there. From this
 // folder:
-//   python ../../mg.py run realloc_copy.goose --target h7 --include realloc_copy.h
+//   microgoose run realloc_copy.goose --target h7 --include realloc_copy.h
 extern fn realloc_check() -> i32;
 
 fn main() {
