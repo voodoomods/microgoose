@@ -17,6 +17,7 @@
        when a program ends), catching overflows the watchpoints didn't cover.
 */
 #include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -131,7 +132,8 @@ void *mg_globals_alloc(size_t n) {
     return calloc(1, n);
 }
 
-/* Ticks to let the idle tasks run before a data stack is refused. */
+/* Ticks to let the idle tasks run before a data stack, or a worker's native
+   stack, is refused. */
 #define MG_REFUSE_RETRIES 5
 static volatile unsigned s_stack_waits;
 
@@ -163,6 +165,29 @@ static uint8_t *mg_alloc(size_t want) {
         p = mg_alloc_internal(want);
     }
     return p;
+}
+
+/* A worker's native stack gets the same wait. While 64 KB was held back,
+   its data stack was the first thing a spawn on a full board couldn't
+   have, and the wait above freed the finished workers' native stacks in
+   time for both. With MG_INTERNAL_FLOOR a spawn can run out at its native
+   stack first: in one boot of five, the suite's scale_4w found no block
+   for one, right after scale_2w's workers had ended. The firmware links
+   with --wrap=pthread_create (CMakeLists.txt), so every pthread_create in
+   the image comes through here. Only one that fails for lack of memory
+   waits. */
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    int r = __real_pthread_create(t, attr, fn, arg);
+    if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        s_stack_waits++;
+        for (int i = 0; i < MG_REFUSE_RETRIES && (r == EAGAIN || r == ENOMEM); i++) {
+            vTaskDelay(1);
+            r = __real_pthread_create(t, attr, fn, arg);
+        }
+    }
+    return r;
 }
 
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {

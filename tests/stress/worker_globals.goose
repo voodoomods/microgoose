@@ -10,7 +10,7 @@
 // worker of its own. Each sends what it read and wrote back to main, which
 // checks the values and that its own globals never changed. The rounds
 // repeat, 800 spawns in all, and after the first round the free heap must
-// end where it started, but for the chunks the queue's node cache keeps.
+// end where it started, but for what the runtime's pools keep.
 import mcu;
 
 var PAD0: u8[3000] = [1; 3000];
@@ -135,8 +135,10 @@ fn main() {
     delay_ms(20);
     let end = free_heap();
     print("@end free ", end, " lost ", start - end);
-    // The queue's node cache may take more chunks as the rounds go: 8 of
-    // 512 bytes at most (mg_qnode.c). A leak of 6 bytes a spawn would pass that.
+    // The runtime's pools may grow as the rounds go: the queue's node cache
+    // by chunks of 512 bytes, 8 at most (mg_qnode.c), and a semaphore of
+    // 96 bytes for each wait going on at once (mg_sync.c). A leak of 6 bytes
+    // a spawn would pass that.
     if start - end < 0 || start - end > 4200 {
         FAILS += 1;
         print("@FAIL the free heap ended ", start - end, " bytes lower");

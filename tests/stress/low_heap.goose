@@ -8,8 +8,10 @@
 // data stack, one after another, for as long as one more fits above that
 // floor. Then, with what is left, it prints, passes messages through a
 // queue, takes a timer's ticks, writes and reads a file and opens a UART,
-// and checks each result. It lets the workers go, and the free heap must
-// be back where it was, but for what the queue's node cache keeps.
+// and checks each result. Then it lets the workers go and takes as many
+// again at once, 20 times, while the stacks of the ones that just ended are
+// still waiting to be freed. At the end the free heap must be back where it
+// was, but for what the runtime's pools keep.
 //
 // Before the floor (64 KB held back whatever the board), the port refused
 // a data stack long before this program stops asking, and a refused data
@@ -26,6 +28,7 @@ struct Hold { n: i64 }
 struct Msg { v: i64 }
 
 let MAX_HOLDERS = 64;
+let AGAIN = 20;
 
 var FAILS: i64 = 0;
 
@@ -83,29 +86,47 @@ fn main() {
     print("@start free ", start, " largest block ", lh_largest(), " floor ", lh_floor());
 
     // One worker's cost, then as many as fit above the floor.
-    var ids: i64[..64] = [];
-    ids.push(thread_spawn(holder, 0));
+    var ids: i64[64] = [0; 64];
+    var n = 1;
+    ids[0] = thread_spawn(holder, 0);
     up = qget<Up>();
     let each = start - free_heap();
     print("@each worker holds ", each, " bytes");
-    while ids.len < MAX_HOLDERS && free_heap() - each >= lh_floor() + 1024
-          && lh_largest() >= each {
-        ids.push(thread_spawn(holder, ids.len));
+    while n < MAX_HOLDERS && free_heap() - each >= lh_floor() + 1024 && lh_largest() >= each {
+        ids[n] = thread_spawn(holder, n);
+        n += 1;
         up = qget<Up>();
         check(up.n >= 8, "a worker's own text");
     }
     let low = free_heap();
-    print("@holding ", ids.len, " workers, free ", low, " largest block ", lh_largest());
+    print("@holding ", n, " workers, free ", low, " largest block ", lh_largest());
 
     exercise();
     print("@exercised with free ", free_heap(), " fails ", FAILS);
 
-    for k in ids.len { qput(Hold { n: k }); }
-    for wid in ids { thread_wait(wid); }
+    // Let them all go and take as many again at once, AGAIN times. A
+    // finished worker's native stack stays allocated until an idle task
+    // runs, so the new spawns find no room at first and have to wait for
+    // it (mg_compat.c's pthread_create and its data stacks' mg_alloc).
+    for round in AGAIN {
+        for k in n { qput(Hold { n: k }); }
+        for k in n { thread_wait(ids[k]); }
+        for k in n { ids[k] = thread_spawn(holder, k); }
+        for k in n {
+            up = qget<Up>();
+            check(up.n >= 8, "a worker's own text, taken again");
+        }
+    }
+    print("@took ", n, " workers again ", AGAIN, " times, free ", free_heap(), " fails ", FAILS);
+
+    for k in n { qput(Hold { n: k }); }
+    for k in n { thread_wait(ids[k]); }
     delay_ms(20);
     let end = free_heap();
     print("@end free ", end, " lost ", start - end);
-    // but for the chunks the queue's node cache keeps (mg_qnode.c: 4 KB at most)
+    // but for what the runtime's pools keep: the queue's node cache (mg_qnode.c:
+    // 4 KB at most) and a 96-byte semaphore for each wait going on at once
+    // (mg_sync.c)
     check(start - end >= 0 && start - end <= 4200, "the free heap back where it started");
-    print("@done workers ", ids.len, " fails ", FAILS);
+    print("@done workers ", n, " fails ", FAILS);
 }
