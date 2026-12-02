@@ -490,15 +490,16 @@ builds, though, they move:
 ## Correctness issues found while measuring
 
 These issues were investigated apart from any performance work: the
-first four after the baseline, the last four when a performance
-change made them show. The probes are in
+first four after the baseline, the last five when a performance
+change or its probe made them show. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
 [`bench/results/correctness/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness).
 Three were fixed in the H7 port, and two by the runtime's own locks, one
 on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
 confirm. One is in the Goose runtime, and a report for upstream
-is drafted. One doesn't happen on MicroGoose.
+is drafted. One doesn't happen on MicroGoose. One, on the ESP32s, is
+found and not fixed yet.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
    runtime keeps a bit for each aborted worker's id and a record holding
@@ -774,6 +775,17 @@ is drafted. One doesn't happen on MicroGoose.
          timed waits ended early, and the latest ended 1,001 µs after
          its deadline. Renode can't run it, on main's port either: the
          port's clock counts with the DWT, which Renode doesn't model.
+9. **`delay_ms` can return early on the ESP32s (not fixed).** Section
+   7's probe, `tests/stress/clock_costs.goose`, times `delay_ms(50)`
+   with `micros()`. On the WROOM it came back after 49,770 µs in one run
+   and 50,316 in another; on the S3, after 50,087 and 50,250
+   ([logs](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-clock)).
+   The ESP32 port's `delay_ms` is `vTaskDelay` for that many 1 ms ticks
+   (`components/microgoose/mg_hal.c`), and FreeRTOS counts the tick
+   already under way as the first, so a wait can be up to a tick short.
+   That's from the code; the probe has the one early wait. The H7's
+   `delay_ms` waits on its cycle counter, and took 50,000 µs. A fix is
+   for a change of its own.
 
 ## What the baseline points to, largest gap first
 
@@ -809,7 +821,12 @@ is drafted. One doesn't happen on MicroGoose.
    `heapsort` still takes 1.93 to 2.15 times C. In C, 64-bit indexes
    alone take 1.51 to 1.77 times as long, and MicroGoose can't narrow
    Goose's `i64`.
-6. The H7's `micros()`: 2.9 times C's read.
+6. The H7's `micros()`: 2.9 times C's read. Done: see
+   [Optimizations, section 7](optimizations.md#7-the-h7s-clock). A read
+   made three 64-bit divisions, in software on this core. The port now
+   keeps the time as seconds, microseconds and cycles, and a read makes
+   one 32-bit division: `clock_1000` takes 0.169 of its time, and 0.52 of
+   C's.
 7. Timer wake-ups on the ESP32s, idle and busy.
 8. The WROOM's memory rules: one data-stack size for every stack, and 64 KB
    held back for ESP-IDF.
