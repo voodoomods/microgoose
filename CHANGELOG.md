@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- On the ESP32s, timer ticks and pin events reach a waiting program
+  sooner and more evenly. `timer_every()` runs on the chip's
+  general-purpose timers and stamps each tick in its interrupt, 2 µs
+  after it is due. It was an `esp_timer`, whose task stamped a tick 10 to
+  11 µs late and woke the program on the other core. From due to the
+  program having it, a 1 ms tick takes 12 µs on the S3 and 14 on the
+  WROOM-32, against 23 and 28. A worker computing on the program's core
+  used to hold every event up by as much as the scheduler's 1 ms tick,
+  for as long as it stayed there: on the S3, `timer_busy_wake`'s boots
+  had medians of 174 to 886 µs. `event_wait()` now moves that worker to
+  the other core when that core is idle, at the first late event, and
+  every wake of the benchmark takes 10 µs. Four timers at once keep
+  their periods to the microsecond. What it costs: a program that starts
+  a timer links ESP-IDF's timer driver, 8 KB of flash; `timer_every()`
+  takes the chip's four general-purpose timers, so C code built in with
+  `--include` that takes one leaves three; and a timer's interrupt runs
+  on the core of the thread that started it, 9 to 11 µs a tick there. On
+  the S3, `scale_2w` is 0.3% slower, because the image's 896 bytes more
+  of internal RAM send one worker's globals to PSRAM.
+  `tests/stress/timer_wake.goose` and `pin_wake.goose` time the ways a
+  tick and an edge reach a program.
 - On the ESP32s, `delay_ms(n)` no longer returns before n ms have
   passed. It was `vTaskDelay` for n 1 ms ticks, and FreeRTOS counts the
   tick already under way as the first, so a wait could end up to a tick

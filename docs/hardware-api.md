@@ -400,15 +400,23 @@ interrupt watchdog, and a 3 MHz one stalled the H7.
 |---|---|---|---|
 | Pins | any GPIO | any GPIO | PA0–PE15, one port per pin number: PA3 and PB3 can't both be watched |
 | Fastest edges | 100 kHz | 100 kHz | 1 MHz |
-| Timers | 4, on `esp_timer` | 4, on `esp_timer` | 4: TIM5, TIM6, TIM7, TIM12 |
+| Timers | 4: the chip's general-purpose timers | 4: the chip's general-purpose timers | 4: TIM5, TIM6, TIM7, TIM12 |
 | Timer period | 100 µs to 35 minutes | 100 µs to 35 minutes | 100 µs to 35 minutes; one timer at a time above 21 s (TIM5, the 32-bit one) |
-| Event to a waiting program (measured average) | 11–13 µs | 12–17 µs | under 1 µs |
+| Event to a waiting program (measured average) | 10–11 µs | 12–13 µs | under 1 µs |
 
 On the H7, the event's time comes from the cycle counter, and the timers
-are crystal-exact: a 1 ms timer measured 1000 µs between every tick. The
-ESP32s' `esp_timer` ticks measured 992–1000 µs apart (each tick queues
-from a task, which can be held up) without drifting: 1000 ticks took
-999.94 ms.
+are crystal-exact: a 1 ms timer measured 1000 µs between every tick. On
+the ESP32s each timer is one of the chip's four general-purpose timers,
+and its interrupt stamps the tick: a 1 ms timer measured 1000 µs between
+every tick there too. C code built into a program (`--include`) that
+takes one of those timers leaves three for `timer_every`.
+
+On the ESP32s, an event that comes while a worker computes on the
+program's core waits for the scheduler's tick, up to 1 ms. `event_wait`
+then moves that worker to the other core if it is idle, so one event is
+late and the ones after it aren't. With both cores busy, every event
+waits for the tick. The measurements are in
+[Optimizations, section 8](benchmarks/optimizations.md#8-timer-wake-ups-on-the-esp32s).
 
 ## Sensors and system
 

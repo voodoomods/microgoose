@@ -2,7 +2,7 @@
 description: >-
   Each MicroGoose performance change and its measured effect on ESP32 and
   STM32H7: the H7's hardware FPU, queue locks, message nodes, worker
-  spawning and queue round trips, losses included.
+  spawning, queue round trips and timer wake-ups, losses included.
 seo_title: "Optimizations with measured results | MicroGoose"
 ---
 
@@ -2386,3 +2386,578 @@ suite again. They ran the probe once, on main, for what it measures:
 - **`clock_gettime()` on the ESP32s** costs 1.6 to 1.8 µs a read,
   against `micros()`'s 0.6 to 0.9. The runtime's timed waits read it.
   Not looked into.
+
+## 8. Timer wake-ups on the ESP32s
+
+**Cause.** The new `tests/stress/timer_wake.goose` takes 1,000 ticks of
+a 1 ms timer after 10 not counted, in three rounds, and keeps three times
+for every tick, all on one clock (`timer_wake.h`): when the tick was due,
+when its callback or interrupt read the clock (its timestamp), and when
+the waiting task had it. It times the port's `timer_every()` and
+`event_wait()` from Goose, and the same wait written in C on an
+`esp_timer` and on a hardware timer's interrupt. On main (`d45dd85`),
+with nothing else running, medians in µs, the same in every round:
+
+| a 1 ms tick, nothing else running | S3 | WROOM |
+|---|---|---|
+| the port: due → timestamp | 10 | 11 |
+| the port: timestamp → the program has it | 13 | 17 |
+| the port: both | 23 | 28 |
+| C on an `esp_timer`: both | 22 | 27 |
+| C on a hardware timer's interrupt: due → timestamp | 1 | 1 |
+| C on a hardware timer's interrupt: timestamp → the task has it | 8 | 9–10 |
+| C on a hardware timer's interrupt: both | 9 | 10–11 |
+
+- **Two hops.** `timer_every()` was an `esp_timer`. Its alarm interrupts
+  core 0, and `esp_timer`'s task runs the callback there, 10 to 11 µs
+  after the tick was due. The callback stamps the tick and wakes the
+  program, which is on core 1: 13 to 17 µs more.
+- **The suite saw the second hop only.** `timer_idle_wake` is the time
+  from a tick's timestamp to the program having it, and Goose's timestamp
+  was the callback's. C's reference stamps in its timer's interrupt. So
+  the baseline's 13 µs against 8 and 17 against 10 left 10 to 11 µs of
+  Goose's delay out.
+- **Beside one worker: one of two states.** A worker spins at the
+  program's priority, as in the suite's `timer_busy_wake`. The probe also
+  notes which core the worker is on at each tick:
+
+  | the port's tick beside one worker, main | S3 | WROOM |
+  |---|---|---|
+  | round 0: median, due → the program has it | 908 µs | 28 µs |
+  | round 0: ticks 500 µs late or more, of 1,000 | 1,000 | 0 |
+  | round 1 | 23 µs; 0 | 28 µs; 0 |
+  | round 2 | 641 µs; 946 | 28 µs; 0 |
+
+  - **Slow with the worker on the program's core.** In round 0 the
+    worker was on core 1 at every tick, and core 0 was idle. In round 2
+    it was on core 0 for the first 54 ticks, each of which took 23 µs,
+    and on core 1 for the other 946.
+  - **Why it stays there**, from FreeRTOS as ESP-IDF 6.1 builds it for
+    two cores (`tasks.c`). A task made ready doesn't take a core from a
+    task of its own priority (`prvIsYieldRequiredSMP`); it gets the core
+    at that core's next 1 ms tick, where tasks of one priority take turns.
+    MicroGoose ties the program to core 1 and leaves workers free. So the
+    program gets each tick up to a time slice late. While it has core 1
+    the worker is ready and core 0 is idle, but an idle core looks for a
+    task only at its own tick, and the program has the tick and waits
+    again some 20 µs later: core 1 picks the worker back up.
+  - **Fast with the worker on core 0.** `esp_timer`'s task has a higher
+    priority and takes core 0 from the worker for each tick; core 1 is
+    idle when the program is woken.
+  - **Which one a run lands in** wasn't traced on main. One way a worker
+    gets onto the program's core was traced on the change (below).
+  - **The same wait every tick.** A 1 ms timer's tick falls at one point
+    of the scheduler's 1 ms tick for a whole run, so in the slow state
+    every tick waits the same time, or one time slice more. The suite's
+    four timer benchmarks, run alone on main for this section, had every
+    wake of `timer_busy_wake` at 609 to 620 µs or at 1,601 to 1,608, in
+    every boot: medians of 1,107 to 1,114.
+- **Beside two workers, one on each core,** every way waits for a time
+  slice, C's on the hardware timer too: the port took a median of 972 to
+  988 µs on both boards, and C 415 to 585 on the S3 and 565 to 569 on the
+  WROOM.
+- **Core 0 paid for the ticks.** `esp_timer`'s task takes core 0 for
+  every tick, whichever task waits for it. The probe times a fixed piece
+  of work, about 251 ms, alone and beside a timer:
+
+  | work, main (µs) | S3 | WROOM |
+  |---|---|---|
+  | on a worker, alone | 252,348–252,916 | 252,974–252,994 |
+  | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 257,756–257,987 |
+  | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 286,093–393,383 |
+  | on the program, alone | 251,074–251,076 | 250,931–250,932 |
+  | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 250,923 |
+  | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 250,923 |
+
+**Change.** Five commits in `components/microgoose/mg_hal.c`:
+`76c40f2`, `b108ffb`, `eab216a`, `3d20542` and `d2ab934`. The H7's port
+doesn't change.
+
+- **`timer_every()` is a hardware timer.** Each timer is one of the
+  chip's four general-purpose timers (ESP-IDF's GPTimer), counting
+  microseconds, with an alarm that reloads itself. Its interrupt stamps
+  the tick and queues it, as a pin's interrupt does. ESP-IDF takes the
+  interrupt on the core of the task that started the timer: for a
+  program's main task, the core it waits on. So there is one hop, and the
+  timestamp is taken 1 to 3 µs after the tick was due.
+- **A wake that was held up frees the core.** Each event carries what
+  its interrupt saw: which core it was on, and whether queuing the event
+  let the waiting task take that core. That is FreeRTOS's answer to the
+  interrupt, and it is no when a task of the same priority is running
+  there. When `event_wait()` has waited, and the interrupt found a task
+  in the way, and the event is more than 30 µs old, it looks at the
+  other core. If that core is idle, `event_wait()` tells it to pick its
+  next task now, and goes on once it has, or after 100 µs. The task that
+  was in the way moves over, and the next event finds the program's core
+  idle. One event is late; the ones after it aren't. Pins' events go
+  through the same wait, so this is theirs too.
+- **An interrupt on the other core** can't tell what the program's core
+  was doing: a timer a worker started, say, while the main task waits.
+  For those events the age alone decides.
+- **A hand-over that finds nothing backs off.** The task in the way may
+  be tied to the program's core, or gone by the time the program runs.
+  The try then waits its whole 100 µs for nothing, so the next one comes
+  no sooner than 10 ms later, and twice as long after each try that
+  fails as soon as it is allowed, up to 2.56 s.
+- **What stays.** Four timers at once, periods from 100 µs, the same
+  queue, and `timer_stop()` dropping the timer's queued ticks.
+- **New limits.**
+  - **All four hardware timers.** The S3 and the ESP32 have four each. C
+    code built into a program (`--include`) that takes one leaves three
+    for `timer_every()`, which returns -1 when none is free.
+  - **The interrupt is on the starter's core.** A timer a worker starts
+    interrupts whichever core that worker was on then, since workers
+    aren't tied to one.
+- **How it got there.** The suite and the probe looked nearly the same
+  at every step; a second probe and a trace told the steps apart. Each step's
+  runs are kept (`first` to `fourth`, in the probes folder and
+  `bench/results/dev/`).
+  - **First** (`76c40f2`): the hardware timers, and a hand-over at every
+    wake more than 30 µs old. The new `tests/stress/pin_wake.goose`
+    (Other movements) then found a build of a pin-only program on the
+    WROOM where every wake took 32 µs with nothing else running (What it
+    leaves). Each tried a hand-over that had nothing to hand over and
+    waited its time out: the 99th percentile was 88 µs in two of the
+    three idle rounds.
+  - **Second** (`b108ffb`): the back-off, which only a hand-over that
+    worked brought down again. A build that logs every try
+    (`vary_trace.py`) showed the WROOM's first event after a pause
+    arriving 32 to 36 µs old with nothing else running: just past the
+    30. Each got a try that found nothing, 62 to 63 µs in all, and
+    started the back-off or doubled it. By that rule a program that
+    waits on a button would back off further at every press, and a real
+    hold-up after a press would wait the back-off out. That last part is
+    the code read, not a measurement.
+  - **Third** (`eab216a`): the interrupt says whether a task was in the
+    way, so those wakes try nothing, and a failed try doubles the
+    back-off only if it comes as soon as it is allowed. The same trace
+    on this rule shows the WROOM's 35 µs wakes cleared, with no try.
+  - **Fourth** (`3d20542`): the interrupt's answer is tested before the
+    clock is read. The third read the clock at every wake, which cost a
+    pin's edge 1 µs: 11 µs on the S3 against main's 10, and 13 on the
+    WROOM against 12. Now only a wake the interrupt doesn't clear reads
+    it, and an edge takes what it took on main.
+  - **Last** (`d2ab934`): the hand-over waits up to 100 µs for the other
+    core, not 50. The trace had the other core taking its task 6 to
+    35 µs after the wake was found late on the S3, and 7 to 51 on the
+    WROOM. One that ran past 50 was counted as having found nothing.
+- **Not taken.**
+  - **`esp_timer`'s callback in its interrupt handler**
+    (`CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD`). In the probe, C
+    waiting that way had the tick 17 µs after it was due on the S3 and
+    21 on the WROOM, against 9 and 10 to 11 on the hardware timer: the
+    handler reads the clock 6 to 7 µs after the tick is due, and the
+    wake still crosses to core 1. Turning the option on also made the
+    port's own way slower on main (26 and 31 µs against 23 and 28).
+  - **Waiting one priority up.** A task that waits above its workers'
+    priority takes its core at once, with no hand-over, and C waiting
+    that way on the hardware timer had the tick in 9 to 11 µs. But it
+    has to come back down before it runs the program's code. With
+    nothing else running it was back 17 to 25 µs after the tick, later
+    than waiting at its own priority; beside two workers, 660 to 950 µs
+    after.
+  - **The hardware timer alone.** Without the hand-over, a worker on the
+    program's core still holds every tick up (`no-hand-over`, in
+    Checks).
+
+**The probe after the change** (`d2ab934`), medians in µs. Where the
+three rounds differ, each is given.
+
+| a 1 ms tick, due → the program has it | S3 main | S3 after | WROOM main | WROOM after |
+|---|---|---|---|---|
+| nothing else running: due → timestamp | 10 | 1–2 | 11 | 2 |
+| nothing else running: timestamp → the program has it | 13 | 10–11 | 17 | 12 |
+| nothing else running: both | 23 | 12 | 28 | 14 |
+| beside one worker | 908, 23, 641 | 13 | 28 | 14–15 |
+| – ticks 100 µs late or more, of 1,000 a round | 1,000, 0, 946 | 0 | 0 | 0 |
+| the worker put on the program's core | 153, 815, 441 | 13, 13, 16 | 28, 716, 714 | 14–15 |
+| – ticks 100 µs late or more, of 1,000 a round | 1,000 | 2, 1, 1 | 0, 1,000, 1,000 | 1 |
+| beside two workers, one on each core | 972–978 | 568–591 | 972–988 | 647–684 |
+| C on a hardware timer, nothing else running | 9 | 9–10 | 10–11 | 11 |
+| C on a hardware timer, beside two workers | 415–585 | 593–604 | 565–569 | 599–605 |
+
+- **One hop.** The timestamp is taken 1 to 2 µs after the tick is due,
+  and the program has the tick 10 to 12 µs later: 12 and 14 µs in all,
+  against 23 and 28. C's wait on its own hardware timer takes 9 to 11.
+- **Beside one worker** no tick of 3,000 was late on either board.
+- **With the worker put on the program's core,** one or two ticks of a
+  round's 1,000 came late, and the hand-over moved the worker.
+- **A round the hand-over left alone.** In the S3's third round the
+  worker stayed on the program's core for all 1,000 ticks, and each took
+  16 µs. In the slow state a tick waits for the scheduler's next tick,
+  and that distance is one value for a whole run (Cause): here it was a
+  few µs, under the 30 that counts as late. The fourth step had such a
+  round on the WROOM, at 33 µs by the probe and 30 or less by the
+  port's own reading of the clock, which comes a µs or two sooner. That
+  those rounds were this, and nothing else, isn't measured.
+- **Beside two workers** there is no idle core to hand a task to, and
+  every way waits for a time slice, as on main. The wait depends on
+  where the timer's ticks fall in the scheduler's, which each run sets
+  anew.
+- **Four timers at once** kept their periods exactly: no gap between two
+  ticks of one timer was off by a microsecond, where main's were off by
+  up to 11 µs on the S3 and 13 on the WROOM.
+- **Work beside ticks.** The fixed piece of work again, in µs, the range
+  of three rounds:
+
+  | work (µs) | S3 main | S3 after | WROOM main | WROOM after |
+  |---|---|---|---|---|
+  | on a worker, alone | 252,348–252,916 | 252,354–252,919 | 252,974–252,994 | 252,940–252,952 |
+  | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 251,535–251,574 | 257,756–257,987 | 251,912 |
+  | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 251,622–252,814 | 286,093–393,383 | 251,929–253,943 |
+  | on the program, alone | 251,074–251,076 | 251,076 | 250,931–250,932 | 250,923–250,931 |
+  | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 253,440–253,448 | 250,923 | 253,776–253,799 |
+  | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 276,996–277,000 | 250,923 | 282,788–282,789 |
+
+  - **The worker's core is left alone.** A worker computing while the
+    program takes ticks lost 0.9 to 2.1% at 1 ms and 13 to 55% at 100 µs
+    on main, to `esp_timer`'s task. It now takes no longer than alone,
+    but for one WROOM round at 100 µs (0.4% over).
+  - **The starter's core pays instead.** A timer's interrupt is on the
+    core of the task that started it. When the program starts a timer,
+    computes, and leaves the ticks to a worker, each tick takes 8.6 µs
+    from the program on the S3 and 10.4 on the WROOM: 0.9 and 1.1% at
+    1 ms, 10 and 13% at 100 µs. On main that cost the program nothing.
+  - **A timer a worker starts** interrupts the core that worker was on
+    then. With the program computing and a worker running its own 100 µs
+    timer, the program's work took 251,076 to 251,819 µs on the S3 and
+    282,785 to 283,098 on the WROOM, which fits the worker having
+    started its timer on the other core on the S3 and on the program's
+    core on the WROOM.
+
+**How a worker gets onto the program's core.** One way was traced, on
+the WROOM, with a build of the second step that logs every hand-over
+(`vary_trace.py`, in the probes folder).
+
+- **Late wakes 100 ms apart.** In one round of the probe with that
+  build, with the worker put on core 0 by the first tick's hand-over, 10
+  more ticks came about 700 µs late, each exactly 100 ticks after the
+  last. Each found the worker on the program's core again, and each
+  hand-over moved it back within 7 µs.
+- **The runtime's stack check.** MicroGoose looks at its stack canaries
+  again every 100 ms, in a callback `esp_timer`'s task runs on core 0.
+  That task takes core 0 from a worker there. If core 1's tick comes
+  while the worker is set aside and the program is waiting, core 1 picks
+  the worker up: that much is the scheduler's code read, and the table
+  below is the measurement.
+- **Moving the check moves the late wakes.** A program that takes a 1 ms
+  timer's ticks beside one worker, 30 rounds of 1,010 ticks
+  (`hand_trace_busy.goose`), on three builds:
+
+  | the stack check | rounds with a late wake after the first tick | hand-overs |
+  |---|---|---|
+  | every 100 ms, as it is | 0 of 30 | 0 |
+  | every 100.037 ms | 12 of 30 | 14 |
+  | left out | 0 of 30 | 0 |
+
+  At 100.037 ms the check slides across the 1 ms tick, 37 µs a time. The
+  14 late wakes came a whole number of checks apart (6 to 33 of them),
+  all within 0.8 ms of one point of the check's period, and all 14
+  hand-overs found the worker.
+- **All or nothing at 100 ms.** The check then falls at one point of the
+  tick for a whole run. So a run has none of these, as that build's 30
+  rounds, or one every 100 ms.
+- **On main** a worker that got onto the program's core this way stayed
+  there: nothing moved it back. Whether that is how the slow rounds
+  above began wasn't measured on main.
+
+**Before and after.** 5 boots each, built from git worktrees with paths
+of the same length.
+
+- **S3.** Before:
+  [20261202T051326Z-s3-goose-d45dd85-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T051326Z-s3-goose-d45dd85-main).
+  After:
+  [20261202T112837Z-s3-goose-d2ab934](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T112837Z-s3-goose-d2ab934).
+- **WROOM.** Before:
+  [20261202T064427Z-esp32-goose-d45dd85-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T064427Z-esp32-goose-d45dd85-main).
+  After:
+  [20261202T112839Z-esp32-goose-d2ab934](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T112839Z-esp32-goose-d2ab934).
+  As in every WROOM run, each boot stops at `scale_2w` for lack of
+  memory (findings item 3). Its timer rows (†) are the four timer
+  benchmarks run alone:
+  [before](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261202T064623Z-esp32-goose-d45dd85-main-timers),
+  [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T113038Z-esp32-goose-d2ab934-timers).
+- **The S3's timer benchmarks alone**, as a check on the full run:
+  [before](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261202T051735Z-s3-goose-d45dd85-main-timers),
+  [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261202T113242Z-s3-goose-d2ab934-timers).
+- **`d2ab934`** holds this change's code. Later commits change only a
+  comment, results and docs.
+- **The earlier steps' runs** are in `bench/results/dev/`: the first's
+  (`76c40f2`), the second's (`6192126`), the third's (`277a032`) and the
+  fourth's (`3d20542`).
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,659 | 4,659 | 1.000 | 1.93 |
+| `mandel_f64` | 166,167 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 1,688 | 1,688 | 1.000 | 1.31 |
+| `queue_2000` | 2,809 | 2,795 | 0.995 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 219 | 221 | 1.009 | 2.73 |
+| `scale_1w` | 627,769 | 627,807 | 1.000 | 1.03 |
+| `scale_2w` | 323,000 | 324,011 | 1.003 | 1.03 |
+| `scale_4w` | 327,435 | 327,944 | 1.002 | 1.04 |
+| `scale_main` | 631,150 | 631,151 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 13 | 10 | 0.769 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 574 | 10 | 0.017 | 0.01 |
+| `fault_contained` | 341 | 393 | 1.152 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,541 | 5,541 | 1.000 | 1.94 |
+| `mandel_f64` | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 3,081 | 2,994 | 0.972 | 0.63 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 276 | 285 | 1.033 | 2.91 |
+| `scale_1w` | 653,101 | 653,174 | 1.000 | 1.04 |
+| `timer_idle_gap` † | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` † | 17 | 11 | 0.647 | 1.10 |
+| `timer_busy_gap` † | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` † | 17 | 12 | 0.706 | 0.01 |
+
+- **`timer_idle_wake` is not the whole gain.** It runs from a tick's
+  timestamp to the program having it. Before, the timestamp was taken
+  10 to 11 µs after the tick was due, and now 1 to 2 µs after: from when
+  the tick was due, the probe has 23 to 12 µs on the S3 and 28 to 14 on
+  the WROOM.
+- **`timer_busy_wake` on the S3:** a boot of main had a median of 174 to
+  886 µs. After, every one of the 5,000 wakes took 10 µs, idle and busy.
+  Run alone, main's wakes took 609 to 620 µs or a time slice more, in
+  every boot, and the change's 10 µs, every one.
+- **On the WROOM** main was in its fast state in every boot: 17 µs at
+  every wake. After, every wake took 11 or 12 µs, idle and busy.
+- **One value a run.** With the timestamp in the interrupt, the 1,000
+  wakes of a run nearly all take the same time: 10 µs on the S3, and 11
+  in some runs and 12 in others on the WROOM.
+- **`timer_idle_gap` and `timer_busy_gap`:** every gap between two ticks'
+  timestamps was 1,000 µs, but for 10 of the WROOM's 5,000 busy gaps, at
+  999 or 1,001. On main, 5 of the S3's 5,000 busy gaps were 1,001.
+
+**Against the other implementations.** Medians in µs. Goose is after
+this change; the others are their latest runs, in [Results](results.md):
+
+| `timer_idle_wake` | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 | 10 | 8 | 8 | 91,467 | 497 |
+| WROOM | 11 | 10 | 11 | 91,467.5 | 1,349 |
+
+| `timer_busy_wake` | Goose | C | Rust | TinyGo | MicroPython |
+|---|---|---|---|---|---|
+| S3 | 10 | 1,385.5 | 261 | 68 | 8,048 |
+| WROOM | 12 | 1,356.5 | 288 | 156 | 7,884 |
+
+- **Idle, Goose is 1 to 2 µs behind C,** and for the first time the two
+  are timed alike: both stamp the tick in a hardware timer's interrupt. At
+  the baseline Goose's 13 and 17 µs left out the 10 to 11 µs before its
+  timestamp. C's wait is a FreeRTOS queue; Goose's is a binary semaphore
+  and the event queue's lock. Where the difference goes wasn't measured.
+- **Beside a worker,** C and Rust wait as before: C for the time slice,
+  Rust for the worker's next yield. Goose now takes 10 µs on the S3 and
+  11 or 12 on the WROOM in every boot, where the S3's medians ran from
+  14 to 1,058 µs across the baseline's boots.
+- **TinyGo's `timer_idle_wake`** is a TinyGo bug on the ESP32s
+  ([findings](findings.md#tinygo-against-c)): the woken goroutine runs
+  only when the scheduler's sleep ends. With its multicore scheduler
+  (`tinygo-cores`, S3) it takes 13 µs.
+
+**Other movements.**
+- **A pin's edge** goes through the same wait, so the new
+  `tests/stress/pin_wake.goose` times one: a pin puts out a 997 Hz wave
+  and watches its own rising edges, 1,000 after 10, in three rounds idle
+  and three beside a worker. A 1,003 µs timer goes through the same
+  loop. Neither period divides the scheduler's 1 ms tick, so the events
+  fall everywhere in it. Medians in µs from the event's timestamp to the
+  program having it, and how many of a round's 1,000 took 100 µs or
+  more:
+
+  | `pin_wake` | S3 main | S3 after | WROOM main | WROOM after |
+  |---|---|---|---|---|
+  | a pin's edge, nothing else running | 10 | 10 | 12 | 12 |
+  | a pin's edge, beside a worker | 491, 11, 10 | 11 | 12, 13, 12 | 12 |
+  | – late, of 1,000 a round | 866, 376, 0 | 1, 0, 0 | 0, 331, 0 | 1, 0, 0 |
+  | a timer's tick, nothing else running | 13 | 10 | 17 | 12 |
+  | a timer's tick, beside a worker | 241–249 | 10–11 | 17 | 11–12 |
+  | – late, of 1,000 a round | 641–649 | 0 | 302–365 | 1, 1, 0 |
+
+  - **Pins had the slow state too.** On main an edge beside a worker
+    took a median of 491 µs in one round on the S3, and a third of the
+    WROOM's were late in one. The hand-over is theirs as well: at most
+    one late edge a round.
+  - **The third step cost a pin 1 µs:** 11 µs idle on the S3 and 13 on
+    the WROOM, for the clock read. With the read behind the interrupt's
+    answer an edge takes what it took on main.
+- **`scale_2w` on the S3: 0.3% slower,** 323,000 to 324,011 µs, in every
+  boot. `scale_4w` went from 327,435 to 327,944 and `scale_1w` from
+  627,769 to 627,807.
+  - **It is the heap's start, not the timers.** The image takes 896 bytes
+    more of internal RAM. With two workers alive, the second one's copy
+    of the globals (37 KB in the suite) then finds no free block there
+    and goes to PSRAM, where clearing it costs 1.1 ms (section 4).
+  - **Shown on main.** An experiment build counts where each copy went
+    (`exp_globals.py`; 3 boots each, counters of 16 bytes):
+
+    | S3 | `scale_2w` (µs) | copies `scale_2w` puts in PSRAM, of its 34 a boot |
+    |---|---|---|
+    | main, with the counters | 323,055 | 0 |
+    | main, with the counters and an unused array of 864 bytes | 324,003 | 17 |
+    | the first step (`76c40f2`), with the counters | 324,003 | 17 |
+
+    The array puts the heap's start where the first step's is.
+  - **An instrument can tip it by itself.** Section 5's record of where
+    the globals went took 2,564 bytes of static RAM, and found 69 copies
+    a boot in PSRAM. Here a boot of main has 51 with the 16-byte
+    counters and 68 with the array added: about 18 of that section's 69
+    were there because of the record. Its conclusion, about
+    `spawn_wait`'s workers, doesn't rest on them.
+- **`fault_contained` on the S3: 341 to 393 µs** (1.152), in every boot
+  (389.5 to 402.5). It runs none of the changed code. It took 438 µs at
+  the first step, 363 to 366 at the second, 397.5 at the third and 394
+  at the fourth, whose fault path is the same; and 394.5, 348.5 and 406
+  in the three experiment builds above, so it didn't follow the heap's
+  start either. Why it moves with the build isn't looked into.
+- **`spawn_wait`: 219 to 221 µs on the S3, 276 to 285 on the WROOM**
+  (1.033; 281 to 285 in every boot, against 270 to 277). In
+  `spawn_costs`, whose image is the same size as on main because it uses
+  no timer, a spawn and wait took a median of 299 and 300 µs on the
+  WROOM (main: 299 and 299) and 203 and 204 on the S3 (main: 203 and
+  204). So the spawn's code costs what it did; the suite's image is
+  8.8 KB larger, and what in that moves `spawn_wait` by 3% isn't looked
+  into.
+- **`queue_2000`:** 2,809 to 2,795 µs on the S3 and 3,081 to 2,994 on
+  the WROOM. Some of its 75 repetitions take two to six times the
+  median, on main as on the change: 9 and 9 of them on the S3, 9 and 11
+  on the WROOM.
+- **Free heap.** At the program's start, 896 bytes less on the S3, all
+  internal RAM, and 160 less on the WROOM. Once timers have run and
+  stopped, 112 bytes more stay taken than on main (S3, after
+  `fault_contained`): ESP-IDF keeps a hardware timer group's state. In
+  one WROOM boot of five, the heap after `queue_2000` was 2,580 bytes
+  higher than in the other four; main's five were the same.
+- **Size.** The suite's image is 8,256 bytes larger on the S3 (253,792
+  to 262,048) and 8,848 on the WROOM (234,272 to 243,120), for ESP-IDF's
+  hardware timer driver. Static RAM grows by 124 and 164 bytes. A
+  program that starts no timer doesn't link the driver: eight of the
+  nine stress programs build to images whose six segments are the sizes
+  they are on main.
+
+**Checks.**
+- **Results:** every benchmark's result matches C's, in every boot.
+- **The probes' own checks** pass on both boards, on main and on the
+  change: no tick or edge missed, out of order or dropped in any run;
+  four timers at once with a fifth refused, each stopped with nothing
+  left queued, and all four started again.
+- **Variants of the change** (`vary2.py`, in the probes folder), each
+  through the probe:
+  - **Without the hand-over** (`no-hand-over`), with nothing else
+    running, a tick takes the same 12 and 14 µs: the hand-over's test
+    costs a wake that isn't held up nothing that shows. With the worker
+    put on the program's core, every tick of every round was late:
+    medians of 327 to 846 µs on the S3 and 308 to 714 on the WROOM.
+  - **Late past 50 µs, not 30** (`late-50`): nothing changed in this
+    run. On the fourth step's build that limit left a whole S3 round
+    alone, at 40 µs a tick with the worker on the program's core, which
+    the 30 µs limit hands over.
+  - **Age alone** (`age-only`, the second step's rule): a tick with
+    nothing else running takes 13 and 15 µs, a µs more, for the clock
+    read at every wake.
+  - **Every wake counted as held up** (`held-5`): with nothing else
+    running each try finds nothing, and the back-off is what keeps them
+    apart: a median of 13 µs on the S3 and 15 to 17 on the WROOM, the
+    slowest wake 113 to 118, and 6 of an idle round's 1,000 edges at
+    100 µs or more. It also shows what the back-off costs. After an idle
+    round of tries that found nothing, the S3's first round beside a
+    worker had 180 of its 1,000 edges late before a try was allowed
+    again.
+- **Every hand-over logged** (`vary_trace3.py`), through the probe on
+  both boards. Outside the runs beside two workers, where the other core
+  is never idle, a wake more than 30 µs old was handed over 11 times on
+  the S3 and 4 on the WROOM, the other core taking its task 6 to 39 µs
+  later on the S3 and 27 to 46 on the WROOM. One more on the S3 found
+  the other core busy. Five more on the WROOM, 35 to 49 µs old, had
+  found the program's core free and were cleared with no try. None
+  timed out.
+- **The stack check at 100.037 ms** on that build, on the WROOM, 30
+  rounds beside a worker: 10 late ticks, each handed over, the other
+  core taking the worker 11 to 50 µs later.
+- **Where an event falls in the scheduler's tick** (`phase_sweep.goose`,
+  nothing else running, 40 runs 50 µs apart for a pin and 40 for a
+  timer): every run's median was 9 to 11 µs on the S3 and 11 to 13 on
+  the WROOM, but for one WROOM run at 15, and no wake took more than 17.
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and
+  21 of 21 on the WROOM, on the boards.
+- **Stress programs**, against main built from a path of the same length.
+  Eight of the nine start no timer, and their images are the sizes they
+  are on main:
+  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. None of
+    `sync_stress`'s 60 timed waits ended early; the latest ended 999 µs
+    after its deadline on both boards (main: 999 and 1,017).
+  - **`spawn_costs`:** medians as on main (Other movements). Its
+    `memset` check passed.
+  - **`abort_records`:** on the S3 each round's cost is within 32 bytes
+    of main's (460, 512, 992 and 0 against 460, 480, 992 and -32). On
+    the WROOM its heap readings differ from run to run of one image:
+    main's four rounds cost 492, 17,004, 17,516 and 0 bytes, and the
+    change's 492, 512, 1,024 and 36.
+  - **`spawn_reclaim`:** its lowest free heap was 82,764 bytes below
+    the start on the S3 and 66,168 on the WROOM, as on main.
+  - **`region_shrink`** ends with main's error on each board, and the
+    same free heap.
+  - **`clock_costs`**, the one that takes a timer's ticks: no read of
+    the clock went back in either thread, and none of the 4,000 ticks it
+    took was dropped, out of order or stamped after the `micros()` read
+    once the program had it. Its worker made 1.1% more reads in the 4 s
+    on the S3 and 2.4% more on the WROOM than on main.
+  - **`delay_early`:** none of its waits ended early on either board.
+- **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
+  `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
+  `test_fs.py` that needs a C compiler on the host and is skipped.
+- **Boots that repeat.** Three of the S3's five boots printed the same
+  console to the byte, every sample included, and two of the WROOM's.
+  Main's five differ on each board. Each file starts at the boot ROM's
+  banner, so they are separate boots. Why some now repeat isn't looked
+  into.
+- **Raw data.** Every probe, stress, conformance and experiment log
+  behind this section is in
+  [bench/results/probes/20261202-timer](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261202-timer).
+
+**What it leaves.**
+- **Both cores busy.** With a worker on each core, an event waits for
+  the scheduler's tick, as on main: 568 to 684 µs at the median here, and
+  up to a time slice more. There is no idle core to hand a task to.
+  Waiting one priority up gets the tick at once but not the core back
+  (Change).
+- **The stack check moves workers.** Every 100 ms, in `esp_timer`'s task
+  on core 0. When it falls on core 1's tick, a worker lands on the
+  program's core, one event is late, and the hand-over moves the worker
+  back: in a run where the two line up, one tick in a hundred at 1 kHz.
+  Running the check where it takes no worker's core isn't tried here.
+- **A wait of 30 µs or less is left alone.** In the slow state the wait
+  is the distance from the event to the scheduler's next tick, one value
+  for a whole run when the events are a 1 ms timer's. Two rounds had a
+  worker on the program's core for all 1,000 ticks and nothing handed
+  over: every tick took 16 µs in one, and 33 in the other (The probe
+  after the change). That it was this distance, and nothing else, wasn't
+  measured.
+- **The 32 µs build.** The first step's build of a pin-only program on
+  the WROOM, where every wake took 32 µs with nothing else running, isn't
+  explained. One small function added to the program made it 13. Main's
+  build of the program took 12, and the second, third and fourth
+  steps' 12 to 13, and the change's 12. A sweep of where an event falls
+  in the scheduler's tick, 50 µs at a time (`phase_sweep.goose`), found
+  no such wake on the change (Checks).
+- **`fault_contained` and `spawn_wait`** moved on code this change
+  doesn't touch (Other movements). Not looked into.
+- **Goose's idle wake is 1 to 2 µs behind C's.** Not profiled.
+- **A program's timers are the chip's.** A fifth `timer_every()` is
+  refused, as before, but so is a third or fourth when built-in C code
+  holds hardware timers of its own. `esp_timer` had no such limit on what
+  C code could take.
