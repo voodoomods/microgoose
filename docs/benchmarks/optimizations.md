@@ -23,7 +23,8 @@ ranked the gaps. Each section gives:
 "Before" is main just before the change, measured again on the same board,
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
-beside the baseline's.
+beside the baseline's, and [the report](report.md) sums up all nine
+sections.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -3389,6 +3390,12 @@ of one length:
   before and after. In the whole-suite run with 4 KB worker stacks one
   boot's `timer_busy_wake` had a median of 18 µs, with the others at 11
   and 12. Neither is explained.
+- **The S3's timer wakes, in single boots.** In the run at `c704e27` one
+  boot took 14 µs at every one of its 1,000 idle wakes, where the other
+  four took 10. Another boot's median beside a busy worker was 13, where
+  the other four's was 10. Main's boots were at 9 or 10 idle and all at
+  10 busy, and so were the five boots at `f1fc54f`. Not explained. This
+  was left out of the section when it was first published.
 - **Finished workers held longer on the S3.** `spawn_reclaim` spawns and
   waits 1,000 times and reports the free heap's lowest point. On main
   that was 16,764 bytes below the start on the S3: one finished worker

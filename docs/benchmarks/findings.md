@@ -514,7 +514,7 @@ builds, though, they move:
 ## Correctness issues found while measuring
 
 These issues were investigated apart from any performance work: the
-first four after the baseline, the last five when a performance
+first four after the baseline, the last six when a performance
 change or its probe made them show. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
@@ -522,7 +522,7 @@ and the runs are in
 Three were fixed in the H7 port, and two by the runtime's own locks, one
 on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
 confirm. One is in the Goose runtime, and a report for upstream
-is drafted. One doesn't happen on MicroGoose. One was fixed in
+is drafted. One doesn't happen on MicroGoose. Two were fixed in
 the ESP32 port.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
@@ -847,6 +847,16 @@ the ESP32 port.
       24 samples that run on the S3 pass, and all 21 on the WROOM. The H7
       has its own `delay_ms`, which the fix doesn't touch, and wasn't
       run: its ST-Link wasn't answering.
+10. **A spawn could fail at its native stack on the WROOM (fixed).**
+    [Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules)
+    lowered what a data stack must leave free on a WROOM without WiFi,
+    from 64 KB to 8. With that, a spawn could run out at its native stack
+    while finished workers' stacks were still to be freed, and nothing
+    waited for them there, as item 3's fix does for a data stack. The
+    suite ended with `cannot create thread` in one boot of ten. A
+    `pthread_create` that fails for lack of memory now waits up to five
+    ticks too. `tests/stress/low_heap.goose` fails without the wait and
+    passes with it. Section 9 has the runs.
 
 ## What the baseline points to, largest gap first
 

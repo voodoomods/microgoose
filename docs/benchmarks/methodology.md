@@ -34,7 +34,9 @@ arithmetic, and all four are in this repository.
    [TinyGo](#tinygo-benchtinygo) and [MicroPython](#micropython-benchmicropython).
 
 [Results](results.md) holds the tables. [Findings](findings.md) holds what
-they mean and the opportunities they point to.
+they mean and the opportunities they point to. [The report](report.md)
+puts the baseline, the latest runs and the other implementations side by
+side.
 
 ## Boards
 
@@ -440,6 +442,7 @@ These gaps aren't filled yet. Each one is a known gap, not an oversight:
 - **Same-core against cross-core communication.** The baseline lets the
   scheduler place workers, and `@meta queue_worker_core` records where the
   producer ran.
-- **Application complexity.** Lines of code per implementation will come
-  with the other languages.
+- **Application complexity,** beyond a count:
+  [the report](report.md#memory-and-size) has the lines of code each
+  implementation's suite takes.
 - **Power.**

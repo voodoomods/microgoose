@@ -149,12 +149,15 @@ included. Goose's time divided by C's (lower is better):
 |---|---|---|---|
 | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
 | CRC-32 | 0.90 | 0.89 | 0.69 |
-| Typed queue, 2,000 messages | 0.81 | 0.59 | 2.40 |
+| Typed queue, 2,000 messages | 0.81 | 0.62 | 2.32 |
 | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
 | Heapsort | 1.93 | 1.94 | 2.15 |
 
 Methodology, raw data and every optimization's measured effect are at
-[microgoose.dev/benchmarks](https://microgoose.dev/benchmarks/results/).
+[microgoose.dev/benchmarks](https://microgoose.dev/benchmarks/results/),
+and the [benchmark report](https://microgoose.dev/benchmarks/report/)
+sums them up: before, after, against the other languages, and what is
+left.
 
 ## How it works
 

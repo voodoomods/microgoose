@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The benchmark work has a report, `docs/benchmarks/report.md`: MicroGoose
+  at the baseline, after the nine changes, against C, Rust, TinyGo and
+  MicroPython, what the work cost and what is left. Its tables are
+  written from the stored runs by `bench/final.py`, and `--check` fails
+  if one is stale.
 - Workers take less memory, and the WROOM-32 fits more of them. In the
   benchmark suite a worker held 70 KB and wrote 1 KB of it. A
   `thread_spawn` worker's copy of the globals now holds only the globals
