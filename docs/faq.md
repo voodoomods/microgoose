@@ -45,7 +45,8 @@ Level with C on double-precision float loops and multicore scaling, faster
 than C on CRC-32 and on typed queues on the ESP32s, 1.3 to 1.4 times
 slower on `f32` matrix multiply on the ESP32s, and about 2 times slower on
 heapsort. Every number,
-with its raw data, is in [Benchmark results](benchmarks/results.md).
+with its raw data, is in [Benchmark results](benchmarks/results.md), and
+[the benchmark report](benchmarks/report.md) sums them up.
 
 ## How does it compare with Rust, TinyGo and MicroPython?
 

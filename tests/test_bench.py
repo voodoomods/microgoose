@@ -136,3 +136,23 @@ def test_summary_flags_results_that_differ_between_boots():
 def test_scrub_hides_the_home_directory():
     home = str(Path.home())
     assert home not in run.scrub(f"compiling {home}/x.c and {Path.home().as_posix()}/y.c")
+
+
+def test_the_final_reports_tables_are_current():
+    """docs/benchmarks/report.md includes bench/tables/*.md, which
+    bench/final.py writes from the stored runs: a table that no longer
+    matches them is stale."""
+    from bench import final
+    for name, text in final.render().items():
+        assert (final.OUT / name).read_text(encoding="utf-8") == text, name
+
+
+def test_code_lines_skips_comments_and_blank_lines(tmp_path):
+    from bench import final
+    c = tmp_path / "a.c"
+    c.write_text("/* one\n   two */\nint x;  // kept: code comes first\n\n// gone\nint y;\n",
+                 encoding="utf-8")
+    assert final.code_lines(c) == 2
+    py = tmp_path / "a.py"
+    py.write_text('"""doc\nstring"""\nimport os\n# gone\n\nx = 1  # kept\n', encoding="utf-8")
+    assert final.code_lines(py) == 2

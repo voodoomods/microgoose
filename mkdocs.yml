@@ -57,6 +57,7 @@ nav:
       - How it works: how-it-works.md
       - Feasibility findings: findings.md
   - Benchmarks:
+      - Report: benchmarks/report.md
       - Methodology: benchmarks/methodology.md
       - Results: benchmarks/results.md
       - Findings: benchmarks/findings.md
