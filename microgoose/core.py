@@ -485,6 +485,48 @@ def own_globals(c: str) -> str:
     return GLOBALS_MARK + c
 
 
+WORKER_MARK = "/* microgoose: worker-reserve applied */\n"
+WORKER_AT = "GS_API uint8_t *gs_reserve_region(gs_stack *stack) {\n"
+WORKER_DECL = ("#ifdef MICROGOOSE\n"
+               "/* What each data stack of a worker reserves, or 0 for the main program's\n"
+               "   size: the program's C defines it (microgoose --worker-reserve). */\n"
+               "extern const unsigned long long mg_worker_reserve;\n"
+               "#endif\n")
+WORKER_SIZE_AT = "    size_t usable = gs_region_usable;\n    uint8_t *p;\n    for (;;) {\n"
+WORKER_SIZE = ("    size_t usable = gs_region_usable;\n"
+               "#ifdef MICROGOOSE\n"
+               "    /* A worker's data stacks, in whole pages like the main program's. */\n"
+               "    if (gs_current_thread_id >= 0 && mg_worker_reserve) {\n"
+               "        usable = (size_t)mg_worker_reserve;\n"
+               "        usable -= usable % gs_region_page;\n"
+               "        if (!usable) usable = gs_region_page;\n"
+               "    }\n"
+               "#endif\n"
+               "    uint8_t *p;\n    for (;;) {\n")
+
+
+def worker_stacks(c: str) -> str:
+    """Let a worker's data stacks have a size of their own.
+
+    The runtime reserves every data stack at one size (GS_STACK_RESERVE),
+    and a board commits all of it: there is no MMU to commit only what is
+    touched. A program whose main stacks need 16 KB then pays 16 KB for
+    every stack of every worker too, whatever a worker uses. Every worker
+    of the benchmark suite used 0 bytes of its 16 KB
+    (docs/benchmarks/optimizations.md, section 9). Where a program is built
+    with --worker-reserve, a region reserved on a worker's thread takes
+    that size. A smaller region is always safe for the checks the compiler
+    leaves out (gs_reserve_region's own note), and the guard behind it
+    catches a stack that outgrows it sooner. Only a board's build sees it.
+    """
+    if WORKER_MARK in c[:600]:
+        return c
+    if c.count(WORKER_AT) != 1 or c.count(WORKER_SIZE_AT) != 1:
+        sys.exit("worker_stacks: the runtime's region reservation was not where expected")
+    c = c.replace(WORKER_AT, WORKER_DECL + WORKER_AT).replace(WORKER_SIZE_AT, WORKER_SIZE)
+    return WORKER_MARK + c
+
+
 SUMS_MARK = "/* microgoose: plain-sums applied */\n"
 SUMS_BLOCK = re.compile(
     r"^( *)/\* loop shape: sum terms in blocks of (\d+) \*/\n\1while \((.+)\) \{$", re.M)
@@ -518,11 +560,12 @@ def plain_sums(c: str) -> str:
 # Build
 # ---------------------------------------------------------------------------
 def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
-                     includes: tuple[str, ...] = ()) -> str:
+                     includes: tuple[str, ...] = (), worker_reserve: int = 0) -> str:
     """Compile a staged Goose program to C with MicroGoose's fixes; returns the
     C as the compiler wrote it (before the fixes), for reporting. `includes`
     are C headers (beside the program) that the generated C #includes, for
-    the C functions its `extern fn`s bind."""
+    the C functions its `extern fn`s bind. `worker_reserve` is what each data
+    stack of a worker reserves, 0 for `reserve` (worker_stacks)."""
     flags = ["--debug"] if debug else ["-O2"]
     for h in includes:
         flags += ["--include", h]
@@ -535,7 +578,12 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    out.write_text(fix32(plain_sums(own_globals(own_qnode(c, runtime=False)))), encoding="utf-8")
+    text = fix32(plain_sums(own_globals(own_qnode(c, runtime=False))))
+    define = f"#define GS_STACK_RESERVE {reserve}ull\n"
+    text = text.replace(define, define + "#ifdef MICROGOOSE\n"
+                        f"const unsigned long long mg_worker_reserve = {worker_reserve}ull;"
+                        "   /* --worker-reserve; 0: as above */\n#endif\n", 1)
+    out.write_text(text, encoding="utf-8")
     return c
 
 
@@ -543,12 +591,13 @@ def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
     if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK,
-                                                                QNODE_MARK)):
+                                                                QNODE_MARK, WORKER_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
     c = dst.read_text(encoding="utf-8")
-    dst.write_text(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True), encoding="utf-8")
+    dst.write_text(worker_stacks(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True)),
+                   encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
@@ -836,11 +885,20 @@ def main_stack_bytes(c: str, reserve: int) -> int:
 
 def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
          stdin: Path | None = None, includes=(), net: bool = False,
-         name: str | None = None, over_wifi: bool = False) -> None:
+         name: str | None = None, over_wifi: bool = False, worker_reserve: int = 0) -> None:
     """Write the target's C for `src`. `over_wifi`: the image will be sent
-    to the board over WiFi (--ota), so it carries no WiFi settings."""
+    to the board over WiFi (--ota), so it carries no WiFi settings.
+    `worker_reserve`: what each data stack of a worker reserves, 0 for
+    `reserve`."""
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
+    # A region is whole pages of the runtime's: 4 KB where the system names
+    # none (ESP-IDF), the MPU's 32-byte granule on the H7 (mg_h7.c).
+    page = 4096 if TARGETS[target]["project"] == FW else 32
+    if worker_reserve % page:
+        sys.exit(f"--worker-reserve: {target} takes data stacks in multiples of "
+                 f"{page // 1024}K" if page >= 1024 else
+                 f"--worker-reserve: {target} takes data stacks in multiples of {page} bytes")
     sync_workspace()
     proj = TARGETS[target]["project"]
     headers = []
@@ -867,7 +925,7 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
         shutil.copyfile(hp, STAGE / hp.name)
         shutil.copyfile(hp, proj / "src" / hp.name)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
-                         tuple(hp.name for hp in headers))
+                         tuple(hp.name for hp in headers), worker_reserve)
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))
@@ -901,8 +959,10 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     stacks = re.search(r"gs_rt_init\(argc, argv, (\d+), (\d+), (\d+)\)", c)
     if stacks:
         m, mr, wr = map(int, stacks.groups())
+        each = (f"{reserve // 1024} KB each" if not (worker_reserve and wr) else
+                f"{reserve // 1024} KB each, a worker's {worker_reserve / 1024:g} KB")
         print(f"[mg] {src.name}: {m} data stacks, {mr} main regions, {wr} per worker; "
-              f"{reserve // 1024} KB each -> {(mr * (reserve + 64)) // 1024} KB for main")
+              f"{each} -> {(mr * (reserve + 64)) // 1024} KB for main")
 
 
 def _config_newer_than_build(target: str) -> bool:

@@ -254,7 +254,8 @@ int mg_check_guards(void) {
     taskEXIT_CRITICAL(&s_lock);
     if (bad) {
         esp_rom_printf("\ngoose runtime error: data stack overflow "
-                       "(the %u-byte data stack at %p ran past its end; raise --reserve)\n",
+                       "(the %u-byte data stack at %p ran past its end; raise --reserve, "
+                       "or --worker-reserve for a worker's)\n",
                        (unsigned)bad_usable, bad);
         return 1;
     }

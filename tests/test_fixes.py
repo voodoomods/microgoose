@@ -239,6 +239,55 @@ def test_own_globals_refuses_unknown_compiler_output():
 
 
 @needs_goose
+def test_a_workers_data_stacks_can_have_their_own_size(tmp_path):
+    """--worker-reserve reaches the runtime as mg_worker_reserve, defined in
+    the program's C (0 without it), and the runtime sizes a region reserved
+    on a worker's thread by it, in whole pages. Only a board's build sees
+    either."""
+    src = tmp_path / "g.goose"
+    src.write_text(GLOBALS_PROGRAM, encoding="utf-8")
+    out = tmp_path / "g.c"
+    mg.generate_program(src, out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    assert ("#define GS_STACK_RESERVE 16384ull\n#ifdef MICROGOOSE\n"
+            "const unsigned long long mg_worker_reserve = 0ull;") in c
+    mg.generate_program(src, out, 16 * 1024, worker_reserve=4096)
+    c = out.read_text(encoding="utf-8")
+    assert "const unsigned long long mg_worker_reserve = 4096ull;" in c
+    assert c.count("mg_worker_reserve") == 1
+    rt = tmp_path / "rt.c"
+    mg.generate_runtime(rt)
+    r = rt.read_text(encoding="utf-8")
+    at = r.index("GS_API uint8_t *gs_reserve_region(gs_stack *stack) {\n")
+    body = r[at:r.index("\n}\n", at)]
+    assert r[:at].endswith("extern const unsigned long long mg_worker_reserve;\n#endif\n")
+    assert body.index("size_t usable = gs_region_usable;") \
+        < body.index("if (gs_current_thread_id >= 0 && mg_worker_reserve) {") \
+        < body.index("usable -= usable % gs_region_page;") \
+        < body.index("p = gs_os_reserve(usable, usable + gs_region_gap);")
+    host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#endif\n", "", r)
+    assert "mg_worker_reserve" not in host
+    assert mg.worker_stacks(r) == r
+
+
+def test_worker_stacks_refuses_an_unknown_runtime():
+    with pytest.raises(SystemExit):
+        mg.worker_stacks("GS_API uint8_t *gs_reserve_region(gs_stack *stack) {\n    return 0;\n}\n")
+
+
+def test_worker_reserve_is_whole_pages(tmp_path):
+    """A worker's size that isn't whole pages of the target's runtime stops
+    the build before anything is written: 4 KB on the ESP32s, 32 bytes on
+    the H7."""
+    src = tmp_path / "p.goose"
+    src.write_text("fn main() { print(1); }\n", encoding="utf-8")
+    for target, size in (("s3", 6000), ("esp32", 1024), ("h7", 1000)):
+        with pytest.raises(SystemExit) as e:
+            mg.emit(src, 16 * 1024, False, target, worker_reserve=size)
+        assert "--worker-reserve" in str(e.value)
+
+
+@needs_goose
 def test_sums_run_one_term_at_a_time(tmp_path):
     """Goose's in-order sums keep only their one-at-a-time copy on a board:
     the blocked copy's condition is false, the rest of the loop is as Goose

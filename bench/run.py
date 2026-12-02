@@ -463,7 +463,7 @@ def micropython_build(impl: str, target: str) -> tuple[subprocess.CompletedProce
 
 
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
-          out: Path | None = None) -> tuple[Path, str, Path]:
+          out: Path | None = None, worker_reserve: int = 0) -> tuple[Path, str, Path]:
     """Builds; returns the ELF, the build log and the project directory."""
     if impl == "rust":
         proj = IMPLS[impl]["project"][target]
@@ -476,7 +476,7 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None,
         r, elf = micropython_build(impl, target)
     elif impl == "goose":
         mg.ensure_goose()
-        mg.emit(src, reserve, False, target)
+        mg.emit(src, reserve, False, target, worker_reserve=worker_reserve)
         r = mg.pio(target, capture=True)
         proj, elf = mg.TARGETS[target]["project"], mg.elf(target)
     else:
@@ -566,6 +566,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=None,
                     help="per boot, at most (default 180; 1800 for MicroPython, 16 min a boot on the WROOM)")
     ap.add_argument("--reserve", default="16K", help="Goose data stacks (as mg build)")
+    ap.add_argument("--worker-reserve", default="",
+                    help="Goose workers' data stacks (as mg build; default: as --reserve)")
     ap.add_argument("--label", default="", help="appended to the run id")
     ap.add_argument("--only", choices=ONLY, default="",
                     help="one group of benchmarks (Goose only): for boards short of memory")
@@ -603,7 +605,8 @@ def main():
             elf = ROOT / "build/micropython" / f"{a.impl}-{a.target}" / "firmware.elf"
     else:
         src = goose_source(out, a.only) if a.impl == "goose" else None
-        elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out)
+        elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out,
+                               mg.parse_size(a.worker_reserve) if a.worker_reserve else 0)
     (out / "build.log").write_text(scrub(log), encoding="utf-8")
     sizes = {k.lower(): {"used": int(u), "of": int(t)} for k, u, t in SIZE.findall(log)}
 
@@ -614,6 +617,7 @@ def main():
                    "dirty_files": dirty},
         "microgoose": MG_VERSION, "goose": GOOSE_VERSION if a.impl == "goose" else None,
         "reserve": a.reserve if a.impl == "goose" else None,
+        "worker_reserve": (a.worker_reserve or None) if a.impl == "goose" else None,
         "only": a.only or None,
         "elf": {"path": elf.relative_to(ROOT).as_posix(),
                 "sha256": hashlib.sha256(elf.read_bytes()).hexdigest(),
