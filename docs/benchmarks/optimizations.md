@@ -2200,13 +2200,19 @@ ESP32s' code doesn't change.
 - **The counter's start.** The time is set to 0 where the counter is
   started, in `main`. Before, a tick that came earlier had already read
   the counter.
-- **Plain integers, not a struct.** The first version returned the three
-  numbers in a struct, and a read took 69 to 80 cycles. The port's code
-  is built with `-fno-tree-sra`, a workaround for an Xtensa GCC
-  miscompile that every board's build has ([Methodology](methodology.md#goose-benchgoosebenchgoose)),
-  and with it GCC kept the struct in memory. With the read inline and
-  the numbers in registers it takes 51. Those builds' logs weren't kept;
-  the probe's last two rows show the same code inline in a loop.
+- **The first version, and a build flag.** The first version built the
+  time in a struct inside the read and returned it. A read of `micros()`
+  took 81 cycles that way, and 70 with the read inline. The port's code
+  is built with `-fno-tree-sra -fno-ipa-sra`, a workaround for an Xtensa
+  GCC miscompile that every board's build has
+  ([Methodology](methodology.md#goose-benchgoosebenchgoose)); with them
+  GCC copied the struct through the stack. Without the two flags the
+  same inline version took 54. The change's read hands back plain
+  integers and takes 50 with the flags on. A struct isn't the cost in
+  itself: the change's read with its numbers put in a struct by an inline
+  function also takes 50, and 59 by a called one. These five builds ran
+  after the change was merged (`first_version.py` and `struct_time.py`,
+  in the probes folder), with the probe's last version.
 - **Not taken: a read that doesn't mask interrupts.** In the probe it
   takes 23 cycles against 28. It needs the tick to move its base, and a
   second pass when the base moved under it. The masked read is the old
@@ -2357,10 +2363,12 @@ suite again. They ran the probe once, on main, for what it measures:
   the S3 it took 50,087. That is a fault of its own, in the findings
   ([correctness item 9](findings.md#correctness-issues-found-while-measuring)),
   and isn't fixed here.
-- **The H7 didn't run the probe's last version.** Its ST-Link stopped
-  answering after the runs above. The first version's check is the
-  stricter one where both clocks are one, as on the H7, and it passed
-  there on main and on the change.
+- **The H7 ran the probe's last version later.** Its ST-Link stopped
+  answering after the runs above, so the tables here are the first
+  version's. Once it answered again, the last version passed on main
+  (`365c0d6`) and on the change as merged (`9594ece`), with `micros()`
+  and `clock_gettime()` 0 to 1 µs apart: a read of `micros()` took 303
+  to 306 cycles on main and 50 after.
 
 **What it leaves.**
 - **C's read** is now the slower one on the H7, by its one division.
