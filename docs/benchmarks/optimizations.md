@@ -48,11 +48,12 @@ without it.
   it saves the task's FPU registers, if the task has used them.
 - **`setjmp` and `longjmp`:** the port has its own pair. The toolchain's
   newlib (GCC 7.2.1) has two problems for hard float:
-  - its `setjmp` saves r4–r11, sp and lr, but not the FPU's d8–d15, and
-    hard-float code keeps values in those across calls;
-  - its `jmp_buf` has no room for them.
+    - its `setjmp` saves r4–r11, sp and lr, but not the FPU's d8–d15, and
+      hard-float code keeps values in those across calls;
+    - its `jmp_buf` has no room for them.
 
-  An abort in a contained worker returns through this pair.
+    An abort in a contained worker returns through this pair.
+
 - **Fault report:** a fault while lazily stacking a task's FPU registers
   into a stack guard now counts as a native stack overflow, as the other
   stacking faults do.
@@ -134,20 +135,20 @@ the spawning work (item 3): every spawn fills 33 KB one byte at a time.
   `region_shrink` give the same results as before. `abort_records`'s
   memory costs match to the byte (8,536 and 8,152).
 - **FPU registers** (`tests/stress/fpu_registers.goose`, new):
-  - **The new pair:** it keeps all of d8–d15. Built with newlib's pair
-    instead, the same check reports all eight changed.
-  - **Task switches:** two tasks computing a Mandelbrot set in `f64`,
-    switched at every 1 ms tick, both get the result one task gets alone,
-    in 10 of 10 rounds.
-  - **Aborts:** after each of 50 contained aborts in a worker computing in
-    floats, the next worker's result is right.
-  - **Without the fix:** with newlib's pair, the contained aborts still
-    came out right. No frame above the runtime's `setjmp` keeps a float
-    in d8–d15 today, so nothing that runs now depended on the new pair.
+    - **The new pair:** it keeps all of d8–d15. Built with newlib's pair
+      instead, the same check reports all eight changed.
+    - **Task switches:** two tasks computing a Mandelbrot set in `f64`,
+      switched at every 1 ms tick, both get the result one task gets alone,
+      in 10 of 10 rounds.
+    - **Aborts:** after each of 50 contained aborts in a worker computing in
+      floats, the next worker's result is right.
+    - **Without the fix:** with newlib's pair, the contained aborts still
+      came out right. No frame above the runtime's `setjmp` keeps a float
+      in d8–d15 today, so nothing that runs now depended on the new pair.
 - **Overflows:** both are still reported as such:
-  - a data stack overflow (`examples/overflow.goose`);
-  - a native call stack overflow, from a recursion with a float in every
-    frame.
+    - a data stack overflow (`examples/overflow.goose`);
+    - a native call stack overflow, from a recursion with a float in every
+      frame.
 - **Size:** the image went from 60,372 to 56,588 bytes of flash, because
   the software floating-point routines are gone. The routines that
   convert 64-bit integers to and from `f64` stay, since the FPU has no
@@ -334,13 +335,13 @@ starts 4 bytes past one (`0x08009ccc`).
   and [4 bytes past](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T135242Z-h7-goose-b25e5ac-memset-at-4),
   5 boots each:
 
-  | H7, medians (µs) | main | this change | `memset` on a boundary | 4 bytes past |
-  |---|---|---|---|---|
-  | `spawn_wait` | 323 | 454 | 319 | 455 |
-  | `fault_contained` | 347 | 477 | 342 | 477 |
-  | `scale_1w` | 26,813 | 26,941 | 26,806 | 26,942 |
-  | `scale_2w` | 27,149 | 27,406 | 27,135 | 27,408 |
-  | `scale_4w` | 27,806 | 28,320 | 27,777 | 28,325 |
+    | H7, medians (µs) | main | this change | `memset` on a boundary | 4 bytes past |
+    |---|---|---|---|---|
+    | `spawn_wait` | 323 | 454 | 319 | 455 |
+    | `fault_contained` | 347 | 477 | 342 | 477 |
+    | `scale_1w` | 26,813 | 26,941 | 26,806 | 26,942 |
+    | `scale_2w` | 27,149 | 27,406 | 27,135 | 27,408 |
+    | `scale_4w` | 27,806 | 28,320 | 27,777 | 28,325 |
 
 - **So the locks didn't slow spawning.** With `memset` on a boundary,
   `spawn_wait` and `fault_contained` take 4 and 5 µs less than on main.
@@ -411,62 +412,63 @@ starts 4 bytes past one (`0x08009ccc`).
   21 on the WROOM, and 22 of 22 on the H7.
 - **Locks under load** (`tests/stress/sync_stress.goose`, new):
 
-  | | S3 | WROOM | H7 |
-  |---|---|---|---|
-  | mutex: 5 tasks, 100,000 increments, count exact | yes | yes | yes |
-  | unlocks that woke a waiter | 33,364 | 21,082 | 12,285 |
-  | 2 tasks taking turns, 4,000 turns, woken out of turn | 0 | 0 | 0 |
-  | 3 tasks taking turns, 6,000 turns, woken out of turn | 81 | 93 | 3,150 |
-  | 60 timed waits: early / latest past deadline (µs) | 0 / 1,000 | 0 / 998 | 0 / 1,002 |
-  | queues: 9,000 messages, 3 producers, 3 consumers, sum and order | right | right | right |
-  | `qget<T>(1000)`, message after 20 ms: came after (µs) | 20,007 | 19,767 | 20,039 |
-  | `qget<T>(15)`, nothing sent: timed out after (µs) | 15,460 | 15,741 | 15,566 |
+    | | S3 | WROOM | H7 |
+    |---|---|---|---|
+    | mutex: 5 tasks, 100,000 increments, count exact | yes | yes | yes |
+    | unlocks that woke a waiter | 33,364 | 21,082 | 12,285 |
+    | 2 tasks taking turns, 4,000 turns, woken out of turn | 0 | 0 | 0 |
+    | 3 tasks taking turns, 6,000 turns, woken out of turn | 81 | 93 | 3,150 |
+    | 60 timed waits: early / latest past deadline (µs) | 0 / 1,000 | 0 / 998 | 0 / 1,002 |
+    | queues: 9,000 messages, 3 producers, 3 consumers, sum and order | right | right | right |
+    | `qget<T>(1000)`, message after 20 ms: came after (µs) | 20,007 | 19,767 | 20,039 |
+    | `qget<T>(15)`, nothing sent: timed out after (µs) | 15,460 | 15,741 | 15,566 |
 
-  With 3 tasks, a broadcast wakes all of them and only one has its turn,
-  so out-of-turn wakes are expected there. With 2, a signal wakes the one
-  whose turn it is. The 15 ms timeout ends on the 1 ms tick after its
-  deadline is reached, and `micros()` started up to a tick before it.
+    With 3 tasks, a broadcast wakes all of them and only one has its turn,
+    so out-of-turn wakes are expected there. With 2, a signal wakes the one
+    whose turn it is. The 15 ms timeout ends on the 1 ms tick after its
+    deadline is reached, and `micros()` started up to a tick before it.
 
-  On the H7, the same program was built for main, with the port's own
-  functions in place of mg_sync's (findings item 7 has the runs). It
-  fails there: 51 of the 60 timed waits end early, by up to 0.9 ms. Its
-  3 tasks woke out of turn 13 to 17 times in three runs, against 3,150
-  with this change. A hypothesis, from reading both: mg_sync wakes the
-  task that has waited longest first, and main's port woke the newest
-  first. On one core the woken tasks then run in that order. A task
-  that wakes out of turn and waits again goes behind the task whose
-  turn comes next, so the same order can come back at every turn. With
-  main's order it goes in front, and the next turn ends the pattern.
-  What that costs a program isn't measured.
+    On the H7, the same program was built for main, with the port's own
+    functions in place of mg_sync's (findings item 7 has the runs). It
+    fails there: 51 of the 60 timed waits end early, by up to 0.9 ms. Its
+    3 tasks woke out of turn 13 to 17 times in three runs, against 3,150
+    with this change. A hypothesis, from reading both: mg_sync wakes the
+    task that has waited longest first, and main's port woke the newest
+    first. On one core the woken tasks then run in that order. A task
+    that wakes out of turn and waits again goes behind the task whose
+    turn comes next, so the same order can come back at every turn. With
+    main's order it goes in front, and the next turn ends the pattern.
+    What that costs a program isn't measured.
+
 - **Stress programs**, against main built from a path of the same length.
   `abort_records` keeps each abort's message, which ends with the source
   file's absolute path, so its numbers change with the path's length.
-  - `region_shrink` ends as on main on both ESP32s.
-  - **WROOM `abort_records`:** the 50 unwaited aborts keep 25,856 bytes
-    (main 25,852), and the 50 plain waits 26,240 (main 26,228). After
-    4,000 to 16,000 spawns, one abort costs 32 bytes less than on main,
-    in each of the four rounds.
-  - **S3 `abort_records`:** the unwaited aborts keep 42,344 and 42,348
-    bytes in two runs, against 42,356 in both of main's. The other
-    numbers move in steps of 16,492 bytes, one finished worker's memory,
-    by whether ESP-IDF's idle task has freed that worker when the heap is
-    measured. Main gave the same numbers in both its runs. The branch
-    gave different ones in each, for example 49,476 and −16,492 bytes for
-    the 200 waited aborts, against main's −16,492.
-  - **`spawn_reclaim`:** the lowest free heap, in steps of the same
-    16.5 KB, was 82,772 bytes below the start for main on the S3 (twice),
-    and 82,564 and 99,056 for the branch. On the WROOM it was 66,280 for
-    main and 33,088 for the branch. These are finished workers ESP-IDF
-    hadn't freed yet (findings item 3).
-  - **H7:** `abort_records` and `region_shrink` give main's results, to
-    the byte. `spawn_reclaim` spawns and waits for 1,000 workers. Its
-    lowest free heap was 120 bytes below the start for main, in three
-    runs, and 16,716 bytes below for the branch, in three runs. With the
-    branch, from the 131st or 202nd spawn on, a finished worker was
-    sometimes still held at the next spawn. That's the race in findings
-    item 2, which the branch apparently hits more often. The next spawn
-    frees it, so they don't pile up: each run ended 24 bytes below the
-    start.
+    - `region_shrink` ends as on main on both ESP32s.
+    - **WROOM `abort_records`:** the 50 unwaited aborts keep 25,856 bytes
+      (main 25,852), and the 50 plain waits 26,240 (main 26,228). After
+      4,000 to 16,000 spawns, one abort costs 32 bytes less than on main,
+      in each of the four rounds.
+    - **S3 `abort_records`:** the unwaited aborts keep 42,344 and 42,348
+      bytes in two runs, against 42,356 in both of main's. The other
+      numbers move in steps of 16,492 bytes, one finished worker's memory,
+      by whether ESP-IDF's idle task has freed that worker when the heap is
+      measured. Main gave the same numbers in both its runs. The branch
+      gave different ones in each, for example 49,476 and −16,492 bytes for
+      the 200 waited aborts, against main's −16,492.
+    - **`spawn_reclaim`:** the lowest free heap, in steps of the same
+      16.5 KB, was 82,772 bytes below the start for main on the S3 (twice),
+      and 82,564 and 99,056 for the branch. On the WROOM it was 66,280 for
+      main and 33,088 for the branch. These are finished workers ESP-IDF
+      hadn't freed yet (findings item 3).
+    - **H7:** `abort_records` and `region_shrink` give main's results, to
+      the byte. `spawn_reclaim` spawns and waits for 1,000 workers. Its
+      lowest free heap was 120 bytes below the start for main, in three
+      runs, and 16,716 bytes below for the branch, in three runs. With the
+      branch, from the 131st or 202nd spawn on, a finished worker was
+      sometimes still held at the next spawn. That's the race in findings
+      item 2, which the branch apparently hits more often. The next spawn
+      frees it, so they don't pile up: each run ended 24 bytes below the
+      start.
 - **Timed waits after the wall clock is set**
   (`tests/stress/wall_clock.goose`, new): see below.
 
@@ -581,11 +583,11 @@ cache, on all three boards:
 - **Hooks.** `core.py` adds `#include "mg_qnode.h"` right after the queue
   declarations, in the runtime and in the generated program, in a board's
   build with threads. From there on in those files:
-  - `free` is `mg_qnode_free`. It knows the cache's nodes by their address
-    and passes anything else to the C library.
-  - `qput`'s `malloc` is `mg_qnode_alloc`.
-  - The build stops if the runtime's text isn't where `core.py` expects
-    it.
+    - `free` is `mg_qnode_free`. It knows the cache's nodes by their address
+      and passes anything else to the C library.
+    - `qput`'s `malloc` is `mg_qnode_alloc`.
+    - The build stops if the runtime's text isn't where `core.py` expects
+      it.
 
 On the branch, the same probe times the cache's own alloc and free of a
 32-byte node, freed and taken back as a message's node is. That takes
@@ -609,24 +611,24 @@ main.
 - **`queue_costs`** keeps 2,000 messages waiting on one thread, so most of
   its nodes come from `malloc`. In ns:
 
-  | H7 | main | first version | second version |
-  |---|---|---|---|
-  | `qput`, on one thread | 1,281–1,444 | 1,616–1,733 | 1,504–1,636 |
-  | `qget`, on one thread | 838–839 | 997–1,058 | 839–842 |
-  | a message from a worker to main | 2,027–2,062 | 2,251–2,449 | 2,095–2,177 |
+    | H7 | main | first version | second version |
+    |---|---|---|---|
+    | `qput`, on one thread | 1,281–1,444 | 1,616–1,733 | 1,504–1,636 |
+    | `qget`, on one thread | 838–839 | 997–1,058 | 839–842 |
+    | a message from a worker to main | 2,027–2,062 | 2,251–2,449 | 2,095–2,177 |
 
 - **The second version (`8fa701f`)** makes a node from `malloc` cost little
   more than `malloc`:
-  - The alloc counts it under the mask it already holds, with no
-    compare-and-swap.
-  - The free first checks the one address range that holds every chunk,
-    and a node outside it goes straight to the C library. The range's low
-    end only goes down and its high end only up. A free that races with a
-    new chunk can only see a range that's too wide, never one that misses
-    its node's chunk.
+    - The alloc counts it under the mask it already holds, with no
+      compare-and-swap.
+    - The free first checks the one address range that holds every chunk,
+      and a node outside it goes straight to the C library. The range's low
+      end only goes down and its high end only up. A free that races with a
+      new chunk can only see a range that's too wide, never one that misses
+      its node's chunk.
 
-  The second version is the one measured below. The first version's runs
-  are in `bench/results/dev/`.
+    The second version is the one measured below. The first version's runs
+    are in `bench/results/dev/`.
 
 **Before and after.** 5 boots each, built from git worktrees with paths
 of the same length.
@@ -765,26 +767,27 @@ The cache keeps its chunks from one run to the next.
   (`--only faults`). The runs are in `bench/results/dev/`, each with its
   `experiment.patch`:
 
-  | medians (µs) | main | this change |
-  |---|---|---|
-  | S3 `spawn_wait`, in the suite | 1,422 | 1,430 |
-  | S3 `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224706Z-s3-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224826Z-s3-goose-8fa701f-spawn-first)) | 1,426.5 | 1,425 |
-  | S3 `fault_contained`, in the suite | 1,593 | 1,639.5 |
-  | S3 `fault_contained`, alone ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-s3-goose-c11151a-faults-only), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-s3-goose-8fa701f-faults-only)) | 1,590 | 1,598 |
-  | WROOM `spawn_wait`, in the suite | 262 | 275 |
-  | WROOM `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-esp32-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-esp32-goose-8fa701f-spawn-first)) | 268 | 269 |
+    | medians (µs) | main | this change |
+    |---|---|---|
+    | S3 `spawn_wait`, in the suite | 1,422 | 1,430 |
+    | S3 `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224706Z-s3-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224826Z-s3-goose-8fa701f-spawn-first)) | 1,426.5 | 1,425 |
+    | S3 `fault_contained`, in the suite | 1,593 | 1,639.5 |
+    | S3 `fault_contained`, alone ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-s3-goose-c11151a-faults-only), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-s3-goose-8fa701f-faults-only)) | 1,590 | 1,598 |
+    | WROOM `spawn_wait`, in the suite | 262 | 275 |
+    | WROOM `spawn_wait`, first ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224543Z-esp32-goose-c11151a-spawn-first), [this change](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261130T224420Z-esp32-goose-8fa701f-spawn-first)) | 268 | 269 |
 
-  - Run first, `spawn_wait` takes the same time with and without the
-    cache, within 1.5 µs.
-    Alone, `fault_contained` took 8 µs (0.5%) longer, in every boot. Why
-    isn't measured.
-  - So most of the suite's difference comes from running after
-    `queue_2000`. A hypothesis: the chunks the cache keeps from then on
-    change where a spawn's allocations land in the heap. That wasn't
-    tested.
-  - `queue_2000` moves with the order too. With `spawn_wait` first, it took
-    4,443 µs on the S3 and 5,526 on the WROOM, against 4,238 and 5,721 in
-    the suite. Main's took 8,449 and 25,599, against 8,417 and 25,734.
+    - Run first, `spawn_wait` takes the same time with and without the
+      cache, within 1.5 µs.
+      Alone, `fault_contained` took 8 µs (0.5%) longer, in every boot. Why
+      isn't measured.
+    - So most of the suite's difference comes from running after
+      `queue_2000`. A hypothesis: the chunks the cache keeps from then on
+      change where a spawn's allocations land in the heap. That wasn't
+      tested.
+    - `queue_2000` moves with the order too. With `spawn_wait` first, it took
+      4,443 µs on the S3 and 5,526 on the WROOM, against 4,238 and 5,721 in
+      the suite. Main's took 8,449 and 25,599, against 8,417 and 25,734.
+
 - **The H7's `heapsort` and `fault_contained`.** `heapsort` went from 1,799
   to 1,802 µs (0.2%), and `fault_contained` from 341 to 344 (0.9%), in
   every boot. Neither uses a queue. The cache's code moves what the
@@ -798,19 +801,20 @@ The cache keeps its chunks from one run to the next.
   cache holds, so most nodes come from `malloc`, after the cache's check.
   In ns:
 
-  | `queue_costs` | main | this change |
-  |---|---|---|
-  | S3 `qput` | 6,105–6,109 | 6,381–6,556 |
-  | S3 `qget` | 3,538–3,540 | 3,760–3,860 |
-  | WROOM `qput` | 7,686–7,687 | 7,943–8,209 |
-  | WROOM `qget` | 4,292–4,301 | 4,252–4,384 |
-  | H7 `qput` | 1,281–1,444 | 1,504–1,636 |
-  | H7 `qget` | 838–839 | 839–842 |
+    | `queue_costs` | main | this change |
+    |---|---|---|
+    | S3 `qput` | 6,105–6,109 | 6,381–6,556 |
+    | S3 `qget` | 3,538–3,540 | 3,760–3,860 |
+    | WROOM `qput` | 7,686–7,687 | 7,943–8,209 |
+    | WROOM `qget` | 4,292–4,301 | 4,252–4,384 |
+    | H7 `qput` | 1,281–1,444 | 1,504–1,636 |
+    | H7 `qget` | 838–839 | 839–842 |
 
-  That's 3 to 9% more on the ESP32s for `qput` and the S3's `qget`. A
-  program that keeps more messages waiting than the cache holds pays it.
-  How much of it is the cache's check isn't measured. On the H7, `malloc`
-  itself is slower on the branch (see "What it leaves").
+    That's 3 to 9% more on the ESP32s for `qput` and the S3's `qget`. A
+    program that keeps more messages waiting than the cache holds pays it.
+    How much of it is the cache's check isn't measured. On the H7, `malloc`
+    itself is slower on the branch (see "What it leaves").
+
 - **A worker held after `queue_2000` on the H7: in 0 of 5 boots** (main: 4
   of 5), about 16.5 KB. It's the race in findings item 2, which this
   change doesn't touch. Section 2's runs held one in 5 of 5 boots.
@@ -819,19 +823,19 @@ The cache keeps its chunks from one run to the next.
   the change. Section 2 found that the suite's number depends on what ran
   before it.
 - **Free heap.**
-  - At the start, 192 bytes less on the S3, 208 on the WROOM and 92 on the
-    H7.
-  - After `queue_2000`, 4,320 bytes less than main on the S3, 4,336 on the
-    WROOM and 4,248 on the H7 (against main's one boot that held no
-    worker). Less what was missing at the start, that's 4,128, 4,128 and
-    4,156 bytes: the cache's 8 chunks of 512 bytes, and the allocator's
-    headers. In one WROOM boot the cache took 6 chunks, and 3,096 bytes.
-  - The cache keeps them until reset.
+    - At the start, 192 bytes less on the S3, 208 on the WROOM and 92 on the
+      H7.
+    - After `queue_2000`, 4,320 bytes less than main on the S3, 4,336 on the
+      WROOM and 4,248 on the H7 (against main's one boot that held no
+      worker). Less what was missing at the start, that's 4,128, 4,128 and
+      4,156 bytes: the cache's 8 chunks of 512 bytes, and the allocator's
+      headers. In one WROOM boot the cache took 6 chunks, and 3,096 bytes.
+    - The cache keeps them until reset.
 - **Size.**
-  - The S3's image went from 251,904 to 252,464 bytes, and its static RAM
-    from 59,824 to 60,016.
-  - The WROOM's went from 232,256 to 232,896 bytes, and 57,228 to 57,436.
-  - The H7's went from 57,564 to 58,176 bytes, and 53,588 to 53,744.
+    - The S3's image went from 251,904 to 252,464 bytes, and its static RAM
+      from 59,824 to 60,016.
+    - The WROOM's went from 232,256 to 232,896 bytes, and 57,228 to 57,436.
+    - The H7's went from 57,564 to 58,176 bytes, and 53,588 to 53,744.
 
 **Checks.**
 
@@ -842,39 +846,40 @@ The cache keeps its chunks from one run to the next.
   (`--emulate`).
 - **The cache under load** (`tests/stress/qnode_stress.goose`, new):
 
-  | | S3 | WROOM | H7 |
-  |---|---|---|---|
-  | 24,000 messages with nodes of 32, 64, 128 and 136 bytes, 2 producers, a consumer for each size, queues of 32: count, sum and each producer's order | right | right | right |
-  | main sends itself 1,000 messages before taking any, twice: nodes from `malloc` | 968, 968 | 978, 978 | 968, 968 |
-  | 200 rounds of 10 blocks from `malloc`, `calloc` and `realloc`, 1 to 600 bytes, freed through the cache's `free`: bytes wrong | 0 | 0 | 0 |
-  | nodes from the cache / from `malloc`, cache full / from `malloc`, larger than 128 bytes | 11,554 / 8,898 / 6,093 | 11,863 / 8,570 / 6,108 | 12,430 / 7,757 / 6,111 |
-  | the whole heap's check (`heap_caps_check_integrity_all`) | passes | passes | — |
+    | | S3 | WROOM | H7 |
+    |---|---|---|---|
+    | 24,000 messages with nodes of 32, 64, 128 and 136 bytes, 2 producers, a consumer for each size, queues of 32: count, sum and each producer's order | right | right | right |
+    | main sends itself 1,000 messages before taking any, twice: nodes from `malloc` | 968, 968 | 978, 978 | 968, 968 |
+    | 200 rounds of 10 blocks from `malloc`, `calloc` and `realloc`, 1 to 600 bytes, freed through the cache's `free`: bytes wrong | 0 | 0 | 0 |
+    | nodes from the cache / from `malloc`, cache full / from `malloc`, larger than 128 bytes | 11,554 / 8,898 / 6,093 | 11,863 / 8,570 / 6,108 | 12,430 / 7,757 / 6,111 |
+    | the whole heap's check (`heap_caps_check_integrity_all`) | passes | passes | — |
 
-  The bursts' messages all came back intact and in order. The counts
-  include the `qput`s that found their queue full, which free their node
-  and try again: that's why more than 6,000 nodes came from `malloc` for
-  being too large.
+    The bursts' messages all came back intact and in order. The counts
+    include the `qput`s that found their queue full, which free their node
+    and try again: that's why more than 6,000 nodes came from `malloc` for
+    being too large.
+
 - **Locks under load** (`sync_stress`, from section 2) passes on all three
   boards.
 - **Stress programs**, against main built from a path of the same length:
-  - **`abort_records`:** its numbers differ from main's by steps of 16,492
-    bytes (a finished worker not yet freed) and by 4 to 104 bytes.
-    - On the WROOM, an abort after 4,000 to 16,000 spawns costs 28 to 32
-      bytes more than on main, in each of the four rounds: about what it
-      costs on the S3 and the H7.
-    - The 50 unwaited aborts keep 8 more bytes on both ESP32s.
-    - The 50 plain waits keep 68 more on the WROOM, 4 more on the H7 and
-      8 fewer on the S3.
-    - Why isn't measured.
-  - **`spawn_reclaim`** ends within 4 bytes of where main does, on every
-    board. Its lowest free heap moves in the same 16.5 KB steps on the
-    ESP32s. On the H7 it was 16,716 bytes below the start, against
-    main's 16,696.
-  - **`region_shrink`** ends with the same error as main on every board.
-    It sends a message before its first measure, and from there it has
-    668 to 828 bytes less free than main. On the H7 it ends with 512 bytes
-    more in use than main: one chunk. A hypothesis: the cache's first chunk
-    is most of the difference. It wasn't counted byte by byte.
+    - **`abort_records`:** its numbers differ from main's by steps of 16,492
+      bytes (a finished worker not yet freed) and by 4 to 104 bytes.
+        - On the WROOM, an abort after 4,000 to 16,000 spawns costs 28 to 32
+          bytes more than on main, in each of the four rounds: about what it
+          costs on the S3 and the H7.
+        - The 50 unwaited aborts keep 8 more bytes on both ESP32s.
+        - The 50 plain waits keep 68 more on the WROOM, 4 more on the H7 and
+          8 fewer on the S3.
+        - Why isn't measured.
+    - **`spawn_reclaim`** ends within 4 bytes of where main does, on every
+      board. Its lowest free heap moves in the same 16.5 KB steps on the
+      ESP32s. On the H7 it was 16,716 bytes below the start, against
+      main's 16,696.
+    - **`region_shrink`** ends with the same error as main on every board.
+      It sends a message before its first measure, and from there it has
+      668 to 828 bytes less free than main. On the H7 it ends with 512 bytes
+      more in use than main: one chunk. A hypothesis: the cache's first chunk
+      is most of the difference. It wasn't counted byte by byte.
 - **Unit tests** (`tests/test_fs.py`, `tests/test_fixes.py`) check the
   build's hooks: the include comes before every queue call in the runtime
   and the program, adding it twice changes nothing, and an unknown
@@ -1113,33 +1118,33 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
 - **The `scale` runs and `fault_contained` include spawns.** `scale_1w`,
   `scale_2w` and `scale_4w` time from before the first spawn to after the
   last wait.
-  - **H7.** They took 226, 436 and 865 µs less with 1, 2 and 4 workers:
-    216 to 226 µs a worker. `spawn_wait` saved 216.
-  - **S3.** They took 1,213, 3,887 and 2,697 µs less. With one worker
-    that's about what `spawn_wait` saved (1,221 µs). With 2 and 4 workers
-    on two cores, spawns overlap the workers' work, and how much of each
-    gain is the spawns wasn't measured.
-  - **`fault_contained`** spawns a worker that faults. It took 1,297.5 µs
-    less on the S3 and 216 less on the H7. The WROOM's suite stops before
-    it.
+    - **H7.** They took 226, 436 and 865 µs less with 1, 2 and 4 workers:
+      216 to 226 µs a worker. `spawn_wait` saved 216.
+    - **S3.** They took 1,213, 3,887 and 2,697 µs less. With one worker
+      that's about what `spawn_wait` saved (1,221 µs). With 2 and 4 workers
+      on two cores, spawns overlap the workers' work, and how much of each
+      gain is the spawns wasn't measured.
+    - **`fault_contained`** spawns a worker that faults. It took 1,297.5 µs
+      less on the S3 and 216 less on the H7. The WROOM's suite stops before
+      it.
 - **`queue_2000`** is timed from after its worker has started, so it
   doesn't include the spawn.
-  - **H7.** It went from 4,400 to 4,244 µs (3.5%), in every boot. The new
-    `memset` replaces newlib-nano's everywhere, and it moves what the
-    linker places after the port's code. Which of those is the cause
-    wasn't checked.
-  - **S3.** It has two modes. Boots that ended it with 2,176 bytes less
-    free than at the start took 3,844 to 3,846 µs. Boots that ended it
-    with 2,692 to 4,240 bytes less took 4,111 to 4,704. The differences
-    are steps of 516 bytes, one of the queue node cache's chunks
-    (section 3): the fast boots took 4 chunks, the others 5 or 8. So the
-    slower boots had more messages waiting at once.
-    - The fast mode came in 1 boot of 5 on main and 4 of 5 after the
-      change. Boots 2 and 4 of each run printed the same bytes, so that's
-      1 of 4 and 3 of 4 distinct boots. Why the change shifts the modes
-      isn't measured.
-  - **WROOM.** It went from 5,815 to 5,629 µs, but the boot medians
-    overlap (5,633 to 5,950 before, 5,606 to 5,954 after).
+    - **H7.** It went from 4,400 to 4,244 µs (3.5%), in every boot. The new
+      `memset` replaces newlib-nano's everywhere, and it moves what the
+      linker places after the port's code. Which of those is the cause
+      wasn't checked.
+    - **S3.** It has two modes. Boots that ended it with 2,176 bytes less
+      free than at the start took 3,844 to 3,846 µs. Boots that ended it
+      with 2,692 to 4,240 bytes less took 4,111 to 4,704. The differences
+      are steps of 516 bytes, one of the queue node cache's chunks
+      (section 3): the fast boots took 4 chunks, the others 5 or 8. So the
+      slower boots had more messages waiting at once.
+        - The fast mode came in 1 boot of 5 on main and 4 of 5 after the
+          change. Boots 2 and 4 of each run printed the same bytes, so that's
+          1 of 4 and 3 of 4 distinct boots. Why the change shifts the modes
+          isn't measured.
+    - **WROOM.** It went from 5,815 to 5,629 µs, but the boot medians
+      overlap (5,633 to 5,950 before, 5,606 to 5,954 after).
 - **`timer_busy_wake` on the S3: no change.** In the suite it went from
   356 to 14 µs. Its boot medians spread from 159 to 861 µs on main, and
   from 14 to 265 after the change. Run alone (`--only timers`, 5 boots
@@ -1158,18 +1163,18 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
   and moved the code after it. Whether they call `memset`, or the layout
   moved them, wasn't checked.
 - **Free heap.**
-  - **S3:** 16 bytes less at the start, which is the 16 bytes more of
-    static RAM.
-  - **H7:** the same as main at every point, in every boot.
-  - **WROOM:** the same at the start. After `queue_2000`, main had
-    127,464 bytes free in every boot. After the change it had 127,464 to
-    129,012, which is the cache's chunks again.
+    - **S3:** 16 bytes less at the start, which is the 16 bytes more of
+      static RAM.
+    - **H7:** the same as main at every point, in every boot.
+    - **WROOM:** the same at the start. After `queue_2000`, main had
+      127,464 bytes free in every boot. After the change it had 127,464 to
+      129,012, which is the cache's chunks again.
 - **Size.**
-  - The S3's image went from 252,464 to 252,592 bytes, and its static RAM
-    from 60,016 to 60,032.
-  - The WROOM's went from 232,896 to 233,056 bytes, with the same 57,436
-    of static RAM.
-  - The H7's went from 58,176 to 58,304 bytes, with the same 53,744.
+    - The S3's image went from 252,464 to 252,592 bytes, and its static RAM
+      from 60,016 to 60,032.
+    - The WROOM's went from 232,896 to 233,056 bytes, with the same 57,436
+      of static RAM.
+    - The H7's went from 58,176 to 58,304 bytes, with the same 53,744.
 
 **Checks.**
 
@@ -1183,24 +1188,24 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
   No byte was wrong on any board. On the ESP32s that's ESP-IDF's
   `memset`, as a control.
 - **Stress programs**, against main built from a path of the same length:
-  - **`sync_stress` and `qnode_stress`** (sections 2 and 3) pass on all
-    three boards.
-  - **`abort_records`:** the H7's numbers match main's.
-    - An abort after 4,000 to 16,000 spawns measured 32 bytes less than
-      main on the S3, in each of the four rounds. On the WROOM it measured
-      68 more in three rounds. In the other, four finished workers were
-      freed during the round, and the rest matched main.
-    - From one round's start to the next, the free heap fell by the same
-      bytes as on main, on both boards. So the difference is in when 32
-      or 68 bytes were held, not in what an abort keeps.
-    - The other differences are 16,492 bytes, a finished worker not yet
-      freed, and 12 to 36 bytes. Why isn't measured.
-  - **`spawn_reclaim`** ends where main does on every board. Its lowest
-    free heap moves in 16.5 KB steps on the ESP32s, one finished worker
-    at a time: after the change it was 66,072 bytes below the start on the
-    S3 (main: 82,564) and 16,664 on the WROOM (main: 66,072). On the H7 it
-    was 16,704 (main: 16,716).
-  - **`region_shrink`** ends with the same error as main on every board.
+    - **`sync_stress` and `qnode_stress`** (sections 2 and 3) pass on all
+      three boards.
+    - **`abort_records`:** the H7's numbers match main's.
+        - An abort after 4,000 to 16,000 spawns measured 32 bytes less than
+          main on the S3, in each of the four rounds. On the WROOM it measured
+          68 more in three rounds. In the other, four finished workers were
+          freed during the round, and the rest matched main.
+        - From one round's start to the next, the free heap fell by the same
+          bytes as on main, on both boards. So the difference is in when 32
+          or 68 bytes were held, not in what an abort keeps.
+        - The other differences are 16,492 bytes, a finished worker not yet
+          freed, and 12 to 36 bytes. Why isn't measured.
+    - **`spawn_reclaim`** ends where main does on every board. Its lowest
+      free heap moves in 16.5 KB steps on the ESP32s, one finished worker
+      at a time: after the change it was 66,072 bytes below the start on the
+      S3 (main: 82,564) and 16,664 on the WROOM (main: 66,072). On the H7 it
+      was 16,704 (main: 16,716).
+    - **`region_shrink`** ends with the same error as main on every board.
 - **Unit tests** (`tests/test_fs.py`, `tests/test_fixes.py`): every
   worker's globals go through `mg_globals_alloc`, after it reserves its
   stacks; changing a program twice changes nothing; and a worker whose
@@ -1218,46 +1223,48 @@ isn't one of the boards in [Results](results.md), so its runs are in
 
 - **The probe gains.** `spawn_costs`, in µs:
 
-  | WROVER-E | main | after |
-  |---|---|---|
-  | spawn and wait, median of 200 | 2,287 | 297 |
-  | `calloc` and `free` of 36,864 bytes (PSRAM) | 1,836.2 | 1,834.3 |
-  | the same in internal RAM | 58.7 | 58.9 |
-  | `memset` of 36,864 bytes (PSRAM) | 1,747.9 | 1,747.4 |
-  | an empty pthread, started and waited for | 106.1 | 106.6 |
+    | WROVER-E | main | after |
+    |---|---|---|
+    | spawn and wait, median of 200 | 2,287 | 297 |
+    | `calloc` and `free` of 36,864 bytes (PSRAM) | 1,836.2 | 1,834.3 |
+    | the same in internal RAM | 58.7 | 58.9 |
+    | `memset` of 36,864 bytes (PSRAM) | 1,747.9 | 1,747.4 |
+    | an empty pthread, started and waited for | 106.1 | 106.6 |
 
-  Zeroing in its PSRAM costs about 47 ns a byte, against 31 on the S3.
-  With the change, the probe's worker gets its globals from internal RAM.
+    Zeroing in its PSRAM costs about 47 ns a byte, against 31 on the S3.
+    With the change, the probe's worker gets its globals from internal RAM.
+
 - **The suite doesn't.** 5 boots each, before
   ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T002958Z-esp32-goose-7bd4af2-wrover-main))
   and after
   ([`0ab7aa1`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T003236Z-esp32-goose-0ab7aa1-wrover)):
 
-  | WROVER-E, medians | before (µs) | after (µs) | after ÷ before |
-  |---|---|---|---|
-  | `clock_1000` | 584 | 584 | 1.000 |
-  | `crc32` | 3,702 | 3,702 | 1.000 |
-  | `heapsort` | 5,614 | 5,614 | 1.000 |
-  | `mandel_f64` | 171,324 | 171,324 | 1.000 |
-  | `mandel_f32` | 8,432 | 8,432 | 1.000 |
-  | `matmul_f32` | 4,976 | 4,976 | 1.000 |
-  | `queue_2000` | 6,408 | 6,331 | 0.988 |
-  | `pingpong` | 37 | 37 | 1.000 |
-  | `spawn_wait` | 2,330.5 | 2,326 | 0.998 |
-  | `scale_1w` | 652,690 | 652,715 | 1.000 |
-  | `scale_2w` | 366,163 | 366,125 | 1.000 |
+    | WROVER-E, medians | before (µs) | after (µs) | after ÷ before |
+    |---|---|---|---|
+    | `clock_1000` | 584 | 584 | 1.000 |
+    | `crc32` | 3,702 | 3,702 | 1.000 |
+    | `heapsort` | 5,614 | 5,614 | 1.000 |
+    | `mandel_f64` | 171,324 | 171,324 | 1.000 |
+    | `mandel_f32` | 8,432 | 8,432 | 1.000 |
+    | `matmul_f32` | 4,976 | 4,976 | 1.000 |
+    | `queue_2000` | 6,408 | 6,331 | 0.988 |
+    | `pingpong` | 37 | 37 | 1.000 |
+    | `spawn_wait` | 2,330.5 | 2,326 | 0.998 |
+    | `scale_1w` | 652,690 | 652,715 | 1.000 |
+    | `scale_2w` | 366,163 | 366,125 | 1.000 |
 
-  `queue_2000`'s boot medians overlap (5,822 to 6,565 before, 6,267 to
-  6,390 after).
+    `queue_2000`'s boot medians overlap (5,822 to 6,565 before, 6,267 to
+    6,390 after).
+
 - **Why.** One more boot printed where each worker's globals landed
   ([run, with its `experiment.patch`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T005041Z-esp32-goose-0ab7aa1-wrover-globals-where)).
-  - When the first worker started, 97,999 bytes of internal RAM were
-    free. The globals need 37,136, plus the 64 KB kept free: 102,672.
-    So every worker's globals went to PSRAM, as on main.
-  - The suite's program keeps 96 KB of data stacks for main, against
-    16 KB in the probe. The probe started with 214,003 bytes of internal
-    RAM free.
-  - That boot's own times aren't used: its build has the extra code.
+    - When the first worker started, 97,999 bytes of internal RAM were
+      free. The globals need 37,136, plus the 64 KB kept free: 102,672.
+      So every worker's globals went to PSRAM, as on main.
+    - The suite's program keeps 96 KB of data stacks for main, against
+      16 KB in the probe. The probe started with 214,003 bytes of internal
+      RAM free.
+    - That boot's own times aren't used: its build has the extra code.
 - **The WROOM is faster here.** With the same chip and image, the WROOM
   spawns in 279 µs in the suite: without PSRAM, `calloc` takes internal
   RAM, whatever is left. On the WROVER the reserve sends the globals to
@@ -1267,17 +1274,17 @@ isn't one of the boards in [Results](results.md), so its runs are in
   Task stacks come from internal RAM. The WROOM stops one step earlier,
   at `scale_2w`.
 - **Checks.**
-  - Every result matches C's, in every boot.
-  - Conformance passes 21 of 21, the WROOM's set.
-  - `sync_stress` and `qnode_stress` pass. `memset` had no wrong byte.
-  - `abort_records`: an abort measured 36 to 44 bytes more than main in
-    each round. From one round's start to the next, the free heap fell by
-    the same bytes as on main. The 50 plain waits kept 84 more.
-  - `spawn_reclaim` ends with 68 bytes more free than main. Its lowest
-    point was 49,584 bytes below the start, against main's 16,672: two
-    finished workers not yet freed, at spawns 796 and 797.
-  - `region_shrink` ends with main's error.
-  - The logs are in the probes folder above, named `-wrover-`.
+    - Every result matches C's, in every boot.
+    - Conformance passes 21 of 21, the WROOM's set.
+    - `sync_stress` and `qnode_stress` pass. `memset` had no wrong byte.
+    - `abort_records`: an abort measured 36 to 44 bytes more than main in
+      each round. From one round's start to the next, the free heap fell by
+      the same bytes as on main. The 50 plain waits kept 84 more.
+    - `spawn_reclaim` ends with 68 bytes more free than main. Its lowest
+      point was 49,584 bytes below the start, against main's 16,672: two
+      finished workers not yet freed, at spawns 796 and 797.
+    - `region_shrink` ends with main's error.
+    - The logs are in the probes folder above, named `-wrover-`.
 
 **What it leaves.**
 
@@ -1559,16 +1566,17 @@ suite's `queue_2000` and `spawn_wait` with counters in mg_sync
 - **The spin's length.** The same experiment with the spin at 2 and
   8 µs, and at 4 again. Ranges over the three rounds, in µs:
 
-  | S3, `queue_2000`, with the counters | 2 µs | 4 µs | 4 µs again | 8 µs |
-  |---|---|---|---|---|
-  | the fastest run | 2,726–2,804 | 2,732–2,845 | 2,729–2,819 | 2,724–2,804 |
-  | mean of the runs | 2,822–2,860 | 2,802–3,140 | 2,812–2,943 | 2,739–3,923 |
-  | the slowest run | 2,963–2,987 | 2,898–5,852 | 2,948–3,259 | 2,750–7,552 |
-  | locks that slept, per run | 4.5–7.8 | 2.5–5.5 | 2.5–12.9 | 0–0.1 |
+    | S3, `queue_2000`, with the counters | 2 µs | 4 µs | 4 µs again | 8 µs |
+    |---|---|---|---|---|
+    | the fastest run | 2,726–2,804 | 2,732–2,845 | 2,729–2,819 | 2,724–2,804 |
+    | mean of the runs | 2,822–2,860 | 2,802–3,140 | 2,812–2,943 | 2,739–3,923 |
+    | the slowest run | 2,963–2,987 | 2,898–5,852 | 2,948–3,259 | 2,750–7,552 |
+    | locks that slept, per run | 4.5–7.8 | 2.5–5.5 | 2.5–12.9 | 0–0.1 |
 
-  At every length the fastest run took 2.7 to 2.8 ms, against 3.3 to 4.2
-  at step 5. With 8 µs almost no lock slept, but two rounds had runs of
-  7.4 and 7.6 ms. The change keeps 4 µs.
+    At every length the fastest run took 2.7 to 2.8 ms, against 3.3 to 4.2
+    at step 5. With 8 µs almost no lock slept, but two rounds had runs of
+    7.4 and 7.6 ms. The change keeps 4 µs.
+
 - **`spawn_wait`** didn't meet at a mutex at all: in every build, 50
   spawns and waits made 50 condition waits and no lock found a mutex
   held.
@@ -1635,87 +1643,92 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
   went from 207 to 223 µs, and every boot's median from 206–208 to
   223–223.5. At step 5 it was 227. `fault_contained`, which spawns a
   worker that faults, went from 331.5 to 370.5 (step 5: 396).
-  - **Not in the probe.** Section 4's `spawn_costs` spawns the same
-    empty worker with the suite's globals. Its spawn and wait took a
-    median of 203 to 204 µs with the change and 212 to 218 on main. In the
-    counter builds it took 204 on main and 203 to 204 at step 5; with the
-    counters and step 6's spin it took 222.
-  - **No mutex in it.** In `threads_costs`, the suite's `spawn_wait` made
-    one condition wait per spawn and no lock found a mutex held, in every
-    build (above), so the spin doesn't run there.
-  - **Not placement.** The suite's thread benchmarks were run alone
-    (`--only threads`, 3 boots each) with 0 to 24 bytes after
-    `sleep_on`, in its section, which never run (`setpad_esp.py`).
-    Medians in µs; the runs are in `bench/results/dev/`, named
-    `-main-threads-padN` and `-threads-padN`:
+    - **Not in the probe.** Section 4's `spawn_costs` spawns the same
+      empty worker with the suite's globals. Its spawn and wait took a
+      median of 203 to 204 µs with the change and 212 to 218 on main. In the
+      counter builds it took 204 on main and 203 to 204 at step 5; with the
+      counters and step 6's spin it took 222.
+    - **No mutex in it.** In `threads_costs`, the suite's `spawn_wait` made
+      one condition wait per spawn and no lock found a mutex held, in every
+      build (above), so the spin doesn't run there.
+    - **Not placement.** The suite's thread benchmarks were run alone
+      (`--only threads`, 3 boots each) with 0 to 24 bytes after
+      `sleep_on`, in its section, which never run (`setpad_esp.py`).
+      Medians in µs; the runs are in `bench/results/dev/`, named
+      `-main-threads-padN` and `-threads-padN`:
 
-    | S3, `--only threads` | 0 | 4 | 8 | 12 | 16 | 24 |
-    |---|---|---|---|---|---|---|
-    | `spawn_wait`, main | 209 | 208 | 208 | 209 | 208 | 206 |
-    | `spawn_wait`, after | 215 | 217 | 219 | 224 | 215.5 | 222 |
-    | `queue_2000`, main | 4,768 | 4,294 | 4,698 | 4,676 | 4,491 | 4,331 |
-    | `queue_2000`, after | 2,760 | 2,740 | 2,757 | 2,759 | 2,744 | 2,754 |
-    | `pingpong`, main | 28 | 28 | 28 | 28 | 28 | 28 |
-    | `pingpong`, after | 25 | 25 | 25 | 25 | 25 | 25 |
+        | S3, `--only threads` | 0 | 4 | 8 | 12 | 16 | 24 |
+        |---|---|---|---|---|---|---|
+        | `spawn_wait`, main | 209 | 208 | 208 | 209 | 208 | 206 |
+        | `spawn_wait`, after | 215 | 217 | 219 | 224 | 215.5 | 222 |
+        | `queue_2000`, main | 4,768 | 4,294 | 4,698 | 4,676 | 4,491 | 4,331 |
+        | `queue_2000`, after | 2,760 | 2,740 | 2,757 | 2,759 | 2,744 | 2,754 |
+        | `pingpong`, main | 28 | 28 | 28 | 28 | 28 | 28 |
+        | `pingpong`, after | 25 | 25 | 25 | 25 | 25 | 25 |
 
-    `spawn_wait` took longer with the change at every padding, by 6 to
-    16 µs. Main's `queue_2000` moved between 4,294 and 4,768, with boots
-    of one run as far apart as 3,892 and 5,029; the change's stayed
-    between 2,740 and 2,760.
-  - **Not where the globals go.** One more run of each build, 5 boots,
-    recorded where each worker's globals went (`globals_where.py`; in
-    `bench/results/dev/`, named `-globals-where`, with the patch). In
-    every boot of main, step 5 and the change, every `spawn_wait`
-    worker's globals came from internal RAM; only workers of the scaling
-    benchmarks got PSRAM, the same 69 in every boot. With the record's
-    code in, `spawn_wait` took 207 µs on main, 243 at step 5 and 238 with
-    the change, and `fault_contained` 341, 421 and 445.5.
-  - **Spawns of about 1.45 ms.** In the change's suite run, spawns 11 and
-    19 took 1,451 to 1,469 µs, in three of the five boots. On main, the
-    `--only threads` runs had three (1,439 to 1,456 µs), in two of six
-    runs; the change's had none. The runs that recorded where the
-    globals went had none in any build. The extra 1.25 ms is about what
-    zeroing the globals in PSRAM costs (section 4), but no run caught
-    one, so that's a guess. They don't move the medians.
-  - **`fault_contained` alone** (`--only faults`, 3 boots each) took 312
-    µs on main and 381 with the change (1.221), every boot's median from
-    312 to 313 and from 380.5 to 381
-    ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034138Z-s3-goose-5856189-main-faults),
-    [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034236Z-s3-goose-528e4b2-faults)).
-    Its fastest fault took 369 µs, against 304 on main.
-  - **A probe** (`faults_costs.goose`) times `fault_contained`'s spawn
-    and wait, and the same with an empty worker, 50 times each after 5
-    warm-ups, in three rounds, the spawn and the wait apart, with the
-    cycle counter on main. Its globals are small, so a spawn costs less
-    than in the suite. Means in µs, the range over the rounds:
+        `spawn_wait` took longer with the change at every padding, by 6 to
+        16 µs. Main's `queue_2000` moved between 4,294 and 4,768, with boots
+        of one run as far apart as 3,892 and 5,029; the change's stayed
+        between 2,740 and 2,760.
 
-    | S3, `faults_costs` | main | 1 | 2 | 3 | 4 | 5 | 6 |
-    |---|---|---|---|---|---|---|---|
-    | an empty worker | 120–128 | 113–116 | 121–130 | 113–114 | 115–118 | 112–115 | 117–126 |
-    | a worker that faults | 199–202 | 180–185 | 213–222 | 221–229 | 309–311 | 272–298 | 255–263 |
-    | – of it, the spawn | 78–81 | 72–75 | 80–82 | 86–87 | 107 | 89–97 | 87–88 |
-    | – and the wait | 121–123 | 108–111 | 131–142 | 135–143 | 203–204 | 182–202 | 167–175 |
+    - **Not where the globals go.** One more run of each build, 5 boots,
+      recorded where each worker's globals went (`globals_where.py`; in
+      `bench/results/dev/`, named `-globals-where`, with the patch). In
+      every boot of main, step 5 and the change, every `spawn_wait`
+      worker's globals came from internal RAM; only workers of the scaling
+      benchmarks got PSRAM, the same 69 in every boot. With the record's
+      code in, `spawn_wait` took 207 µs on main, 243 at step 5 and 238 with
+      the change, and `fault_contained` 341, 421 and 445.5.
 
-    - **mg_sync does the same for every fault.** With its counters
-      (`count3.py`), on main, at step 5 and with the change, each fault
-      made one condition wait and one give, and no lock found its mutex
-      held.
-    - **The spawn takes longer when the worker will fault.** The call is
-      the same; only the worker's function differs. On main it took 78
-      to 81 µs, against 72 to 77 for an empty worker. With the change it
-      took 87 to 88, against 71 to 73, and 83 to 99 at every padding
-      below, where main's took 68 to 76.
-    - **It moves with the build.** A fault's cost went down at steps 1
-      and 6 and up at steps 2 and 4, while an empty worker's stayed
-      between 112 and 130 µs. The counter builds took 184 to 186 µs on
-      main, 225 to 235 at step 5 and 210 to 223 with the change: 15 to
-      75 µs less than the same steps without the counters. Main, rebuilt
-      and run again, printed the same numbers to the nanosecond.
-    - **Not placement after `sleep_on`.** With 8 to 128 bytes there
-      (`setpad_esp.py`), a fault took 177 to 191 µs on main and 228 to
-      264 with the change, averaged over the rounds: 50 to 82 µs more at
-      every padding. The empty worker took 112 to 118 µs in both.
-    - What makes a fault slower with the change isn't found.
+    - **Spawns of about 1.45 ms.** In the change's suite run, spawns 11 and
+      19 took 1,451 to 1,469 µs, in three of the five boots. On main, the
+      `--only threads` runs had three (1,439 to 1,456 µs), in two of six
+      runs; the change's had none. The runs that recorded where the
+      globals went had none in any build. The extra 1.25 ms is about what
+      zeroing the globals in PSRAM costs (section 4), but no run caught
+      one, so that's a guess. They don't move the medians.
+
+    - **`fault_contained` alone** (`--only faults`, 3 boots each) took 312
+      µs on main and 381 with the change (1.221), every boot's median from
+      312 to 313 and from 380.5 to 381
+      ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034138Z-s3-goose-5856189-main-faults),
+      [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T034236Z-s3-goose-528e4b2-faults)).
+      Its fastest fault took 369 µs, against 304 on main.
+
+    - **A probe** (`faults_costs.goose`) times `fault_contained`'s spawn
+      and wait, and the same with an empty worker, 50 times each after 5
+      warm-ups, in three rounds, the spawn and the wait apart, with the
+      cycle counter on main. Its globals are small, so a spawn costs less
+      than in the suite. Means in µs, the range over the rounds:
+
+        | S3, `faults_costs` | main | 1 | 2 | 3 | 4 | 5 | 6 |
+        |---|---|---|---|---|---|---|---|
+        | an empty worker | 120–128 | 113–116 | 121–130 | 113–114 | 115–118 | 112–115 | 117–126 |
+        | a worker that faults | 199–202 | 180–185 | 213–222 | 221–229 | 309–311 | 272–298 | 255–263 |
+        | – of it, the spawn | 78–81 | 72–75 | 80–82 | 86–87 | 107 | 89–97 | 87–88 |
+        | – and the wait | 121–123 | 108–111 | 131–142 | 135–143 | 203–204 | 182–202 | 167–175 |
+
+        - **mg_sync does the same for every fault.** With its counters
+          (`count3.py`), on main, at step 5 and with the change, each fault
+          made one condition wait and one give, and no lock found its mutex
+          held.
+        - **The spawn takes longer when the worker will fault.** The call is
+          the same; only the worker's function differs. On main it took 78
+          to 81 µs, against 72 to 77 for an empty worker. With the change it
+          took 87 to 88, against 71 to 73, and 83 to 99 at every padding
+          below, where main's took 68 to 76.
+        - **It moves with the build.** A fault's cost went down at steps 1
+          and 6 and up at steps 2 and 4, while an empty worker's stayed
+          between 112 and 130 µs. The counter builds took 184 to 186 µs on
+          main, 225 to 235 at step 5 and 210 to 223 with the change: 15 to
+          75 µs less than the same steps without the counters. Main, rebuilt
+          and run again, printed the same numbers to the nanosecond.
+        - **Not placement after `sleep_on`.** With 8 to 128 bytes there
+          (`setpad_esp.py`), a fault took 177 to 191 µs on main and 228 to
+          264 with the change, averaged over the rounds: 50 to 82 µs more at
+          every padding. The empty worker took 112 to 118 µs in both.
+        - What makes a fault slower with the change isn't found.
+
 - **`timer_busy_wake` on the S3.** In the suite it went from 542 to
   864.5 µs; its boot medians spread from 14 to 898 µs on main and from
   227 to 1,373 after. Run alone (`--only timers`, 5 boots each), it
@@ -1729,20 +1742,20 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
 - **The H7's `spawn_wait`** went from 104 to 107 µs. With the padding
   above, main took 103 to 106 µs and the change 103 to 107.
 - **Free heap.**
-  - **S3:** the same at the start. After `queue_2000`, 8,604,511 to
-    8,605,027 bytes, against 8,604,187 to 8,604,703 on main: 324 bytes
-    more. Within each build, boots differ by 516 bytes, one of the queue
-    node cache's chunks.
-  - **WROOM:** 16 bytes less at the start, which is the 16 bytes more
-    of static RAM. After `queue_2000`, 129,836 to 130,352 bytes free,
-    against 127,464 on main.
-  - **H7:** the same as main at every point, in every boot.
+    - **S3:** the same at the start. After `queue_2000`, 8,604,511 to
+      8,605,027 bytes, against 8,604,187 to 8,604,703 on main: 324 bytes
+      more. Within each build, boots differ by 516 bytes, one of the queue
+      node cache's chunks.
+    - **WROOM:** 16 bytes less at the start, which is the 16 bytes more
+      of static RAM. After `queue_2000`, 129,836 to 130,352 bytes free,
+      against 127,464 on main.
+    - **H7:** the same as main at every point, in every boot.
 - **Size.**
-  - The S3's image went from 252,592 to 253,952 bytes, with the same
-    60,032 of static RAM.
-  - The WROOM's went from 233,040 to 234,480 bytes, and its static RAM
-    from 57,436 to 57,452.
-  - The H7's went from 58,304 to 58,352 bytes, with the same 53,744.
+    - The S3's image went from 252,592 to 253,952 bytes, with the same
+      60,032 of static RAM.
+    - The WROOM's went from 233,040 to 234,480 bytes, and its static RAM
+      from 57,436 to 57,452.
+    - The H7's went from 58,304 to 58,352 bytes, with the same 53,744.
 
 **Checks.**
 
@@ -1752,28 +1765,28 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
   21 of 21 on the WROOM, on the boards, and 22 of 22 on the H7 in
   Renode (`--emulate`).
 - **Stress programs**, against main built from a path of the same length:
-  - **`sync_stress` and `qnode_stress`** pass on all three boards. In
-    `sync_stress`, the counts of how the tasks met moved, as counts of
-    wakes do with timing. With three players taking turns, a broadcast
-    woke a player out of turn 3,237 times on the S3 (main: 126), 3,438 on
-    the WROOM (main: 45) and 4,458 on the H7 (main: 1,733). Every count
-    matched what it should be.
-  - **`pingpong_costs`** checks each Pong's number, each C round trip
-    and its compare-and-swap count. Every run passed, in every build on
-    every board.
-  - **`abort_records`:** the H7's numbers match main's. On the ESP32s,
-    from one round's start to the next, the free heap fell by the same
-    bytes as on main (512, then 1,024), and each round started with less
-    free than main's: 96 bytes on the S3, 144 on the WROOM. (On the
-    WROOM that's from round 1: main's round 0 started with a finished
-    worker's 16 KB not yet freed.)
-  - **`spawn_reclaim`** ends where main does on the H7, and 96 bytes
-    lower on the S3 and 112 on the WROOM. Its lowest free heap moves in
-    16.5 KB steps on the ESP32s, one finished worker not yet freed at a
-    time: 82,764 bytes below the start on the S3 (main: 82,564), and
-    33,184 on the WROOM in both runs, step 5's and the change's (main:
-    16,664).
-  - **`region_shrink`** ends with the same error as main on every board.
+    - **`sync_stress` and `qnode_stress`** pass on all three boards. In
+      `sync_stress`, the counts of how the tasks met moved, as counts of
+      wakes do with timing. With three players taking turns, a broadcast
+      woke a player out of turn 3,237 times on the S3 (main: 126), 3,438 on
+      the WROOM (main: 45) and 4,458 on the H7 (main: 1,733). Every count
+      matched what it should be.
+    - **`pingpong_costs`** checks each Pong's number, each C round trip
+      and its compare-and-swap count. Every run passed, in every build on
+      every board.
+    - **`abort_records`:** the H7's numbers match main's. On the ESP32s,
+      from one round's start to the next, the free heap fell by the same
+      bytes as on main (512, then 1,024), and each round started with less
+      free than main's: 96 bytes on the S3, 144 on the WROOM. (On the
+      WROOM that's from round 1: main's round 0 started with a finished
+      worker's 16 KB not yet freed.)
+    - **`spawn_reclaim`** ends where main does on the H7, and 96 bytes
+      lower on the S3 and 112 on the WROOM. Its lowest free heap moves in
+      16.5 KB steps on the ESP32s, one finished worker not yet freed at a
+      time: 82,764 bytes below the start on the S3 (main: 82,564), and
+      33,184 on the WROOM in both runs, step 5's and the change's (main:
+      16,664).
+    - **`region_shrink`** ends with the same error as main on every board.
 - **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
   `tests/test_headers.py`, `tests/test_bench.py`) pass.
 - **Raw data.** Every probe, experiment, stress and conformance log
@@ -1814,19 +1827,19 @@ and after
   both. In `spawn_costs`, a spawn and wait went from 297 to 308 and 309
   µs: on this board, slower in the probe too.
 - **Checks.**
-  - Every result matches C's, in every boot.
-  - Conformance passes 21 of 21, the WROOM's set.
-  - `sync_stress`, `qnode_stress` and `pingpong_costs` pass. A broadcast
-    woke a player out of turn 3,121 times (main: 58).
-  - `abort_records`: each round started with 112 to 120 bytes less free
-    than main's, and from round 1 to round 3 the free heap fell by the
-    same 1,536 bytes. Round 2 started with finished workers not yet freed
-    in both: two on main, three with the change.
-  - `spawn_reclaim` ends 108 bytes below main. Its lowest point was
-    49,676 bytes below the start, against main's 49,584: three finished
-    workers not yet freed, in both.
-  - `region_shrink` ends with main's error.
-  - The logs are in the probes folder above, named `-wrover-`.
+    - Every result matches C's, in every boot.
+    - Conformance passes 21 of 21, the WROOM's set.
+    - `sync_stress`, `qnode_stress` and `pingpong_costs` pass. A broadcast
+      woke a player out of turn 3,121 times (main: 58).
+    - `abort_records`: each round started with 112 to 120 bytes less free
+      than main's, and from round 1 to round 3 the free heap fell by the
+      same 1,536 bytes. Round 2 started with finished workers not yet freed
+      in both: two on main, three with the change.
+    - `spawn_reclaim` ends 108 bytes below main. Its lowest point was
+      49,676 bytes below the start, against main's 49,584: three finished
+      workers not yet freed, in both.
+    - `region_shrink` ends with main's error.
+    - The logs are in the probes folder above, named `-wrover-`.
 
 **What it leaves.**
 
@@ -2075,28 +2088,28 @@ point.
   worktree to compare them. Only `compute_g` (`main_g` on the H7) changed
   size; every function after it sits 172 bytes lower on the S3, 196 on
   the WROOM and 112 or 120 on the H7.
-  - **`queue_2000`** took 1.020 of main's time on the S3 (boot medians
-    2,743 to 2,755 µs on main, 2,802 to 2,813 after), 1.030 on the WROOM
-    (2,673 to 2,794, and 2,733 to 3,076) and 0.989 on the H7. Section 5
-    measured placement alone moving the H7's `queue_2000` between 4,179
-    and 4,411 µs.
-  - **`spawn_wait`** took 219 µs on the S3 against 222 (boot medians 218
-    to 220, and 219 to 225), 271 on the WROOM against 267, and 106 on the
-    H7 against 107.
-  - **`fault_contained` on the S3** took 346 µs against 366 on main (boot
-    medians 342.5 to 350, and 361.5 to 381.5).
+    - **`queue_2000`** took 1.020 of main's time on the S3 (boot medians
+      2,743 to 2,755 µs on main, 2,802 to 2,813 after), 1.030 on the WROOM
+      (2,673 to 2,794, and 2,733 to 3,076) and 0.989 on the H7. Section 5
+      measured placement alone moving the H7's `queue_2000` between 4,179
+      and 4,411 µs.
+    - **`spawn_wait`** took 219 µs on the S3 against 222 (boot medians 218
+      to 220, and 219 to 225), 271 on the WROOM against 267, and 106 on the
+      H7 against 107.
+    - **`fault_contained` on the S3** took 346 µs against 366 on main (boot
+      medians 342.5 to 350, and 361.5 to 381.5).
 - **`timer_busy_wake` on the S3** went from 275 to 39 µs. Its boot
   medians spread from 14 to 1,443.5 µs on main and from 14 to 945 after,
   as in section 5.
 - **Free heap.**
-  - **S3:** the same as main up to `queue_2000`. After it, 8,602,447
-    bytes free in every boot, against 8,604,511 to 8,605,027 on main: 4
-    or 5 more of the queue node cache's 516-byte chunks, which it keeps
-    until reset. How many it takes depends on how many messages wait at
-    once.
-  - **WROOM:** the same up to `queue_2000`. After it, 127,256 to 129,836
-    bytes free, against 129,320 to 130,352 on main.
-  - **H7:** the same as main at every point, in every boot.
+    - **S3:** the same as main up to `queue_2000`. After it, 8,602,447
+      bytes free in every boot, against 8,604,511 to 8,605,027 on main: 4
+      or 5 more of the queue node cache's 516-byte chunks, which it keeps
+      until reset. How many it takes depends on how many messages wait at
+      once.
+    - **WROOM:** the same up to `queue_2000`. After it, 127,256 to 129,836
+      bytes free, against 129,320 to 130,352 on main.
+    - **H7:** the same as main at every point, in every boot.
 - **Size.** The images are smaller by 160 bytes on the S3 (253,952 to
   253,792), 208 on the WROOM (234,480 to 234,272) and 112 on the H7
   (58,352 to 58,240), with the same static RAM.
@@ -2111,21 +2124,21 @@ point.
   they show only that nothing else changed. The rewrite is checked by
   the suite's and the probe's results, and the unit tests.
 - **Stress programs**, against main built from a path of the same length:
-  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass on all
-    three boards. Every count matched what it should be; counts of wakes
-    moved, as they do with timing. With three players taking turns, a
-    broadcast woke a player out of turn 3,237 times on the S3 (main:
-    3,078) and 3,428 on the WROOM (main: 3,188).
-  - **`spawn_costs`** printed the same numbers as main on every board, to
-    the µs, and its `memset` check passed on the H7.
-  - **`abort_records`:** the H7's numbers match main's. On the S3, rounds
-    0 to 2 match main's, and round 3 started with 40 bytes more free. On
-    the WROOM, each round started with 96 bytes more free than main's,
-    and the free heap fell by the same bytes from round to round.
-  - **`spawn_reclaim`** ends where main does on every board, with main's
-    lowest free heap: 82,764 bytes below the start on the S3 and 66,168
-    on the WROOM.
-  - **`region_shrink`** ends with the same error as main on every board.
+    - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass on all
+      three boards. Every count matched what it should be; counts of wakes
+      moved, as they do with timing. With three players taking turns, a
+      broadcast woke a player out of turn 3,237 times on the S3 (main:
+      3,078) and 3,428 on the WROOM (main: 3,188).
+    - **`spawn_costs`** printed the same numbers as main on every board, to
+      the µs, and its `memset` check passed on the H7.
+    - **`abort_records`:** the H7's numbers match main's. On the S3, rounds
+      0 to 2 match main's, and round 3 started with 40 bytes more free. On
+      the WROOM, each round started with 96 bytes more free than main's,
+      and the free heap fell by the same bytes from round to round.
+    - **`spawn_reclaim`** ends where main does on every board, with main's
+      lowest free heap: 82,764 bytes below the start on the S3 and 66,168
+      on the WROOM.
+    - **`region_shrink`** ends with the same error as main on every board.
 - **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
   `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
   `test_fs.py` that needs a C compiler on the host and is skipped. Two
@@ -2318,8 +2331,8 @@ divides nothing.
   two reads of `micros()`, so it holds about one read's time, and a read
   costs 0.64 µs less. `pingpong`'s mean
   went from 8.74 to 8.20 µs a round trip, and its median from 9 to 8;
-  `spawn_wait` went from 106 to 104 µs, and `fault_contained` from 129 to
-  128. In `pingpong_costs`, which times the round trip with the cycle
+  `spawn_wait` went from 106 to 104 µs, and `fault_contained` from 129 to 128.
+  In `pingpong_costs`, which times the round trip with the cycle
   counter, it took 7,965 ns on main and 7,992 after; its copy of the
   suite's loop, timed with `micros()`, went from a mean of 8,729 ns to
   8,121. So those are the measurement's own cost, not the round trip's.
@@ -2341,42 +2354,42 @@ divides nothing.
 - **Results:** every benchmark's result matches C's, in every boot.
 - **The clock** (`clock_costs`'s checks, on main and on the change),
   until 23 s after boot, so across two wraps of the counter:
-  - **Alone:** main read `micros()`, a count of cycles the probe keeps
-    for itself, and `clock_gettime()`, over and over until 19 s: 19.5
-    million times on the change, 6.1 million on main. No read went back,
-    `clock_gettime()` was never outside the `micros()` on either side of
-    it, and `micros()` never left the probe's own count by more than
-    3 µs.
-  - **Together:** for 4 s more, a worker read the clock the same way
-    (7.2 million times) while a 1 kHz timer's interrupt stamped 4,000
-    events and main took them. No read went back in either thread; no
-    event's time was before the last one's, or after the `micros()` read
-    once main had it.
-  - **`delay_ms(50)`** took 50,000 µs by `micros()` and 50,001 by the
-    probe's count (main: 50,001 and 50,002).
+    - **Alone:** main read `micros()`, a count of cycles the probe keeps
+      for itself, and `clock_gettime()`, over and over until 19 s: 19.5
+      million times on the change, 6.1 million on main. No read went back,
+      `clock_gettime()` was never outside the `micros()` on either side of
+      it, and `micros()` never left the probe's own count by more than
+      3 µs.
+    - **Together:** for 4 s more, a worker read the clock the same way
+      (7.2 million times) while a 1 kHz timer's interrupt stamped 4,000
+      events and main took them. No read went back in either thread; no
+      event's time was before the last one's, or after the `micros()` read
+      once main had it.
+    - **`delay_ms(50)`** took 50,000 µs by `micros()` and 50,001 by the
+      probe's count (main: 50,001 and 50,002).
 - **Conformance:** `tests/conformance.py` passes 22 of 22 in Renode
   (`--emulate`). Renode doesn't model the cycle counter, so the clock
   stands still there, on main too: that run shows the port still builds
   and runs every program, not that the clock is right.
 - **Stress programs**, against main built from a path of the same length:
-  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. In
-    `sync_stress`, which waits on `clock_gettime()`'s deadlines, none of
-    60 timed waits ended early, and the latest ended 1,002 µs after its
-    deadline (main: 1,001). With three players taking turns, a broadcast
-    woke no player out of turn (main: 4,458 times); every count matched
-    what it should be.
-  - **`spawn_costs`:** a spawn and wait took a median of 101 and 99 µs
-    in its two rounds (main: 102 and 103), timed with `micros()`. Its
-    `memset` check passed.
-  - **`abort_records`:** each round's cost is main's (496, 512, 1,024
-    and 0 bytes), and each round started with 20 bytes more free.
-  - **`spawn_reclaim`** ends 16 bytes below its start (main: 20), and
-    its lowest free heap was 16,704 bytes below the start in both.
-  - **`region_shrink`** ends with the same error as main. With 10
-    workers held it had 33,464 bytes free (main: 33,320), and its last
-    line counts 8 data stacks past the MPU's guard regions and 482,748
-    bytes in use (main: 9, and 499,344): one data stack fewer when the
-    last spawn was refused. Why isn't looked into.
+    - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. In
+      `sync_stress`, which waits on `clock_gettime()`'s deadlines, none of
+      60 timed waits ended early, and the latest ended 1,002 µs after its
+      deadline (main: 1,001). With three players taking turns, a broadcast
+      woke no player out of turn (main: 4,458 times); every count matched
+      what it should be.
+    - **`spawn_costs`:** a spawn and wait took a median of 101 and 99 µs
+      in its two rounds (main: 102 and 103), timed with `micros()`. Its
+      `memset` check passed.
+    - **`abort_records`:** each round's cost is main's (496, 512, 1,024
+      and 0 bytes), and each round started with 20 bytes more free.
+    - **`spawn_reclaim`** ends 16 bytes below its start (main: 20), and
+      its lowest free heap was 16,704 bytes below the start in both.
+    - **`region_shrink`** ends with the same error as main. With 10
+      workers held it had 33,464 bytes free (main: 33,320), and its last
+      line counts 8 data stacks past the MPU's guard regions and 482,748
+      bytes in use (main: 9, and 499,344): one data stack fewer when the
+      last spawn was refused. Why isn't looked into.
 - **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
   `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
   `test_fs.py` that needs a C compiler on the host and is skipped.
@@ -2453,37 +2466,37 @@ with nothing else running, medians in µs, the same in every round:
   program's priority, as in the suite's `timer_busy_wake`. The probe also
   notes which core the worker is on at each tick:
 
-  | the port's tick beside one worker, main | S3 | WROOM |
-  |---|---|---|
-  | round 0: median, due → the program has it | 908 µs | 28 µs |
-  | round 0: ticks 500 µs late or more, of 1,000 | 1,000 | 0 |
-  | round 1 | 23 µs; 0 | 28 µs; 0 |
-  | round 2 | 641 µs; 946 | 28 µs; 0 |
+    | the port's tick beside one worker, main | S3 | WROOM |
+    |---|---|---|
+    | round 0: median, due → the program has it | 908 µs | 28 µs |
+    | round 0: ticks 500 µs late or more, of 1,000 | 1,000 | 0 |
+    | round 1 | 23 µs; 0 | 28 µs; 0 |
+    | round 2 | 641 µs; 946 | 28 µs; 0 |
 
-  - **Slow with the worker on the program's core.** In round 0 the
-    worker was on core 1 at every tick, and core 0 was idle. In round 2
-    it was on core 0 for the first 54 ticks, each of which took 23 µs,
-    and on core 1 for the other 946.
-  - **Why it stays there**, from FreeRTOS as ESP-IDF 6.1 builds it for
-    two cores (`tasks.c`). A task made ready doesn't take a core from a
-    task of its own priority (`prvIsYieldRequiredSMP`); it gets the core
-    at that core's next 1 ms tick, where tasks of one priority take turns.
-    MicroGoose ties the program to core 1 and leaves workers free. So the
-    program gets each tick up to a time slice late. While it has core 1
-    the worker is ready and core 0 is idle, but an idle core looks for a
-    task only at its own tick, and the program has the tick and waits
-    again some 20 µs later: core 1 picks the worker back up.
-  - **Fast with the worker on core 0.** `esp_timer`'s task has a higher
-    priority and takes core 0 from the worker for each tick; core 1 is
-    idle when the program is woken.
-  - **Which one a run lands in** wasn't traced on main. One way a worker
-    gets onto the program's core was traced on the change (below).
-  - **The same wait every tick.** A 1 ms timer's tick falls at one point
-    of the scheduler's 1 ms tick for a whole run, so in the slow state
-    every tick waits the same time, or one time slice more. The suite's
-    four timer benchmarks, run alone on main for this section, had every
-    wake of `timer_busy_wake` at 609 to 620 µs or at 1,601 to 1,608, in
-    every boot: medians of 1,107 to 1,114.
+    - **Slow with the worker on the program's core.** In round 0 the
+      worker was on core 1 at every tick, and core 0 was idle. In round 2
+      it was on core 0 for the first 54 ticks, each of which took 23 µs,
+      and on core 1 for the other 946.
+    - **Why it stays there**, from FreeRTOS as ESP-IDF 6.1 builds it for
+      two cores (`tasks.c`). A task made ready doesn't take a core from a
+      task of its own priority (`prvIsYieldRequiredSMP`); it gets the core
+      at that core's next 1 ms tick, where tasks of one priority take turns.
+      MicroGoose ties the program to core 1 and leaves workers free. So the
+      program gets each tick up to a time slice late. While it has core 1
+      the worker is ready and core 0 is idle, but an idle core looks for a
+      task only at its own tick, and the program has the tick and waits
+      again some 20 µs later: core 1 picks the worker back up.
+    - **Fast with the worker on core 0.** `esp_timer`'s task has a higher
+      priority and takes core 0 from the worker for each tick; core 1 is
+      idle when the program is woken.
+    - **Which one a run lands in** wasn't traced on main. One way a worker
+      gets onto the program's core was traced on the change (below).
+    - **The same wait every tick.** A 1 ms timer's tick falls at one point
+      of the scheduler's 1 ms tick for a whole run, so in the slow state
+      every tick waits the same time, or one time slice more. The suite's
+      four timer benchmarks, run alone on main for this section, had every
+      wake of `timer_busy_wake` at 609 to 620 µs or at 1,601 to 1,608, in
+      every boot: medians of 1,107 to 1,114.
 
 - **Beside two workers, one on each core,** every way waits for a time
   slice, C's on the hardware timer too: the port took a median of 972 to
@@ -2493,14 +2506,14 @@ with nothing else running, medians in µs, the same in every round:
   every tick, whichever task waits for it. The probe times a fixed piece
   of work, about 251 ms, alone and beside a timer:
 
-  | work, main (µs) | S3 | WROOM |
-  |---|---|---|
-  | on a worker, alone | 252,348–252,916 | 252,974–252,994 |
-  | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 257,756–257,987 |
-  | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 286,093–393,383 |
-  | on the program, alone | 251,074–251,076 | 250,931–250,932 |
-  | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 250,923 |
-  | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 250,923 |
+    | work, main (µs) | S3 | WROOM |
+    |---|---|---|
+    | on a worker, alone | 252,348–252,916 | 252,974–252,994 |
+    | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 257,756–257,987 |
+    | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 286,093–393,383 |
+    | on the program, alone | 251,074–251,076 | 250,931–250,932 |
+    | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 250,923 |
+    | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 250,923 |
 
 **Change.** Five commits in `components/microgoose/mg_hal.c`:
 `76c40f2`, `b108ffb`, `eab216a`, `3d20542` and `d2ab934`. The H7's port
@@ -2535,63 +2548,63 @@ doesn't change.
 - **What stays.** Four timers at once, periods from 100 µs, the same
   queue, and `timer_stop()` dropping the timer's queued ticks.
 - **New limits.**
-  - **All four hardware timers.** The S3 and the ESP32 have four each. C
-    code built into a program (`--include`) that takes one leaves three
-    for `timer_every()`, which returns -1 when none is free.
-  - **The interrupt is on the starter's core.** A timer a worker starts
-    interrupts whichever core that worker was on then, since workers
-    aren't tied to one.
+    - **All four hardware timers.** The S3 and the ESP32 have four each. C
+      code built into a program (`--include`) that takes one leaves three
+      for `timer_every()`, which returns -1 when none is free.
+    - **The interrupt is on the starter's core.** A timer a worker starts
+      interrupts whichever core that worker was on then, since workers
+      aren't tied to one.
 - **How it got there.** The suite and the probe looked nearly the same
   at every step; a second probe and a trace told the steps apart. Each step's
   runs are kept (`first` to `fourth`, in the probes folder and
   `bench/results/dev/`).
-  - **First** (`76c40f2`): the hardware timers, and a hand-over at every
-    wake more than 30 µs old. The new `tests/stress/pin_wake.goose`
-    (Other movements) then found a build of a pin-only program on the
-    WROOM where every wake took 32 µs with nothing else running (What it
-    leaves). Each tried a hand-over that had nothing to hand over and
-    waited its time out: the 99th percentile was 88 µs in two of the
-    three idle rounds.
-  - **Second** (`b108ffb`): the back-off, which only a hand-over that
-    worked brought down again. A build that logs every try
-    (`vary_trace.py`) showed the WROOM's first event after a pause
-    arriving 32 to 36 µs old with nothing else running: just past the
-    30. Each got a try that found nothing, 62 to 63 µs in all, and
-    started the back-off or doubled it. By that rule a program that
-    waits on a button would back off further at every press, and a real
-    hold-up after a press would wait the back-off out. That last part is
-    the code read, not a measurement.
-  - **Third** (`eab216a`): the interrupt says whether a task was in the
-    way, so those wakes try nothing, and a failed try doubles the
-    back-off only if it comes as soon as it is allowed. The same trace
-    on this rule shows the WROOM's 35 µs wakes cleared, with no try.
-  - **Fourth** (`3d20542`): the interrupt's answer is tested before the
-    clock is read. The third read the clock at every wake, which cost a
-    pin's edge 1 µs: 11 µs on the S3 against main's 10, and 13 on the
-    WROOM against 12. Now only a wake the interrupt doesn't clear reads
-    it, and an edge takes what it took on main.
-  - **Last** (`d2ab934`): the hand-over waits up to 100 µs for the other
-    core, not 50. The trace had the other core taking its task 6 to
-    35 µs after the wake was found late on the S3, and 7 to 51 on the
-    WROOM. One that ran past 50 was counted as having found nothing.
+    - **First** (`76c40f2`): the hardware timers, and a hand-over at every
+      wake more than 30 µs old. The new `tests/stress/pin_wake.goose`
+      (Other movements) then found a build of a pin-only program on the
+      WROOM where every wake took 32 µs with nothing else running (What it
+      leaves). Each tried a hand-over that had nothing to hand over and
+      waited its time out: the 99th percentile was 88 µs in two of the
+      three idle rounds.
+    - **Second** (`b108ffb`): the back-off, which only a hand-over that
+      worked brought down again. A build that logs every try
+      (`vary_trace.py`) showed the WROOM's first event after a pause
+      arriving 32 to 36 µs old with nothing else running: just past the 30.
+      Each got a try that found nothing, 62 to 63 µs in all, and
+      started the back-off or doubled it. By that rule a program that
+      waits on a button would back off further at every press, and a real
+      hold-up after a press would wait the back-off out. That last part is
+      the code read, not a measurement.
+    - **Third** (`eab216a`): the interrupt says whether a task was in the
+      way, so those wakes try nothing, and a failed try doubles the
+      back-off only if it comes as soon as it is allowed. The same trace
+      on this rule shows the WROOM's 35 µs wakes cleared, with no try.
+    - **Fourth** (`3d20542`): the interrupt's answer is tested before the
+      clock is read. The third read the clock at every wake, which cost a
+      pin's edge 1 µs: 11 µs on the S3 against main's 10, and 13 on the
+      WROOM against 12. Now only a wake the interrupt doesn't clear reads
+      it, and an edge takes what it took on main.
+    - **Last** (`d2ab934`): the hand-over waits up to 100 µs for the other
+      core, not 50. The trace had the other core taking its task 6 to
+      35 µs after the wake was found late on the S3, and 7 to 51 on the
+      WROOM. One that ran past 50 was counted as having found nothing.
 - **Not taken.**
-  - **`esp_timer`'s callback in its interrupt handler**
-    (`CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD`). In the probe, C
-    waiting that way had the tick 17 µs after it was due on the S3 and
-    21 on the WROOM, against 9 and 10 to 11 on the hardware timer: the
-    handler reads the clock 6 to 7 µs after the tick is due, and the
-    wake still crosses to core 1. Turning the option on also made the
-    port's own way slower on main (26 and 31 µs against 23 and 28).
-  - **Waiting one priority up.** A task that waits above its workers'
-    priority takes its core at once, with no hand-over, and C waiting
-    that way on the hardware timer had the tick in 9 to 11 µs. But it
-    has to come back down before it runs the program's code. With
-    nothing else running it was back 17 to 25 µs after the tick, later
-    than waiting at its own priority; beside two workers, 660 to 950 µs
-    after.
-  - **The hardware timer alone.** Without the hand-over, a worker on the
-    program's core still holds every tick up (`no-hand-over`, in
-    Checks).
+    - **`esp_timer`'s callback in its interrupt handler**
+      (`CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD`). In the probe, C
+      waiting that way had the tick 17 µs after it was due on the S3 and
+      21 on the WROOM, against 9 and 10 to 11 on the hardware timer: the
+      handler reads the clock 6 to 7 µs after the tick is due, and the
+      wake still crosses to core 1. Turning the option on also made the
+      port's own way slower on main (26 and 31 µs against 23 and 28).
+    - **Waiting one priority up.** A task that waits above its workers'
+      priority takes its core at once, with no hand-over, and C waiting
+      that way on the hardware timer had the tick in 9 to 11 µs. But it
+      has to come back down before it runs the program's code. With
+      nothing else running it was back 17 to 25 µs after the tick, later
+      than waiting at its own priority; beside two workers, 660 to 950 µs
+      after.
+    - **The hardware timer alone.** Without the hand-over, a worker on the
+      program's core still holds every tick up (`no-hand-over`, in
+      Checks).
 
 **The probe after the change** (`d2ab934`), medians in µs. Where the
 three rounds differ, each is given.
@@ -2633,30 +2646,30 @@ three rounds differ, each is given.
 - **Work beside ticks.** The fixed piece of work again, in µs, the range
   of three rounds:
 
-  | work (µs) | S3 main | S3 after | WROOM main | WROOM after |
-  |---|---|---|---|---|
-  | on a worker, alone | 252,348–252,916 | 252,354–252,919 | 252,974–252,994 | 252,940–252,952 |
-  | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 251,535–251,574 | 257,756–257,987 | 251,912 |
-  | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 251,622–252,814 | 286,093–393,383 | 251,929–253,943 |
-  | on the program, alone | 251,074–251,076 | 251,076 | 250,931–250,932 | 250,923–250,931 |
-  | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 253,440–253,448 | 250,923 | 253,776–253,799 |
-  | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 276,996–277,000 | 250,923 | 282,788–282,789 |
+    | work (µs) | S3 main | S3 after | WROOM main | WROOM after |
+    |---|---|---|---|---|
+    | on a worker, alone | 252,348–252,916 | 252,354–252,919 | 252,974–252,994 | 252,940–252,952 |
+    | on a worker, while the program takes a 1 ms timer's ticks | 255,227–257,539 | 251,535–251,574 | 257,756–257,987 | 251,912 |
+    | on a worker, while the program takes a 100 µs timer's ticks | 351,352–352,312 | 251,622–252,814 | 286,093–393,383 | 251,929–253,943 |
+    | on the program, alone | 251,074–251,076 | 251,076 | 250,931–250,932 | 250,923–250,931 |
+    | on the program, while a worker takes the program's 1 ms timer's ticks | 251,073–251,075 | 253,440–253,448 | 250,923 | 253,776–253,799 |
+    | on the program, while a worker takes the program's 100 µs timer's ticks | 251,078–258,363 | 276,996–277,000 | 250,923 | 282,788–282,789 |
 
-  - **The worker's core is left alone.** A worker computing while the
-    program takes ticks lost 0.9 to 2.1% at 1 ms and 13 to 55% at 100 µs
-    on main, to `esp_timer`'s task. It now takes no longer than alone,
-    but for one WROOM round at 100 µs (0.4% over).
-  - **The starter's core pays instead.** A timer's interrupt is on the
-    core of the task that started it. When the program starts a timer,
-    computes, and leaves the ticks to a worker, each tick takes 8.6 µs
-    from the program on the S3 and 10.4 on the WROOM: 0.9 and 1.1% at
-    1 ms, 10 and 13% at 100 µs. On main that cost the program nothing.
-  - **A timer a worker starts** interrupts the core that worker was on
-    then. With the program computing and a worker running its own 100 µs
-    timer, the program's work took 251,076 to 251,819 µs on the S3 and
-    282,785 to 283,098 on the WROOM, which fits the worker having
-    started its timer on the other core on the S3 and on the program's
-    core on the WROOM.
+    - **The worker's core is left alone.** A worker computing while the
+      program takes ticks lost 0.9 to 2.1% at 1 ms and 13 to 55% at 100 µs
+      on main, to `esp_timer`'s task. It now takes no longer than alone,
+      but for one WROOM round at 100 µs (0.4% over).
+    - **The starter's core pays instead.** A timer's interrupt is on the
+      core of the task that started it. When the program starts a timer,
+      computes, and leaves the ticks to a worker, each tick takes 8.6 µs
+      from the program on the S3 and 10.4 on the WROOM: 0.9 and 1.1% at
+      1 ms, 10 and 13% at 100 µs. On main that cost the program nothing.
+    - **A timer a worker starts** interrupts the core that worker was on
+      then. With the program computing and a worker running its own 100 µs
+      timer, the program's work took 251,076 to 251,819 µs on the S3 and
+      282,785 to 283,098 on the WROOM, which fits the worker having
+      started its timer on the other core on the S3 and on the program's
+      core on the WROOM.
 
 **How a worker gets onto the program's core.** One way was traced, on
 the WROOM, with a build of the second step that logs every hand-over
@@ -2677,16 +2690,16 @@ the WROOM, with a build of the second step that logs every hand-over
   timer's ticks beside one worker, 30 rounds of 1,010 ticks
   (`hand_trace_busy.goose`), on three builds:
 
-  | the stack check | rounds with a late wake after the first tick | hand-overs |
-  |---|---|---|
-  | every 100 ms, as it is | 0 of 30 | 0 |
-  | every 100.037 ms | 12 of 30 | 14 |
-  | left out | 0 of 30 | 0 |
+    | the stack check | rounds with a late wake after the first tick | hand-overs |
+    |---|---|---|
+    | every 100 ms, as it is | 0 of 30 | 0 |
+    | every 100.037 ms | 12 of 30 | 14 |
+    | left out | 0 of 30 | 0 |
 
-  At 100.037 ms the check slides across the 1 ms tick, 37 µs a time. The
-  14 late wakes came a whole number of checks apart (6 to 33 of them),
-  all within 0.8 ms of one point of the check's period, and all 14
-  hand-overs found the worker.
+    At 100.037 ms the check slides across the 1 ms tick, 37 µs a time. The
+    14 late wakes came a whole number of checks apart (6 to 33 of them),
+    all within 0.8 ms of one point of the check's period, and all 14
+    hand-overs found the worker.
 
 - **All or nothing at 100 ms.** The check then falls at one point of the
   tick for a whole run. So a run has none of these, as that build's 30
@@ -2814,47 +2827,47 @@ this change; the others are their latest runs, in [Results](results.md):
   program having it, and how many of a round's 1,000 took 100 µs or
   more:
 
-  | `pin_wake` | S3 main | S3 after | WROOM main | WROOM after |
-  |---|---|---|---|---|
-  | a pin's edge, nothing else running | 10 | 10 | 12 | 12 |
-  | a pin's edge, beside a worker | 491, 11, 10 | 11 | 12, 13, 12 | 12 |
-  | – late, of 1,000 a round | 866, 376, 0 | 1, 0, 0 | 0, 331, 0 | 1, 0, 0 |
-  | a timer's tick, nothing else running | 13 | 10 | 17 | 12 |
-  | a timer's tick, beside a worker | 241–249 | 10–11 | 17 | 11–12 |
-  | – late, of 1,000 a round | 641–649 | 0 | 302–365 | 1, 1, 0 |
+    | `pin_wake` | S3 main | S3 after | WROOM main | WROOM after |
+    |---|---|---|---|---|
+    | a pin's edge, nothing else running | 10 | 10 | 12 | 12 |
+    | a pin's edge, beside a worker | 491, 11, 10 | 11 | 12, 13, 12 | 12 |
+    | – late, of 1,000 a round | 866, 376, 0 | 1, 0, 0 | 0, 331, 0 | 1, 0, 0 |
+    | a timer's tick, nothing else running | 13 | 10 | 17 | 12 |
+    | a timer's tick, beside a worker | 241–249 | 10–11 | 17 | 11–12 |
+    | – late, of 1,000 a round | 641–649 | 0 | 302–365 | 1, 1, 0 |
 
-  - **Pins had the slow state too.** On main an edge beside a worker
-    took a median of 491 µs in one round on the S3, and a third of the
-    WROOM's were late in one. The hand-over is theirs as well: at most
-    one late edge a round.
-  - **The third step cost a pin 1 µs:** 11 µs idle on the S3 and 13 on
-    the WROOM, for the clock read. With the read behind the interrupt's
-    answer an edge takes what it took on main.
+    - **Pins had the slow state too.** On main an edge beside a worker
+      took a median of 491 µs in one round on the S3, and a third of the
+      WROOM's were late in one. The hand-over is theirs as well: at most
+      one late edge a round.
+    - **The third step cost a pin 1 µs:** 11 µs idle on the S3 and 13 on
+      the WROOM, for the clock read. With the read behind the interrupt's
+      answer an edge takes what it took on main.
 
 - **`scale_2w` on the S3: 0.3% slower,** 323,000 to 324,011 µs, in every
   boot. `scale_4w` went from 327,435 to 327,944 and `scale_1w` from
   627,769 to 627,807.
-  - **It is the heap's start, not the timers.** The image takes 896 bytes
-    more of internal RAM. With two workers alive, the second one's copy
-    of the globals (37 KB in the suite) then finds no free block there
-    and goes to PSRAM, where clearing it costs 1.1 ms (section 4).
-  - **Shown on main.** An experiment build counts where each copy went
-    (`exp_globals.py`; 3 boots each, counters of 16 bytes):
+    - **It is the heap's start, not the timers.** The image takes 896 bytes
+      more of internal RAM. With two workers alive, the second one's copy
+      of the globals (37 KB in the suite) then finds no free block there
+      and goes to PSRAM, where clearing it costs 1.1 ms (section 4).
+    - **Shown on main.** An experiment build counts where each copy went
+      (`exp_globals.py`; 3 boots each, counters of 16 bytes):
 
-    | S3 | `scale_2w` (µs) | copies `scale_2w` puts in PSRAM, of its 34 a boot |
-    |---|---|---|
-    | main, with the counters | 323,055 | 0 |
-    | main, with the counters and an unused array of 864 bytes | 324,003 | 17 |
-    | the first step (`76c40f2`), with the counters | 324,003 | 17 |
+        | S3 | `scale_2w` (µs) | copies `scale_2w` puts in PSRAM, of its 34 a boot |
+        |---|---|---|
+        | main, with the counters | 323,055 | 0 |
+        | main, with the counters and an unused array of 864 bytes | 324,003 | 17 |
+        | the first step (`76c40f2`), with the counters | 324,003 | 17 |
 
-    The array puts the heap's start where the first step's is.
+        The array puts the heap's start where the first step's is.
 
-  - **An instrument can tip it by itself.** Section 5's record of where
-    the globals went took 2,564 bytes of static RAM, and found 69 copies
-    a boot in PSRAM. Here a boot of main has 51 with the 16-byte
-    counters and 68 with the array added: about 18 of that section's 69
-    were there because of the record. Its conclusion, about
-    `spawn_wait`'s workers, doesn't rest on them.
+    - **An instrument can tip it by itself.** Section 5's record of where
+      the globals went took 2,564 bytes of static RAM, and found 69 copies
+      a boot in PSRAM. Here a boot of main has 51 with the 16-byte
+      counters and 68 with the array added: about 18 of that section's 69
+      were there because of the record. Its conclusion, about
+      `spawn_wait`'s workers, doesn't rest on them.
 
 - **`fault_contained` on the S3: 341 to 393 µs** (1.152), in every boot
   (389.5 to 402.5). It runs none of the changed code. It took 438 µs at
@@ -2896,26 +2909,26 @@ this change; the others are their latest runs, in [Results](results.md):
   left queued, and all four started again.
 - **Variants of the change** (`vary2.py`, in the probes folder), each
   through the probe:
-  - **Without the hand-over** (`no-hand-over`), with nothing else
-    running, a tick takes the same 12 and 14 µs: the hand-over's test
-    costs a wake that isn't held up nothing that shows. With the worker
-    put on the program's core, every tick of every round was late:
-    medians of 327 to 846 µs on the S3 and 308 to 714 on the WROOM.
-  - **Late past 50 µs, not 30** (`late-50`): nothing changed in this
-    run. On the fourth step's build that limit left a whole S3 round
-    alone, at 40 µs a tick with the worker on the program's core, which
-    the 30 µs limit hands over.
-  - **Age alone** (`age-only`, the second step's rule): a tick with
-    nothing else running takes 13 and 15 µs, a µs more, for the clock
-    read at every wake.
-  - **Every wake counted as held up** (`held-5`): with nothing else
-    running each try finds nothing, and the back-off is what keeps them
-    apart: a median of 13 µs on the S3 and 15 to 17 on the WROOM, the
-    slowest wake 113 to 118, and 6 of an idle round's 1,000 edges at
-    100 µs or more. It also shows what the back-off costs. After an idle
-    round of tries that found nothing, the S3's first round beside a
-    worker had 180 of its 1,000 edges late before a try was allowed
-    again.
+    - **Without the hand-over** (`no-hand-over`), with nothing else
+      running, a tick takes the same 12 and 14 µs: the hand-over's test
+      costs a wake that isn't held up nothing that shows. With the worker
+      put on the program's core, every tick of every round was late:
+      medians of 327 to 846 µs on the S3 and 308 to 714 on the WROOM.
+    - **Late past 50 µs, not 30** (`late-50`): nothing changed in this
+      run. On the fourth step's build that limit left a whole S3 round
+      alone, at 40 µs a tick with the worker on the program's core, which
+      the 30 µs limit hands over.
+    - **Age alone** (`age-only`, the second step's rule): a tick with
+      nothing else running takes 13 and 15 µs, a µs more, for the clock
+      read at every wake.
+    - **Every wake counted as held up** (`held-5`): with nothing else
+      running each try finds nothing, and the back-off is what keeps them
+      apart: a median of 13 µs on the S3 and 15 to 17 on the WROOM, the
+      slowest wake 113 to 118, and 6 of an idle round's 1,000 edges at
+      100 µs or more. It also shows what the back-off costs. After an idle
+      round of tries that found nothing, the S3's first round beside a
+      worker had 180 of its 1,000 edges late before a try was allowed
+      again.
 - **Every hand-over logged** (`vary_trace3.py`), through the probe on
   both boards. Outside the runs beside two workers, where the other core
   is never idle, a wake more than 30 µs old was handed over 11 times on
@@ -2936,26 +2949,26 @@ this change; the others are their latest runs, in [Results](results.md):
 - **Stress programs**, against main built from a path of the same length.
   Eight of the nine start no timer, and their images are the sizes they
   are on main:
-  - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. None of
-    `sync_stress`'s 60 timed waits ended early; the latest ended 999 µs
-    after its deadline on both boards (main: 999 and 1,017).
-  - **`spawn_costs`:** medians as on main (Other movements). Its
-    `memset` check passed.
-  - **`abort_records`:** on the S3 each round's cost is within 32 bytes
-    of main's (460, 512, 992 and 0 against 460, 480, 992 and -32). On
-    the WROOM its heap readings differ from run to run of one image:
-    main's four rounds cost 492, 17,004, 17,516 and 0 bytes, and the
-    change's 492, 512, 1,024 and 36.
-  - **`spawn_reclaim`:** its lowest free heap was 82,764 bytes below
-    the start on the S3 and 66,168 on the WROOM, as on main.
-  - **`region_shrink`** ends with main's error on each board, and the
-    same free heap.
-  - **`clock_costs`**, the one that takes a timer's ticks: no read of
-    the clock went back in either thread, and none of the 4,000 ticks it
-    took was dropped, out of order or stamped after the `micros()` read
-    once the program had it. Its worker made 1.1% more reads in the 4 s
-    on the S3 and 2.4% more on the WROOM than on main.
-  - **`delay_early`:** none of its waits ended early on either board.
+    - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. None of
+      `sync_stress`'s 60 timed waits ended early; the latest ended 999 µs
+      after its deadline on both boards (main: 999 and 1,017).
+    - **`spawn_costs`:** medians as on main (Other movements). Its
+      `memset` check passed.
+    - **`abort_records`:** on the S3 each round's cost is within 32 bytes
+      of main's (460, 512, 992 and 0 against 460, 480, 992 and -32). On
+      the WROOM its heap readings differ from run to run of one image:
+      main's four rounds cost 492, 17,004, 17,516 and 0 bytes, and the
+      change's 492, 512, 1,024 and 36.
+    - **`spawn_reclaim`:** its lowest free heap was 82,764 bytes below
+      the start on the S3 and 66,168 on the WROOM, as on main.
+    - **`region_shrink`** ends with main's error on each board, and the
+      same free heap.
+    - **`clock_costs`**, the one that takes a timer's ticks: no read of
+      the clock went back in either thread, and none of the 4,000 ticks it
+      took was dropped, out of order or stamped after the `micros()` read
+      once the program had it. Its worker made 1.1% more reads in the 4 s
+      on the S3 and 2.4% more on the WROOM than on main.
+    - **`delay_early`:** none of its waits ended early on either board.
 - **Unit tests** (`tests/test_fixes.py`, `tests/test_fs.py`,
   `tests/test_headers.py`, `tests/test_bench.py`) pass, but for one in
   `test_fs.py` that needs a C compiler on the host and is skipped.

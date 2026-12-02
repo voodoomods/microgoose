@@ -40,28 +40,29 @@ either language.
   priority as the program, and a 1 ms timer ticks. This is the time from
   the tick to the program having it:
 
-  | | Goose median (p99) | C median (p99) |
-  |---|---|---|
-  | WROOM | 17 µs (17) | 1,357 µs (1,856) |
-  | H7 | 4 µs (4) | 663 µs (965) |
-  | S3 | 147 µs (1,554) | 1,386 µs (1,884) |
+    | | Goose median (p99) | C median (p99) |
+    |---|---|---|
+    | WROOM | 17 µs (17) | 1,357 µs (1,856) |
+    | H7 | 4 µs (4) | 663 µs (965) |
+    | S3 | 147 µs (1,554) | 1,386 µs (1,884) |
 
-  The H7 port waits for an interrupt one priority up, so the interrupt
-  switches to the waiting task at once (PR #30). The C reference waits on a
-  FreeRTOS queue at the worker's priority, so it gets the core only when
-  the time slice ends.
+    The H7 port waits for an interrupt one priority up, so the interrupt
+    switches to the waiting task at once (PR #30). The C reference waits on a
+    FreeRTOS queue at the worker's priority, so it gets the core only when
+    the time slice ends.
 
-  The C medians stay nearly constant within a boot but differ between
-  boots: on the H7 they range from 115 to 965 µs. That fits the phase
-  between the timer and the 1 ms tick, which is fixed for a boot
-  (hypothesis).
+    The C medians stay nearly constant within a boot but differ between
+    boots: on the H7 they range from 115 to 965 µs. That fits the phase
+    between the timer and the 1 ms tick, which is fixed for a boot
+    (hypothesis).
 
-  On the S3, Goose's per-boot medians spread from 14 to 1,058 µs, so its
-  result there depends on where the scheduler puts the worker. That is not
-  established yet. A C programmer would raise the waiting task's priority,
-  and the C reference deliberately doesn't, to keep the priorities equal.
-  So this measures MicroGoose's default against C's default, not against
-  tuned C.
+    On the S3, Goose's per-boot medians spread from 14 to 1,058 µs, so its
+    result there depends on where the scheduler puts the worker. That is not
+    established yet. A C programmer would raise the waiting task's priority,
+    and the C reference deliberately doesn't, to keep the priorities equal.
+    So this measures MicroGoose's default against C's default, not against
+    tuned C.
+
 - **`crc32`.** 0.90 on the S3, 0.89 on the WROOM and 0.79 on the H7: Goose
   was faster in every run. Code placement alone moves this benchmark. On
   the H7, the same C source took 2,171 µs and 2,425 µs in two builds that
@@ -305,9 +306,9 @@ which TinyGo runs at 240 MHz, `mandel_f64` is at 1.00.
   at the 100 ms receive timeout. So `timer_idle_wake` has a median of
   91,467 µs on both ESP32s, and most ticks are dropped while the channel
   is full (`timer_idle_gap` p99 84,000 µs).
-  - *Why:* TinyGo's ESP32 `sleepTicks` goes back to sleep after an
-    interrupt. Its cortex-m version returns, so the H7 wakes in 4 µs. This
-    comes from reading TinyGo's source, and the measurement fits it.
+    - *Why:* TinyGo's ESP32 `sleepTicks` goes back to sleep after an
+      interrupt. Its cortex-m version returns, so the H7 wakes in 4 µs. This
+      comes from reading TinyGo's source, and the measurement fits it.
 - **Busy worker.** The busy worker yields every 4,096 iterations. The tick
   then arrives after 68 µs on the S3, 156 µs on the WROOM and 15 µs on the
   H7. That's ahead of C (1,386, 1,357 and 663 µs) and Rust, and behind
@@ -321,12 +322,13 @@ runs goroutines on both cores:
 - **`timer_busy` gets no tick at all.** All 1,010 receives time out, in 5
   boots of 5. An instrumented build stopped printing altogether. The likely
   cause, from reading the source:
-  - the scheduler's lock is a spinlock taken with interrupts enabled;
-  - an interrupt handler's channel send takes the same lock;
-  - so an interrupt that lands while its own core holds the lock spins
-    forever.
+    - the scheduler's lock is a spinlock taken with interrupts enabled;
+    - an interrupt handler's channel send takes the same lock;
+    - so an interrupt that lands while its own core holds the lock spins
+      forever.
 
-  This is a hypothesis, not confirmed with a debugger.
+    This is a hypothesis, not confirmed with a debugger.
+
 - **Channels across cores.** `queue_2000` takes 11,989 µs, against 4,908
   on one core.
 
@@ -339,13 +341,13 @@ works around them (`board_h7.go`):
 - **The runtime's clock sometimes ran 31 times too fast.** The timer
   that keeps it (TIM3) lost its prescaler write in some boots: 3 of 5 in
   the builds that showed it.
-  - *Why:* TinyGo writes the prescaler right after enabling the timer's
-    clock, a write the H7 can lose; ST's HAL reads the register back
-    first.
-  - *What the board code does:* it reruns TinyGo's timer setup when the
-    prescaler reads 0, and `@meta tim3_psc` records what each boot found.
-    No boot of the published run needed it. The runs that hit it are in
-    `results/dev`.
+    - *Why:* TinyGo writes the prescaler right after enabling the timer's
+      clock, a write the H7 can lose; ST's HAL reads the register back
+      first.
+    - *What the board code does:* it reruns TinyGo's timer setup when the
+      prescaler reads 0, and `@meta tim3_psc` records what each boot found.
+      No boot of the published run needed it. The runs that hit it are in
+      `results/dev`.
 
 **Memory and size.**
 
@@ -354,15 +356,15 @@ works around them (`board_h7.go`):
 - **Static RAM:** about the same as C's (78 KB against 78 KB on the S3).
   The channels and goroutine stacks are on the heap.
 - **Free heap after a collection** (first boot):
-  - *The H7 and `tinygo-cores`:* it stays within 210 bytes of its start
-    through the run.
-  - *The WROOM:* it is 8 KB lower after `timer_busy` (95,180 against
-    103,468 bytes).
-  - *The S3:* it is 16.7 KB lower after `timer_idle` and 8.4 KB lower
-    after `timer_busy` (287,911 and 296,199 against 304,631).
+    - *The H7 and `tinygo-cores`:* it stays within 210 bytes of its start
+      through the run.
+    - *The WROOM:* it is 8 KB lower after `timer_busy` (95,180 against
+      103,468 bytes).
+    - *The S3:* it is 16.7 KB lower after `timer_idle` and 8.4 KB lower
+      after `timer_busy` (287,911 and 296,199 against 304,631).
 
-  These are multiples of the 8 KB goroutine stack. What holds them
-  wasn't investigated.
+    These are multiples of the 8 KB goroutine stack. What holds them
+    wasn't investigated.
 
 ## MicroPython against C
 
@@ -435,13 +437,13 @@ integers, isn't measured.
 - **`pingpong` slows down until a collection.** On the H7 the round trip
   grows from 183 µs to 1,113 µs over the first boot's 1,000 rounds, and the
   median is 659 µs.
-  - *Why:* every `await` of a coroutine allocates a generator object of
-    more than one 16-byte block. MicroPython's allocator starts its
-    search for a multi-block object at the first free block, and moves
-    that start only after single-block allocations (`py/gc.c`). So each
-    allocation scans past the garbage left since the last collection.
-  - *Evidence:* the same loop on MicroPython's Unix port grows the same
-    way, and a `gc.collect()` every 300 rounds keeps it flat.
+    - *Why:* every `await` of a coroutine allocates a generator object of
+      more than one 16-byte block. MicroPython's allocator starts its
+      search for a multi-block object at the first free block, and moves
+      that start only after single-block allocations (`py/gc.c`). So each
+      allocation scans past the garbage left since the last collection.
+    - *Evidence:* the same loop on MicroPython's Unix port grows the same
+      way, and a `gc.collect()` every 300 rounds keeps it flat.
 
 **Timer wake-up.**
 
@@ -493,8 +495,8 @@ builds, though, they move:
   than the bytecode one, which is the luck of the boots, not the
   emitter.
 
-  The published suite keeps the arrays until `compute()` returns, as
-  ordinary code would. What makes live arrays cost 6–27% in later code on the ESP32s, and not on the H7, wasn't found.
+    The published suite keeps the arrays until `compute()` returns, as
+    ordinary code would. What makes live arrays cost 6–27% in later code on the ESP32s, and not on the H7, wasn't found.
 
 **Memory and size.**
 
@@ -527,72 +529,74 @@ the ESP32 port.
    runtime keeps a bit for each aborted worker's id and a record holding
    the abort's message. On the H7 (`abort_records.goose`):
 
-   | Case | Heap kept |
-   |---|---|
-   | 200 aborts, each waited with `thread_wait(id, why)` | 0 bytes |
-   | 50 aborts, each waited with plain `thread_wait(id)` | 8,536 bytes (about 171 each) |
-   | 50 aborts nobody waits for | 8,152 bytes (about 163 each) |
-   | One abort after 4,000 / 8,000 / 12,000 / 16,000 spawns | 496 / 512 / 1,024 / 0 bytes |
+    | Case | Heap kept |
+    |---|---|
+    | 200 aborts, each waited with `thread_wait(id, why)` | 0 bytes |
+    | 50 aborts, each waited with plain `thread_wait(id)` | 8,536 bytes (about 171 each) |
+    | 50 aborts nobody waits for | 8,152 bytes (about 163 each) |
+    | One abort after 4,000 / 8,000 / 12,000 / 16,000 spawns | 496 / 512 / 1,024 / 0 bytes |
 
-   - **Messages.** Only a wait that asks for the message frees it. A
-     supervisor should wait with `thread_wait(id, why)`.
-   - **Bits.** The bit array is sized by the highest aborted id and never
-     shrinks: one bit for every worker ever started, about 125 KB per
-     million. The steps above are its doubling.
-   - **Spawning in a burst.** `thread_spawn_contained` can't report that a
-     thread failed to start. 50 spawned in a row without waiting ended the
-     program with `cannot create thread`.
+    - **Messages.** Only a wait that asks for the message frees it. A
+      supervisor should wait with `thread_wait(id, why)`.
+    - **Bits.** The bit array is sized by the highest aborted id and never
+      shrinks: one bit for every worker ever started, about 125 KB per
+      million. The steps above are its doubling.
+    - **Spawning in a burst.** `thread_spawn_contained` can't report that a
+      thread failed to start. 50 spawned in a row without waiting ended the
+      program with `cannot create thread`.
 
-   The runtime is generated by upstream Goose (v2026.4), so the fix
-   belongs there.
+    The runtime is generated by upstream Goose (v2026.4), so the fix
+    belongs there.
+
 2. **Finished workers' memory came back late on the H7 (fixed).** A
    finished worker's task was deleted only at the next spawn or when the
    idle task ran, so a burst of workers held their memory after it was
    waited for. Now `thread_wait`'s wake deletes them too.
-   - **Memory.** In the full suite, 5 boots each, the lowest free heap
-     went from 296,112 bytes (after `scale_4w`) to 345,520, and the end
-     from 345,036 to 361,584. It starts at 362,924. One finished worker,
-     about 17 KB, can still be held. `thread_wait` can wake before the
-     worker it waits for has marked itself done, and then that worker is
-     freed at the next wait, spawn or idle run. That happened after
-     `queue_2000` in every boot and after `spawn_wait` in one.
-   - **Cost.** The other 16 benchmarks' medians moved by 0.3% or less.
-     Two moved more. `pingpong` is timed in whole microseconds, so its
-     mean shows the change better than its median, which went from 16 to
-     17:
+    - **Memory.** In the full suite, 5 boots each, the lowest free heap
+      went from 296,112 bytes (after `scale_4w`) to 345,520, and the end
+      from 345,036 to 361,584. It starts at 362,924. One finished worker,
+      about 17 KB, can still be held. `thread_wait` can wake before the
+      worker it waits for has marked itself done, and then that worker is
+      freed at the next wait, spawn or idle run. That happened after
+      `queue_2000` in every boot and after `spawn_wait` in one.
+    - **Cost.** The other 16 benchmarks' medians moved by 0.3% or less.
+      Two moved more. `pingpong` is timed in whole microseconds, so its
+      mean shows the change better than its median, which went from 16 to
+      17:
 
-     | | before | after |
-     |---|---|---|
-     | `queue_2000` median | 9,648 µs | 9,746 µs (+1.0%) |
-     | `pingpong` mean | 16.39 µs | 16.68 µs (+1.8%) |
+        | | before | after |
+        |---|---|---|
+        | `queue_2000` median | 9,648 µs | 9,746 µs (+1.0%) |
+        | `pingpong` mean | 16.39 µs | 16.68 µs (+1.8%) |
 
-     In runs of the threads group alone, with and without the change,
-     `pingpong`'s mean went from 16.37 to 16.80 µs. Padding the unchanged
-     build with 2, 6 or 12 nops moved it to 16.34, 16.35 and 16.59 µs, so
-     code placement alone accounts for up to 0.25 µs of that.
+        In runs of the threads group alone, with and without the change,
+        `pingpong`'s mean went from 16.37 to 16.80 µs. Padding the unchanged
+        build with 2, 6 or 12 nops moved it to 16.34, 16.35 and 16.59 µs, so
+        code placement alone accounts for up to 0.25 µs of that.
+
 3. **A WROOM spawn failed in some boots (fix added, not confirmed).** It was reproduced in 2
    of 12 boots of the suite, in `spawn_wait` with 130 KB free.
-   - **Cause.** `thread_wait` returns once a worker is done, but ESP-IDF
-     frees a task that deleted itself only when an idle task next runs.
-     Spawning and waiting 1,000 times (`spawn_reclaim.goose`), the free
-     heap before a spawn was sometimes 16.5 KB or 33 KB lower: one or two
-     finished workers still held. That left less than a 16 KB data stack
-     plus the 64 KB kept for ESP-IDF, so the spawn was refused.
-   - **Fix.** The port now lets the idle tasks run, for up to five ticks,
-     before it refuses a data stack. That path only runs when the spawn
-     would otherwise have ended the program. The exit line says how many
-     data stacks waited.
-   - **After.** No boot failed in `spawn_wait` in two runs of 12 boots
-     with the fix. Every boot still stops at `scale_2w`, the limit above.
-     In the first run, 2 or 3 spawns in 9 of the boots took 400 to 591 µs,
-     where the rest took about 310. In the second, the counter showed
-     that no spawn before `scale_2w` waited, and no spawn was that slow.
-   - **What isn't shown.** So in these builds the failure didn't happen
-     even where the retry wasn't needed. Each build places code
-     differently and shifts the timing: `spawn_wait`'s median was 306,
-     310 and 325 µs in the three runs. The retry covers the cause the probe
-     measured, but these runs don't prove that it's what prevented the
-     failure.
+    - **Cause.** `thread_wait` returns once a worker is done, but ESP-IDF
+      frees a task that deleted itself only when an idle task next runs.
+      Spawning and waiting 1,000 times (`spawn_reclaim.goose`), the free
+      heap before a spawn was sometimes 16.5 KB or 33 KB lower: one or two
+      finished workers still held. That left less than a 16 KB data stack
+      plus the 64 KB kept for ESP-IDF, so the spawn was refused.
+    - **Fix.** The port now lets the idle tasks run, for up to five ticks,
+      before it refuses a data stack. That path only runs when the spawn
+      would otherwise have ended the program. The exit line says how many
+      data stacks waited.
+    - **After.** No boot failed in `spawn_wait` in two runs of 12 boots
+      with the fix. Every boot still stops at `scale_2w`, the limit above.
+      In the first run, 2 or 3 spawns in 9 of the boots took 400 to 591 µs,
+      where the rest took about 310. In the second, the counter showed
+      that no spawn before `scale_2w` waited, and no spawn was that slow.
+    - **What isn't shown.** So in these builds the failure didn't happen
+      even where the retry wasn't needed. Each build places code
+      differently and shifts the timing: `spawn_wait`'s median was 306,
+      310 and 325 µs in the three runs. The retry covers the cause the probe
+      measured, but these runs don't prove that it's what prevented the
+      failure.
 4. **A refused data stack doesn't shrink later ones on MicroGoose.** The
    runtime retries a refused region at half the size only above
    `GS_REGION_MIN`, 1 MB. MicroGoose's data stacks are 16 KB, so the first
@@ -605,198 +609,200 @@ the ESP32 port.
    newlib fixed this in 4.0.0, with
    [ce4044adeebf](https://github.com/mirror/newlib-cygwin/commit/ce4044adeebf),
    "don't read past source in nano_realloc".
-   - **Effect.** Usually the read only copies whatever follows into the
-     new block's unused tail. But a worker's native stack begins with a
-     32-byte MPU guard, and the block in front of one can be a block the
-     runtime grows: its bits for aborted workers, or a task's array of
-     thread-local variables. Then the copy faults. It showed up while
-     changing the runtime's locks. In that build, `abort_records.goose`
-     faulted in every run, in `memcpy` called from `_realloc_r`, with
-     the fault address at the guard of the running worker's own stack.
-     Main's layout didn't put those two blocks together, and its runs
-     passed.
-   - **Fix.** The port defines `_realloc_r` itself: the toolchain's, with
-     newlib's fix. It copies only what the old block holds.
-   - **Test.** `realloc_copy.goose` grows an 8-byte block, with a 32-byte
-     block just after it, to 128 bytes. Then it checks whether the second
-     block's bytes came across. On main, on the H7, they did. With the
-     fix, only the old block's bytes do. The S3 and the WROOM, whose
-     `realloc` is ESP-IDF's, pass without it.
-   - **Cost.** In the full suite, 5 boots, every median was within 0.17%
-     of main's, and every check matched. Conformance (22 samples) and the
-     other stress programs give main's results. In `queue_2000`, the race
-     in item 2 held one finished worker (16.5 KB) after 3 of 5 boots,
-     against 1 of 5 for main. One boot ended `queue_2000` with 12 bytes
-     less free, which these runs don't explain.
-   - **Where a program is built from matters to `abort_records`.** These
-     runs were built in git worktrees, main's and the fix's alike. There,
-     the 50 unwaited aborts keep 9,552 bytes and the 50 plain waits
-     9,944: 28 bytes more per abort than item 1's table, which was built
-     in the main checkout. Each kept message ends with the source file's
-     absolute path, and a worktree's path is 29 or 30 characters longer.
-     newlib-nano rounds a block up to 4 bytes, which makes that 28.
+    - **Effect.** Usually the read only copies whatever follows into the
+      new block's unused tail. But a worker's native stack begins with a
+      32-byte MPU guard, and the block in front of one can be a block the
+      runtime grows: its bits for aborted workers, or a task's array of
+      thread-local variables. Then the copy faults. It showed up while
+      changing the runtime's locks. In that build, `abort_records.goose`
+      faulted in every run, in `memcpy` called from `_realloc_r`, with
+      the fault address at the guard of the running worker's own stack.
+      Main's layout didn't put those two blocks together, and its runs
+      passed.
+    - **Fix.** The port defines `_realloc_r` itself: the toolchain's, with
+      newlib's fix. It copies only what the old block holds.
+    - **Test.** `realloc_copy.goose` grows an 8-byte block, with a 32-byte
+      block just after it, to 128 bytes. Then it checks whether the second
+      block's bytes came across. On main, on the H7, they did. With the
+      fix, only the old block's bytes do. The S3 and the WROOM, whose
+      `realloc` is ESP-IDF's, pass without it.
+    - **Cost.** In the full suite, 5 boots, every median was within 0.17%
+      of main's, and every check matched. Conformance (22 samples) and the
+      other stress programs give main's results. In `queue_2000`, the race
+      in item 2 held one finished worker (16.5 KB) after 3 of 5 boots,
+      against 1 of 5 for main. One boot ended `queue_2000` with 12 bytes
+      less free, which these runs don't explain.
+    - **Where a program is built from matters to `abort_records`.** These
+      runs were built in git worktrees, main's and the fix's alike. There,
+      the 50 unwaited aborts keep 9,552 bytes and the 50 plain waits
+      9,944: 28 bytes more per abort than item 1's table, which was built
+      in the main checkout. Each kept message ends with the source file's
+      absolute path, and a worktree's path is 29 or 30 characters longer.
+      newlib-nano rounds a block up to 4 bytes, which makes that 28.
 6. **Timed queue waits stopped working once the wall clock was set, on
    the ESP32s (fixed).** After `ntp_sync` sets the wall clock,
    `qget<T>(ms)` can't receive a message during its wait.
-   - **Cause.** The runtime gives a timed wait its deadline on the
-     monotonic clock, which counts from boot. ESP-IDF's
-     `pthread_cond_timedwait` compares it with the wall clock, by which it
-     has long passed, and returns at once without letting go of the
-     queue's mutex. The runtime finds time left on its own clock and waits
-     again, so it spins, holding the mutex, until the deadline.
-   - **Test.** In `wall_clock.goose`, after the set, main's 500 ms wait
-     for a message sent at 20 ms ran its full 500 ms on both ESP32s, and
-     the message was found afterwards.
-   - **Fix.** It came with the runtime's own locks
-     ([Optimizations](optimizations.md#2-queues-the-runtimes-locks)), whose
-     timed waits use the monotonic clock. With them the message arrives
-     after 20.1 ms on the S3 and 19.5 ms on the WROOM.
+    - **Cause.** The runtime gives a timed wait its deadline on the
+      monotonic clock, which counts from boot. ESP-IDF's
+      `pthread_cond_timedwait` compares it with the wall clock, by which it
+      has long passed, and returns at once without letting go of the
+      queue's mutex. The runtime finds time left on its own clock and waits
+      again, so it spins, holding the mutex, until the deadline.
+    - **Test.** In `wall_clock.goose`, after the set, main's 500 ms wait
+      for a message sent at 20 ms ran its full 500 ms on both ESP32s, and
+      the message was found afterwards.
+    - **Fix.** It came with the runtime's own locks
+      ([Optimizations](optimizations.md#2-queues-the-runtimes-locks)), whose
+      timed waits use the monotonic clock. With them the message arrives
+      after 20.1 ms on the S3 and 19.5 ms on the WROOM.
 7. **Timed waits could end before their deadline on the H7 (fixed).** The
    H7 port's `pthread_cond_timedwait` turned the time left into 1 ms ticks,
    and counted ticks from when it started. When a tick came just after it
    started, the wait returned `ETIMEDOUT` up to a tick before the deadline.
    POSIX says it times out only once the deadline has passed.
-   - **Test.** `sync_stress.goose`'s timed waits, built for main with the
-     port's own functions, in three runs
-     ([`bench/results/probes/20261130-h7-timed-waits/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-h7-timed-waits)).
-     51 of 60 waits ended early in each run. 1 ms waits ended after 114
-     to 999 µs, 3 ms waits after 2,142 to 2,996, and 7 ms waits after
-     6,092 to 6,996.
-   - **Effect.** The runtime's queue waits check the deadline on their own
-     clock and wait again, so a Goose `qget<T>(ms)` didn't end early:
-     on main, `qget<T>(15)` timed out after 15.1 and 15.2 ms. C code that
-     a program calls, and that waits with `pthread_cond_timedwait`, saw
-     the early timeouts.
-   - **Fix.** It came with the runtime's own locks, whose timed waits end
-     only after the deadline. None of the 60 ended early. The latest
-     ended 1,002 µs after its deadline, on the tick after it.
+    - **Test.** `sync_stress.goose`'s timed waits, built for main with the
+      port's own functions, in three runs
+      ([`bench/results/probes/20261130-h7-timed-waits/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261130-h7-timed-waits)).
+      51 of 60 waits ended early in each run. 1 ms waits ended after 114
+      to 999 µs, 3 ms waits after 2,142 to 2,996, and 7 ms waits after
+      6,092 to 6,996.
+    - **Effect.** The runtime's queue waits check the deadline on their own
+      clock and wait again, so a Goose `qget<T>(ms)` didn't end early:
+      on main, `qget<T>(15)` timed out after 15.1 and 15.2 ms. C code that
+      a program calls, and that waits with `pthread_cond_timedwait`, saw
+      the early timeouts.
+    - **Fix.** It came with the runtime's own locks, whose timed waits end
+      only after the deadline. None of the 60 ended early. The latest
+      ended 1,002 µs after its deadline, on the tick after it.
 
 8. **`event_wait` could wake a tick late on the H7 (fixed).** It showed
    in the locks' run: in one boot of five, 11 of `timer_busy_wake`'s
    1,000 wakes came 997 to 999 µs late
    ([Optimizations](optimizations.md#2-queues-the-runtimes-locks)). The
    port's wait for an interrupt had two causes.
-   - **A gap.** `event_wait` checked for an event, then registered to be
-     woken by the next one. An interrupt in between woke nobody, so the
-     wait slept until the next 1 ms tick. With no worker the wait is a
-     WFI, and an interrupt between the check and the WFI did the same:
-     its handler ran first, and the WFI then slept until the tick.
-   - **A yield.** With a worker alive, a task waits one priority up, so
-     the interrupt that ends its wait switches to it at once. Lowering
-     its priority again yields, and FreeRTOS puts it behind the other
-     tasks of its priority. The next of them can then keep the CPU until
-     the next tick. That happened when the interrupt came before the
-     task blocked, and with two workers it happened on almost every wake.
-   - **Test.** `event_wake.goose`, with `event_wake.h`. The header
-     restarts a 1 ms event timer at a chosen offset after SysTick wraps.
-     Both run off the same PLL, so the offset holds. The program sweeps
-     the offset over the millisecond in 2 µs steps, and over its first
-     and last 10 µs in 25 ns steps (with no worker, the first 5 µs in
-     10 ns steps). At each offset it takes 20 events and counts those it
-     got more than 500 µs after their timestamp, with no worker, one
-     spinning worker and two. Late wakes in the last 20 µs before the
-     tick are counted apart: there the program has its event, and the
-     tick gives the CPU to a worker for a time slice before the program
-     reads the clock. Each column below is the same probe, built with
-     that version of the port
-     ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184616Z-h7-goose-eddd854-event-wake-main-busy2),
-     [gap fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184826Z-h7-goose-d71528e-event-wake-gap-fix-busy2),
-     [both fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184404Z-h7-goose-e4f2653-event-wake-unboost)):
+    - **A gap.** `event_wait` checked for an event, then registered to be
+      woken by the next one. An interrupt in between woke nobody, so the
+      wait slept until the next 1 ms tick. With no worker the wait is a
+      WFI, and an interrupt between the check and the WFI did the same:
+      its handler ran first, and the WFI then slept until the tick.
+    - **A yield.** With a worker alive, a task waits one priority up, so
+      the interrupt that ends its wait switches to it at once. Lowering
+      its priority again yields, and FreeRTOS puts it behind the other
+      tasks of its priority. The next of them can then keep the CPU until
+      the next tick. That happened when the interrupt came before the
+      task blocked, and with two workers it happened on almost every wake.
+    - **Test.** `event_wake.goose`, with `event_wake.h`. The header
+      restarts a 1 ms event timer at a chosen offset after SysTick wraps.
+      Both run off the same PLL, so the offset holds. The program sweeps
+      the offset over the millisecond in 2 µs steps, and over its first
+      and last 10 µs in 25 ns steps (with no worker, the first 5 µs in
+      10 ns steps). At each offset it takes 20 events and counts those it
+      got more than 500 µs after their timestamp, with no worker, one
+      spinning worker and two. Late wakes in the last 20 µs before the
+      tick are counted apart: there the program has its event, and the
+      tick gives the CPU to a worker for a time slice before the program
+      reads the clock. Each column below is the same probe, built with
+      that version of the port
+      ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184616Z-h7-goose-eddd854-event-wake-main-busy2),
+      [gap fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184826Z-h7-goose-d71528e-event-wake-gap-fix-busy2),
+      [both fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184404Z-h7-goose-e4f2653-event-wake-unboost)):
 
-     | Late wakes | main | gap fixed | both fixed |
-     |---|---|---|---|
-     | No worker (20,000 events) | 100 | 0 | 0 |
-     | One worker (26,000 events) | 1,244 | 766 | 0 |
-     | Two workers (26,000 events) | 11,399 | 10,993 | 0 |
-     | Apart: one worker, just before the tick | 1,281 | 1,018 | 0 |
-     | Apart: two workers, just before the tick | 501 | 501 | 1,120 |
+        | Late wakes | main | gap fixed | both fixed |
+        |---|---|---|---|
+        | No worker (20,000 events) | 100 | 0 | 0 |
+        | One worker (26,000 events) | 1,244 | 766 | 0 |
+        | Two workers (26,000 events) | 11,399 | 10,993 | 0 |
+        | Apart: one worker, just before the tick | 1,281 | 1,018 | 0 |
+        | Apart: two workers, just before the tick | 501 | 501 | 1,120 |
 
-     - **No worker.** Main's came with the event 0.44 to 0.60 µs after
-       the tick, at 16 of the 500 fine offsets.
-     - **One worker.** Main's came 1.47 to 4.98 µs after the tick. With
-       the gap fixed, 3.31 to 5.26 µs after it.
-     - **Two workers.** On main, 4,957 of the 5,000 events in the first
-       half of the millisecond came late, by up to 2,001 µs. Later in
-       the millisecond, a wait until the next tick is under 500 µs and
-       isn't counted.
-   - **The trace.** With the gap fixed, a trace of the port's wait
-     ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T182632Z-h7-goose-b5ba07f-event-wake-trace))
-     showed the rest. The interrupt came after the task had armed its
-     wait and before its check. So the check found nothing, and
-     `ulTaskNotifyTake` returned at once. Lowering the priority then
-     switched to the spinner, and the task found its event at the next
-     tick, 998 µs late.
-   - **Fix.** The wait is armed before the check (`IRQ_WAIT`), so an
-     interrupt in between ends the sleep that follows: the task's
-     notification stays pending, and the WFI is skipped if a handler
-     ran since the arming. The task comes back down from the waiting
-     priority in a critical section, where the yield is dropped unless
-     another waiter is ready above it (`unboost`). `uart_read`,
-     `can_send` and `can_receive` wait the same way and have the same
-     fix.
-   - **Just before the tick.** With one worker there are no late wakes
-     there now, and with two there are more: 1,120 against 501, with the
-     event 2.1 to 5.0 µs before the tick. A hypothesis, from reading
-     FreeRTOS: on main, the yield after a wake handed the CPU to a
-     worker only until that tick, so those wakes weren't late. Now the
-     task keeps the CPU, and the tick hands it to the next worker for a
-     whole time slice. With one worker, the next in turn at the tick is
-     the task itself.
-   - **The ESP32s.** Their `event_wait` has no such gap. An event gives
-     a binary semaphore, which stays given, so one that comes between
-     the check and the take ends the take at once. Their waits don't
-     change priority, so there's no yield to drop. With a busy worker,
-     a wake waits for the worker's time slice instead (item 7 in the
-     list below).
-   - **Cost.** Three full suites, 5 boots each, built in the same
-     folder, with only the port's two files changed: main's, the gap
-     fixed alone, and both fixes
-     ([main's](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T185015Z-h7-goose-e4f2653-event-wait-main-port),
-     [gap fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T185132Z-h7-goose-e4f2653-event-wait-gap-fix-port),
-     [both](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184857Z-h7-goose-e4f2653-event-wait-fix)).
-     Every check matched in every boot.
-     - **`timer_busy_wake`.** None of main's 5,000 wakes came late this
-       time. With the gap fixed alone, 500 of boot 1's 1,000 did, every
-       other one, 998 µs late: the yield above. With both fixes, none
-       did. The wakes on time got slower: the median went from 4 to
-       5 µs and the mean from 4.23 to 4.96. Main's boot medians were 4,
-       5, 4, 4 and 4, and with both fixes 5 in every boot. With the gap
-       fixed alone, boots 2 to 5 had 5, 4, 5 and 5. A hypothesis: arming
-       the wait before each check, a critical section and a search of
-       the slots, is on the path from the interrupt to the program.
-     - **`spawn_wait` and `fault_contained`: 29% faster** (453 to 320 µs,
-       478 to 343). That's where `memset` landed, as measured in
-       [Optimizations](optimizations.md#2-queues-the-runtimes-locks): at
-       `0x08009ccc` on main and `0x08009d3c` with the gap fixed alone,
-       4 bytes past an 8-byte boundary, and at `0x08009da8`, on one, with
-       both. It isn't this fix.
-     - **`scale_1w`, `scale_2w` and `scale_4w`: 0.5%, 1.0% and 1.9%
-       faster**, and unchanged with the gap fixed alone. They spawn
-       workers, so `memset` may account for it too. Not measured.
-     - **`queue_2000`: 2.2% slower** (4,368 to 4,465 µs). With the gap
-       fixed alone it was 2.9% faster (4,242). It doesn't wait on the
-       port's interrupts, so where code landed is the likely cause. Not
-       measured.
-     - **`clock_1000`: 0.4% slower** (751 to 754 µs), and unchanged with
-       the gap fixed alone. **`pingpong`'s mean** went from 10.84 to
-       11.02 µs (11.12 with the gap fixed alone). Every other median is
-       within 0.11% of main's.
-     - **Memory.** After `queue_2000`, a finished worker (16.5 KB) was
-       held in all 5 boots, and in none on main or with the gap fixed
-       alone. That's the race in item 2. The locks' run, built from the
-       same code as main, held it in 5 of 5 too. The image grew by 216
-       bytes of flash (56,668 to 56,884), and static RAM stayed at
-       53,588.
-     - **Checks**
-       ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T194559Z-h7-goose-0b52e83-event-wait-checks)).
-       - **Conformance:** 22 of 22 pass in Renode, as on main's port in
-         the same emulator. On the board, the three samples it reached
-         passed, before the ST-Link stopped answering between
-         back-to-back flashes.
-       - **`sync_stress`, on the board:** it passes. None of the 60
-         timed waits ended early, and the latest ended 1,001 µs after
-         its deadline. Renode can't run it, on main's port either: the
-         port's clock counts with the DWT, which Renode doesn't model.
+        - **No worker.** Main's came with the event 0.44 to 0.60 µs after
+          the tick, at 16 of the 500 fine offsets.
+        - **One worker.** Main's came 1.47 to 4.98 µs after the tick. With
+          the gap fixed, 3.31 to 5.26 µs after it.
+        - **Two workers.** On main, 4,957 of the 5,000 events in the first
+          half of the millisecond came late, by up to 2,001 µs. Later in
+          the millisecond, a wait until the next tick is under 500 µs and
+          isn't counted.
+
+    - **The trace.** With the gap fixed, a trace of the port's wait
+      ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T182632Z-h7-goose-b5ba07f-event-wake-trace))
+      showed the rest. The interrupt came after the task had armed its
+      wait and before its check. So the check found nothing, and
+      `ulTaskNotifyTake` returned at once. Lowering the priority then
+      switched to the spinner, and the task found its event at the next
+      tick, 998 µs late.
+    - **Fix.** The wait is armed before the check (`IRQ_WAIT`), so an
+      interrupt in between ends the sleep that follows: the task's
+      notification stays pending, and the WFI is skipped if a handler
+      ran since the arming. The task comes back down from the waiting
+      priority in a critical section, where the yield is dropped unless
+      another waiter is ready above it (`unboost`). `uart_read`,
+      `can_send` and `can_receive` wait the same way and have the same
+      fix.
+    - **Just before the tick.** With one worker there are no late wakes
+      there now, and with two there are more: 1,120 against 501, with the
+      event 2.1 to 5.0 µs before the tick. A hypothesis, from reading
+      FreeRTOS: on main, the yield after a wake handed the CPU to a
+      worker only until that tick, so those wakes weren't late. Now the
+      task keeps the CPU, and the tick hands it to the next worker for a
+      whole time slice. With one worker, the next in turn at the tick is
+      the task itself.
+    - **The ESP32s.** Their `event_wait` has no such gap. An event gives
+      a binary semaphore, which stays given, so one that comes between
+      the check and the take ends the take at once. Their waits don't
+      change priority, so there's no yield to drop. With a busy worker,
+      a wake waits for the worker's time slice instead (item 7 in the
+      list below).
+    - **Cost.** Three full suites, 5 boots each, built in the same
+      folder, with only the port's two files changed: main's, the gap
+      fixed alone, and both fixes
+      ([main's](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T185015Z-h7-goose-e4f2653-event-wait-main-port),
+      [gap fixed](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T185132Z-h7-goose-e4f2653-event-wait-gap-fix-port),
+      [both](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T184857Z-h7-goose-e4f2653-event-wait-fix)).
+      Every check matched in every boot.
+        - **`timer_busy_wake`.** None of main's 5,000 wakes came late this
+          time. With the gap fixed alone, 500 of boot 1's 1,000 did, every
+          other one, 998 µs late: the yield above. With both fixes, none
+          did. The wakes on time got slower: the median went from 4 to
+          5 µs and the mean from 4.23 to 4.96. Main's boot medians were 4,
+          5, 4, 4 and 4, and with both fixes 5 in every boot. With the gap
+          fixed alone, boots 2 to 5 had 5, 4, 5 and 5. A hypothesis: arming
+          the wait before each check, a critical section and a search of
+          the slots, is on the path from the interrupt to the program.
+        - **`spawn_wait` and `fault_contained`: 29% faster** (453 to 320 µs,
+          478 to 343). That's where `memset` landed, as measured in
+          [Optimizations](optimizations.md#2-queues-the-runtimes-locks): at
+          `0x08009ccc` on main and `0x08009d3c` with the gap fixed alone,
+          4 bytes past an 8-byte boundary, and at `0x08009da8`, on one, with
+          both. It isn't this fix.
+        - **`scale_1w`, `scale_2w` and `scale_4w`: 0.5%, 1.0% and 1.9%
+          faster**, and unchanged with the gap fixed alone. They spawn
+          workers, so `memset` may account for it too. Not measured.
+        - **`queue_2000`: 2.2% slower** (4,368 to 4,465 µs). With the gap
+          fixed alone it was 2.9% faster (4,242). It doesn't wait on the
+          port's interrupts, so where code landed is the likely cause. Not
+          measured.
+        - **`clock_1000`: 0.4% slower** (751 to 754 µs), and unchanged with
+          the gap fixed alone. **`pingpong`'s mean** went from 10.84 to
+          11.02 µs (11.12 with the gap fixed alone). Every other median is
+          within 0.11% of main's.
+        - **Memory.** After `queue_2000`, a finished worker (16.5 KB) was
+          held in all 5 boots, and in none on main or with the gap fixed
+          alone. That's the race in item 2. The locks' run, built from the
+          same code as main, held it in 5 of 5 too. The image grew by 216
+          bytes of flash (56,668 to 56,884), and static RAM stayed at
+          53,588.
+        - **Checks**
+          ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261130T194559Z-h7-goose-0b52e83-event-wait-checks)).
+            - **Conformance:** 22 of 22 pass in Renode, as on main's port in
+              the same emulator. On the board, the three samples it reached
+              passed, before the ST-Link stopped answering between
+              back-to-back flashes.
+            - **`sync_stress`, on the board:** it passes. None of the 60
+              timed waits ended early, and the latest ended 1,001 µs after
+              its deadline. Renode can't run it, on main's port either: the
+              port's clock counts with the DWT, which Renode doesn't model.
+
 9. **`delay_ms` could return early on the ESP32s (fixed).** Section
    7's probe, `tests/stress/clock_costs.goose`, times `delay_ms(50)`
    with `micros()`. On the WROOM it came back after 49,770 µs in one run
@@ -806,41 +812,41 @@ the ESP32 port.
    (`components/microgoose/mg_hal.c`), and FreeRTOS counts the tick
    already under way as the first, so a wait could be up to a tick short.
    The H7's `delay_ms` waits on its cycle counter, and took 50,000 µs.
-   - **Test.** `tests/stress/delay_early.goose` times 5,700 `delay_ms`
-     calls of 1, 2, 10 and 50 ms with `micros()`: started at every point
-     in the tick, back to back as in a loop, and from a worker
-     ([runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261202T024306Z-esp32-goose-4ae2230-delay-early)).
-     Before the fix, 3,696 came back early on the S3 and 3,005 on the
-     WROOM. A 1 ms wait ended after as little as 9 µs on the S3 and 12
-     on the WROOM, and a 50 ms wait after 49,516 and 49,812. Back to
-     back, all 2,400 were early on the S3 and all but one on the WROOM.
-     From a worker, 98 of 100 waits of 10 ms were, the shortest after
-     9,036 and 9,035 µs.
-   - **Fix.** `delay_ms` takes the wait's end from the clock `micros()`
-     reads, blocks in `vTaskDelay` for the whole ticks, so other tasks
-     run, and waits out what is left, under a tick, on that clock. None
-     of the 5,700 is early on either board. The shortest 1 ms wait took
-     1,001 µs on the S3 and 1,000 on the WROOM, and the shortest 50 ms
-     wait 50,001 and 50,000. The longest waits are where they were: the
-     fix only adds to a wait that would have been short. On the main
-     thread a wait could already run up to 0.51 ms over on the S3 and
-     0.79 ms on the WROOM, before and after. The cause wasn't looked
-     into.
-   - **Cost.** The end of a wait that `vTaskDelay` would have cut short
-     is spun. The probe measures the time a core isn't idle during a
-     wait, from the cycles each core's idle task ran: 4 to 12 µs a call
-     before. After, 25 to 125 µs with the calls spread over the tick,
-     and 112 to 321 µs back to back, whatever the wait's length. In a
-     loop of `delay_ms(1)` that is 27% of the wait on the S3 and 14% on
-     the WROOM; in a loop of `delay_ms(50)`, 0.6% and 0.2%. Such a loop
-     also turns a little slower, since a wait no longer ends on the
-     tick before its time: a turn of `delay_ms(1)` went from 997 to
-     1,005 µs on the S3 and from 999 to 1,009 on the WROOM.
-   - **Checks.** `clock_costs` passes on both boards: its `delay_ms(50)`
-     took 50,005 µs on the S3 and 50,169 on the WROOM. Conformance: all
-     24 samples that run on the S3 pass, and all 21 on the WROOM. The H7
-     has its own `delay_ms`, which the fix doesn't touch, and wasn't
-     run: its ST-Link wasn't answering.
+    - **Test.** `tests/stress/delay_early.goose` times 5,700 `delay_ms`
+      calls of 1, 2, 10 and 50 ms with `micros()`: started at every point
+      in the tick, back to back as in a loop, and from a worker
+      ([runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261202T024306Z-esp32-goose-4ae2230-delay-early)).
+      Before the fix, 3,696 came back early on the S3 and 3,005 on the
+      WROOM. A 1 ms wait ended after as little as 9 µs on the S3 and 12
+      on the WROOM, and a 50 ms wait after 49,516 and 49,812. Back to
+      back, all 2,400 were early on the S3 and all but one on the WROOM.
+      From a worker, 98 of 100 waits of 10 ms were, the shortest after
+      9,036 and 9,035 µs.
+    - **Fix.** `delay_ms` takes the wait's end from the clock `micros()`
+      reads, blocks in `vTaskDelay` for the whole ticks, so other tasks
+      run, and waits out what is left, under a tick, on that clock. None
+      of the 5,700 is early on either board. The shortest 1 ms wait took
+      1,001 µs on the S3 and 1,000 on the WROOM, and the shortest 50 ms
+      wait 50,001 and 50,000. The longest waits are where they were: the
+      fix only adds to a wait that would have been short. On the main
+      thread a wait could already run up to 0.51 ms over on the S3 and
+      0.79 ms on the WROOM, before and after. The cause wasn't looked
+      into.
+    - **Cost.** The end of a wait that `vTaskDelay` would have cut short
+      is spun. The probe measures the time a core isn't idle during a
+      wait, from the cycles each core's idle task ran: 4 to 12 µs a call
+      before. After, 25 to 125 µs with the calls spread over the tick,
+      and 112 to 321 µs back to back, whatever the wait's length. In a
+      loop of `delay_ms(1)` that is 27% of the wait on the S3 and 14% on
+      the WROOM; in a loop of `delay_ms(50)`, 0.6% and 0.2%. Such a loop
+      also turns a little slower, since a wait no longer ends on the
+      tick before its time: a turn of `delay_ms(1)` went from 997 to
+      1,005 µs on the S3 and from 999 to 1,009 on the WROOM.
+    - **Checks.** `clock_costs` passes on both boards: its `delay_ms(50)`
+      took 50,005 µs on the S3 and 50,169 on the WROOM. Conformance: all
+      24 samples that run on the S3 pass, and all 21 on the WROOM. The H7
+      has its own `delay_ms`, which the fix doesn't touch, and wasn't
+      run: its ST-Link wasn't answering.
 
 ## What the baseline points to, largest gap first
 

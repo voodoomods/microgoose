@@ -18,7 +18,8 @@ lands in bench/results/<run id>/:
     config/       the build configuration files as they were used
     boot<N>.txt   each boot's console as received (the home directory
                   shown as ~ here and in every saved file)
-    samples.json  every value each boot printed, per benchmark
+    samples.json  every value each boot printed, per benchmark, and what
+                  shows that console bytes were lost ("damage", see parse)
     summary.json  statistics per benchmark (bench/stats.py)
 
 docs/benchmarks/methodology.md says what each benchmark measures.
@@ -151,7 +152,21 @@ def scrub(text: str) -> str:
 
 
 LINE = re.compile(r"^@(meta|v|check|heap|done)\b ?(.*)$")
-SIZE = re.compile(r"(RAM|Flash):\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d+) bytes\)")
+# What a boot is counted against. The console doesn't say how many samples
+# are coming, so the harness has to know: each benchmark's count, from the
+# suite's parameters (REPS, PING_ROUNDS * 5, SPAWN_N, TIMER_TICKS and FAULT_N
+# in bench/goose/bench.goose, the same in every implementation; a test holds
+# this table to that file), the one unit, and the values a line holds.
+TIMERS = ("timer_idle_gap", "timer_idle_wake", "timer_busy_gap", "timer_busy_wake")
+COUNTS = {**dict.fromkeys(("clock_1000", "crc32", "heapsort", "mandel_f64", "mandel_f32",
+                           "matmul_f32", "queue_2000", "scale_1w", "scale_2w", "scale_4w",
+                           "scale_main"), 15),
+          "pingpong": 1000, "spawn_wait": 50, **dict.fromkeys(TIMERS, 1000),
+          "fault_contained": 20}
+UNITS = ("us",)
+PER_LINE = 20
+INT = re.compile(r"-?\d+")
+SIZE =re.compile(r"(RAM|Flash):\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d+) bytes\)")
 
 
 def git(*args) -> str:
@@ -537,9 +552,28 @@ def capture(target: str, elf: Path, seconds: float, program: bool) -> str:
 
 
 def parse(raw: str) -> dict:
-    """A boot's protocol lines: meta, samples per benchmark, checks, heap."""
-    out = {"meta": {}, "samples": {}, "unit": {}, "check": {}, "heap": {}, "done": False}
-    for line in raw.replace("\r\n", "\n").split("\n"):
+    """A boot's protocol lines: meta, samples per benchmark, checks, heap.
+
+    "damage" lists what shows that console bytes were lost on the way, and
+    is empty for a boot that arrived whole:
+
+    - a protocol line that isn't one the suite prints. A `@v` line counts
+      only if it names a benchmark in COUNTS, has a unit in UNITS and holds
+      1 to PER_LINE integers. Any other gives no samples, so a cut line
+      never becomes a benchmark of its own;
+    - a benchmark with samples and no `@check` line;
+    - a benchmark whose samples aren't as many as COUNTS says. A timer's
+      missed ticks (its `@check`) give no samples, so it may be short by
+      that many. A benchmark with no samples and no `@check` wasn't run, or
+      the boot ended before it, and isn't counted.
+
+    A lost piece that leaves whole lines and the right counts isn't seen:
+    a digit gone from inside one value, or a benchmark that left no line at
+    all, its `@check` included.
+    """
+    out = {"meta": {}, "samples": {}, "unit": {}, "check": {}, "heap": {}, "done": False,
+           "damage": []}
+    for no, line in enumerate(raw.replace("\r\n", "\n").split("\n"), 1):
         m = LINE.match(line.strip())
         if not m:
             continue
@@ -548,13 +582,31 @@ def parse(raw: str) -> dict:
             out["done"] = True
         elif kind == "meta" and rest:
             out["meta"][rest[0]] = " ".join(rest[1:])
-        elif kind == "v" and len(rest) >= 2:
+        elif (kind == "v" and len(rest) >= 2 and rest[0] in COUNTS and rest[1] in UNITS
+              and 1 <= len(rest) - 2 <= PER_LINE and all(INT.fullmatch(x) for x in rest[2:])):
             out["unit"][rest[0]] = rest[1]
             out["samples"].setdefault(rest[0], []).extend(int(x) for x in rest[2:])
         elif kind == "check" and len(rest) >= 2:
             out["check"][rest[0]] = rest[1]
-        elif kind == "heap" and len(rest) >= 2:
+        elif kind == "heap" and len(rest) >= 2 and INT.fullmatch(rest[1]):
             out["heap"][rest[0]] = int(rest[1])
+        else:
+            text = line.strip()
+            out["damage"].append(f"line {no}: not a line the suite prints: "
+                                 f"{text if len(text) <= 60 else text[:60] + '...'}")
+    for name, want in COUNTS.items():
+        # the timers' check is under the timer's name: timer_idle for timer_idle_gap
+        group = name.rsplit("_", 1)[0] if name in TIMERS else name
+        check, got = out["check"].get(group), len(out["samples"].get(name, []))
+        if check is None and not got:
+            continue
+        if check is None:
+            out["damage"].append(f"{name}: no @check line")
+        least = max(0, want - int(check)) if name in TIMERS and (check or "").isdigit() else want
+        if got < least:
+            out["damage"].append(f"{name}: {got} samples, {least - got} short of {least}")
+        elif got > want:
+            out["damage"].append(f"{name}: {got} samples, {got - want} more than {want}")
     return out
 
 
@@ -650,13 +702,16 @@ def main():
         p = parse(raw)
         boots.append(p)
         print(f"boot {b + 1}: {len(p['samples'])} benchmarks, "
-              f"{'complete' if p['done'] else 'INCOMPLETE'}", flush=True)
+              f"{'INCOMPLETE' if not p['done'] else 'DAMAGED' if p['damage'] else 'complete'}",
+              flush=True)
+        for d in p["damage"]:
+            print(f"  {d}", flush=True)
     (out / "samples.json").write_text(json.dumps(boots, indent=1), encoding="utf-8")
     summary = stats.summarize(boots)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(stats.table(summary))
     print(f"\nresults: {out.relative_to(ROOT)}")
-    if not all(p["done"] for p in boots):
+    if not all(p["done"] and not p["damage"] for p in boots):
         sys.exit(1)
 
 

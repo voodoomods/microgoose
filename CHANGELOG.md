@@ -24,6 +24,16 @@
   holds five finished workers' stacks at once, 81 KB, where it held one,
   until the idle task frees them. `tests/stress/worker_globals.goose`,
   `low_heap.goose` and `heap_needs.goose` are new.
+- `bench/run.py` notices a boot whose console lost bytes on the way to
+  the host. It took a cut sample line at face value: in one run a piece
+  of a `timer_idle_gap` line became a benchmark named `ti000`, and the
+  boot was reported complete with 826 of its 1,000 samples. Now a sample
+  line counts only if it names one of the suite's benchmarks, has the
+  unit `us` and holds 1 to 20 integers, and every benchmark of a boot is
+  counted against what the suite prints. Such a boot is printed as
+  `DAMAGED` with what was found, `samples.json` keeps that under
+  `damage`, and the run exits with an error. No published run is
+  affected: of the 826 stored boots, only that one fails.
 - On the ESP32s, timer ticks and pin events reach a waiting program
   sooner and more evenly. `timer_every()` runs on the chip's
   general-purpose timers and stamps each tick in its interrupt, 2 µs
@@ -122,24 +132,25 @@
 - Spawning a worker is faster on the ESP32-S3 and the STM32H7. Each
   worker starts with a zeroed copy of all the program's globals (37,136
   bytes in the benchmark), and the globals it uses are then copied in.
-  - On the S3, ESP-IDF put a block that size in PSRAM, where zeroing it
-    took 1.1 ms. A worker's globals now come from internal RAM while
-    64 KB of it stays free, as data stacks do.
-  - On the H7, the port has its own `memset`, which writes 4 bytes at a
-    time where newlib-nano's wrote one. It also fills each new task's
-    stack.
+    - On the S3, ESP-IDF put a block that size in PSRAM, where zeroing it
+      took 1.1 ms. A worker's globals now come from internal RAM while
+      64 KB of it stays free, as data stacks do.
+    - On the H7, the port has its own `memset`, which writes 4 bytes at a
+      time where newlib-nano's wrote one. It also fills each new task's
+      stack.
 
-  `spawn_wait` now takes 0.146 of its time on the S3 and 0.325 on the
-  H7, and `fault_contained` 0.204 and 0.372. The WROOM has no PSRAM, and
-  its code is the same: its `spawn_wait` went from 275 to 279 µs, within
-  the spread between its builds. `tests/stress/spawn_costs.goose` times
-  a spawn's parts and checks `memset`.
+    `spawn_wait` now takes 0.146 of its time on the S3 and 0.325 on the
+    H7, and `fault_contained` 0.204 and 0.372. The WROOM has no PSRAM, and
+    its code is the same: its `spawn_wait` went from 275 to 279 µs, within
+    the spread between its builds. `tests/stress/spawn_costs.goose` times
+    a spawn's parts and checks `memset`.
 
-  On the WROVER-E (a classic ESP32 with PSRAM), the probe's spawn went
-  from 2,287 to 297 µs. The benchmark's didn't change (2,330.5 to
-  2,326): with 96 KB of data stacks for main, internal RAM had no room
-  for the globals above the 64 KB kept free, so they still went to
-  PSRAM.
+    On the WROVER-E (a classic ESP32 with PSRAM), the probe's spawn went
+    from 2,287 to 297 µs. The benchmark's didn't change (2,330.5 to
+    2,326): with 96 KB of data stacks for main, internal RAM had no room
+    for the globals above the 64 KB kept free, so they still went to
+    PSRAM.
+
 - Queue messages take their nodes from a cache (`mg_qnode.c`) on every
   board, in place of `malloc` and `free`, for nodes up to 128 bytes. The
   cache takes 512-byte chunks as it needs them, 8 at most (4 KB), and
@@ -397,9 +408,9 @@ The first release.
 
 - The `microgoose` command: `new`, `build`, `run`, `flash`, `monitor` and `setup`.
 - Targets:
-  - `s3`: ESP32-S3
-  - `esp32`: ESP32 WROOM-32 and WROVER-E
-  - `h7`: STM32H743
+    - `s3`: ESP32-S3
+    - `esp32`: ESP32 WROOM-32 and WROVER-E
+    - `h7`: STM32H743
 - Goose v2026.4, downloaded on first use and verified by SHA-256.
 - Data-stack overflow guards: hardware watchpoints on the ESP32s, MPU regions
   on the STM32H7, and canaries for any stacks beyond those.
