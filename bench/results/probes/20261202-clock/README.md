@@ -9,7 +9,10 @@ MAC addresses, from the upload's output, as `xx:xx:xx:xx:xx:xx`.
 | build | commit | built from |
 |---|---|---|
 | `main` | `365c0d6` | worktree `clock-main` |
-| `after` | `6df7348`, the change | worktree `clock-work` |
+| `after` | `6df7348`, the change; for the logs without `-v1`, `9594ece`, main with the change merged: the same port code but for a comment | worktree `clock-work` |
+| `after-first-call`, `after-first-inline` | `9594ece` with `first_version.py call` or `inline` | the same |
+| `after-first-inline-sra` | `after-first-inline` with `-fno-tree-sra -fno-ipa-sra` taken out of `ports/stm32h7/platformio.ini` | the same |
+| `after-struct-call`, `after-struct-inline` | `9594ece` with `struct_time.py call` or `inline` | the same |
 
 The two worktree paths have the same length, which `abort_records`'
 numbers depend on. Both builds of `clock_costs` were built from
@@ -32,11 +35,19 @@ The programs:
     read before it and the one after, which is right on the H7, where
     both read one clock. On the ESP32s the two start a constant apart, so
     there the check failed at every read (`bad_clock_gettime`).
-  - `clock_costs-<board>-main.log`: its last version (`b134178`), on the
-    ESP32s. The check takes how far apart the two clocks are at its start
-    (`micros_ahead_us`) and holds them to it within 3 µs. The H7 didn't
-    run this version: its ST-Link stopped answering after the runs above.
-    The H7's `-v1` logs have every other line of it.
+  - The logs without `-v1`: its last version (`b134178`). The check
+    takes how far apart the two clocks are at its start
+    (`micros_ahead_us`) and holds them to it within 3 µs. The ESP32s ran
+    it on main. The H7's ST-Link stopped answering after the `-v1` runs,
+    so the H7 ran it later, after the change was merged, on main
+    (`365c0d6`) and on `9594ece`.
+- `first_version.py`: an experiment. It puts back the change's first
+  version, which wasn't committed: the read builds the time in a struct
+  and returns it, from a called function (`call`) or an inline one
+  (`inline`).
+- `struct_time.py`: an experiment. The change's read, with its three
+  numbers put in a struct by a function that is called (`call`) or
+  inline (`inline`).
 - `sync_stress.goose`, `qnode_stress.goose`, `spawn_costs.goose`,
   `pingpong_costs.goose`, `abort_records.goose`, `spawn_reclaim.goose`,
   `region_shrink.goose`: as in sections 2 to 6, on the H7.
