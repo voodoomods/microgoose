@@ -878,7 +878,17 @@ the ESP32 port.
    keeps the time as seconds, microseconds and cycles, and a read makes
    one 32-bit division: `clock_1000` takes 0.169 of its time, and 0.52 of
    C's.
-7. Timer wake-ups on the ESP32s, idle and busy.
+7. Timer wake-ups on the ESP32s, idle and busy. Done: see
+   [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s).
+   `timer_every()` was an `esp_timer`, whose task stamped a tick 10 to
+   11 µs after it was due and then woke the program on the other core. It
+   is a hardware timer now, stamped in its interrupt on the program's
+   core: from due to the program having it, a tick takes 12 µs on the S3
+   and 14 on the WROOM, against 23 and 28. A worker on the program's core
+   held every tick up by as much as a time slice; `event_wait()` now
+   moves that worker to the idle core at the first late event.
+   `timer_busy_wake` went from 574 µs to 10 on the S3, and
+   `timer_idle_wake` is 1.25 times C's on the S3 and 1.10 on the WROOM.
 8. The WROOM's memory rules: one data-stack size for every stack, and 64 KB
    held back for ESP-IDF.
 

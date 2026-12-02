@@ -8,10 +8,12 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "freertos/timers.h"
+#include "freertos/idf_additions.h"
 #include "hal/gpio_ll.h"
 #include "esp_twai.h"
 #include "esp_twai_onchip.h"
 #include "driver/gpio.h"
+#include "driver/gptimer.h"
 #include "driver/rmt_tx.h"
 #include "driver/ledc.h"
 #if !SOC_LEDC_SUPPORT_FADE_STOP
@@ -763,8 +765,13 @@ void mg_spi_close(int32_t bus) {
    Goose has no runtime function pointers, so no Goose code runs in an
    interrupt. The ISR (in IRAM, so flash writes don't hold it up) stamps
    each edge with esp_timer's microseconds and queues it; event_wait()
-   hands events to the program in order. Timers are esp_timer periodic
-   timers whose callbacks (in the esp_timer task) queue the same way. A
+   hands events to the program in order. Timers are hardware timers
+   (GPTimer, one each, counting microseconds) whose alarm interrupts stamp
+   and queue the same way. A timer's interrupt is taken on the core of the
+   task that started it, which is the core of the task waiting when the
+   program itself starts it and waits: the program then has the tick 12
+   to 14 us after it was due, against 23 to 28 through esp_timer, whose
+   callbacks run in a task on core 0 (tests/stress/timer_wake.goose). A
    full queue drops new events and counts them. Each pin also counts its
    edges, queue or not. Each edge costs the ISR 2-4 us: a pin edging at
    500 kHz starved the S3 into its interrupt watchdog, and 350 kHz hung the
@@ -777,13 +784,17 @@ void mg_spi_close(int32_t bus) {
 #define EV_TIMER_BASE 1000
 #define EV_STORM_US 10000
 #define EV_STORM_EDGES 1000
-typedef struct { int64_t us; int16_t src; int8_t level; } ev_t;
+/* `kept`: what the interrupt saw as it queued the event. Bit 0 is set if
+   the interrupt's core kept its task: no task of a lower priority was
+   running there for the waiting task to take the core from. The other
+   bits are that core's number. ev_hand_over() reads it. */
+typedef struct { int64_t us; int16_t src; int8_t level; uint8_t kept; } ev_t;
 typedef struct { int64_t count, last_us, win_us; uint32_t win_n, debounce_us; uint8_t edges; } watch_t;
 static ev_t s_ev[EV_QUEUE];
 static volatile uint32_t s_ev_head, s_ev_tail;
 static volatile int64_t s_ev_dropped;
 static watch_t s_watch[SOC_GPIO_PIN_COUNT];
-static esp_timer_handle_t s_timer[EV_TIMERS];
+static gptimer_handle_t s_timer[EV_TIMERS];
 static portMUX_TYPE s_ev_mux = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_ev_sem;
 static _lock_t s_ev_lock;
@@ -796,9 +807,12 @@ static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseTyp
     uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
     if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
     uint32_t next = (s_ev_head + 1) % EV_QUEUE;
-    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level };
+    BaseType_t w = pdFALSE;
+    xSemaphoreGiveFromISR(s_ev_sem, &w);           /* callers hold s_ev_mux: the waiter sees the event whole */
+    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level,
+                              (uint8_t)((unsigned)xPortGetCoreID() << 1 | (w == pdFALSE)) };
     s_ev_head = next;
-    xSemaphoreGiveFromISR(s_ev_sem, woken);
+    if (w) *woken = pdTRUE;
 }
 
 static IRAM_ATTR void pin_isr(void *arg) {
@@ -879,17 +893,27 @@ int64_t mg_pin_count(int32_t pin) {
     return n;
 }
 
-static void timer_cb(void *arg) {
+static IRAM_ATTR bool timer_cb(gptimer_handle_t t, const gptimer_alarm_event_data_t *e, void *arg) {
+    (void)t; (void)e;
     int k = (int)(intptr_t)arg;
     BaseType_t woken = pdFALSE;
     int64_t us = esp_timer_get_time();
-    portENTER_CRITICAL(&s_ev_mux);
+    portENTER_CRITICAL_ISR(&s_ev_mux);
     ev_push(EV_TIMER_BASE + k, 1, us, s_timer_on[k], &woken);
-    portEXIT_CRITICAL(&s_ev_mux);
+    portEXIT_CRITICAL_ISR(&s_ev_mux);
+    return woken == pdTRUE;
+}
+
+/* Stops and frees a timer that got as far as `stage`: 1 made, 2 enabled,
+   3 started. */
+static void timer_free(gptimer_handle_t t, int stage) {
+    if (stage >= 3) gptimer_stop(t);
+    if (stage >= 2) gptimer_disable(t);
+    gptimer_del_timer(t);
 }
 
 int32_t mg_timer_every(int32_t period_us) {
-    if (period_us < 100) return -1;              /* esp_timer's task can't keep up below that */
+    if (period_us < 100) return -1;              /* an interrupt each period: the H7's limit too */
     int32_t got = -1;
     _lock_acquire(&s_ev_lock);
     ev_init();
@@ -898,15 +922,24 @@ int32_t mg_timer_every(int32_t period_us) {
         portENTER_CRITICAL(&s_ev_mux);
         s_timer_on[k] = 1;
         portEXIT_CRITICAL(&s_ev_mux);
-        esp_timer_create_args_t a = { .callback = timer_cb, .arg = (void *)(intptr_t)k,
-                                      .dispatch_method = ESP_TIMER_TASK, .name = "mg_timer",
-                                      .skip_unhandled_events = true };
-        if (esp_timer_create(&a, &s_timer[k]) != ESP_OK) { s_timer[k] = NULL; break; }
-        if (esp_timer_start_periodic(s_timer[k], (uint64_t)period_us) != ESP_OK) {
-            esp_timer_delete(s_timer[k]);
-            s_timer[k] = NULL;
+        /* The count starts again at each alarm, so ticks stay a whole
+           number of periods apart however late an interrupt is taken. */
+        gptimer_config_t c = { .clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP,
+                               .resolution_hz = 1000000 };
+        gptimer_event_callbacks_t cb = { .on_alarm = timer_cb };
+        gptimer_alarm_config_t a = { .alarm_count = (uint64_t)period_us, .reload_count = 0,
+                                     .flags.auto_reload_on_alarm = true };
+        gptimer_handle_t t = NULL;
+        int stage = 0;
+        if (gptimer_new_timer(&c, &t) == ESP_OK) stage = 1;
+        if (stage == 1 && gptimer_register_event_callbacks(t, &cb, (void *)(intptr_t)k) == ESP_OK
+            && gptimer_set_alarm_action(t, &a) == ESP_OK && gptimer_enable(t) == ESP_OK) stage = 2;
+        if (stage == 2 && gptimer_start(t) == ESP_OK) stage = 3;
+        if (stage < 3) {                             /* no hardware timer free, or it wouldn't start */
+            if (stage) timer_free(t, stage);
             break;
         }
+        s_timer[k] = t;
         got = EV_TIMER_BASE + k;
         break;
     }
@@ -923,11 +956,75 @@ void mg_timer_stop(int32_t id) {
         s_timer_on[k] = 0;                         /* a callback running now queues nothing */
         ev_purge(EV_TIMER_BASE + k);
         portEXIT_CRITICAL(&s_ev_mux);
-        esp_timer_stop(s_timer[k]);
-        esp_timer_delete(s_timer[k]);
+        timer_free(s_timer[k], 3);
         s_timer[k] = NULL;
     }
     _lock_release(&s_ev_lock);
+}
+
+/* A task that waited for an event and didn't get its core when the event
+   came: a task of its priority was running there, and FreeRTOS lets that
+   one finish its time slice. If the other core is idle meanwhile, that
+   task could have been there all along, but FreeRTOS only moves a task to
+   an idle core at that core's tick, if the task isn't running at that
+   moment; and once this task waits again, the other task has this core
+   back. So every event comes up to a tick late, for as long as that lasts
+   (tests/stress/timer_wake.goose, `busy_on1`). Here the other core is
+   told to pick its next task now, while this task has this core, and
+   this task goes on only once it has, or after EV_HAND_US. The next
+   event finds this core idle. The other core took its task 6 to 35 us
+   after the wake was found late on the S3 and 7 to 51 on the ESP32, the
+   longest when it hadn't done so for a while; EV_HAND_US is twice that.
+   Two things say a task was in the way. The event is more than
+   EV_LATE_US old: one taken on an idle core reaches its task in 10 to
+   13 us. And its interrupt, if it was on this core, found a task there
+   it couldn't take the core from (`kept`). Age alone isn't enough: the
+   first event after a pause took 33 to 36 us on the ESP32 with nothing
+   else running, and in one build every event took 32
+   (docs/benchmarks/optimizations.md, section 8). An interrupt on the
+   other core can't tell what this core was doing, so there age decides.
+   So the interrupt's answer comes first (ev_in_the_way()), and the clock
+   is read only for a wake it doesn't clear: a read costs 0.6 to 0.9 us.
+   A try can still find nothing to hand over: the task in the way was
+   tied to this core, or is gone. It then waits its whole EV_HAND_US for
+   nothing, so the next try comes no sooner than EV_HAND_AGAIN_US later,
+   and twice as long after each try that fails as soon as it is allowed,
+   up to EV_HAND_AGAIN_MAX_US. `now` is the time the caller found the
+   wake late. */
+#define EV_LATE_US 30
+#define EV_HAND_US 100
+#define EV_HAND_AGAIN_US 10000
+#define EV_HAND_AGAIN_MAX_US 2560000
+static inline int ev_in_the_way(unsigned kept) {
+#if portNUM_PROCESSORS > 1
+    return (BaseType_t)(kept >> 1) != xPortGetCoreID() || (kept & 1);
+#else
+    (void)kept;
+    return 0;                               /* one core: nowhere to hand a task over to */
+#endif
+}
+static void ev_hand_over(int64_t now) {
+#if portNUM_PROCESSORS > 1
+    static int64_t not_before;              /* one task waits for events, as a rule */
+    static uint32_t again_us;
+    BaseType_t me = xPortGetCoreID();
+    if (now < not_before) return;
+    TaskHandle_t idle = xTaskGetIdleTaskHandleForCore(!me);
+    if (xTaskGetCurrentTaskHandleForCore(!me) != idle) return;
+    vPortYieldOtherCore(!me);
+    while (xTaskGetCurrentTaskHandleForCore(!me) == idle) {
+        if (esp_timer_get_time() - now >= EV_HAND_US) {
+            again_us = again_us && now - not_before < again_us
+                     ? (again_us < EV_HAND_AGAIN_MAX_US ? again_us * 2 : EV_HAND_AGAIN_MAX_US)
+                     : EV_HAND_AGAIN_US;
+            not_before = now + again_us;
+            return;
+        }
+    }
+    again_us = 0;
+#else
+    (void)now;
+#endif
 }
 
 int32_t mg_event_wait(int32_t timeout_ms) {
@@ -935,6 +1032,7 @@ int32_t mg_event_wait(int32_t timeout_ms) {
     ev_init();
     _lock_release(&s_ev_lock);
     int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    int waited = 0;
     for (;;) {
         int got = 0;
         portENTER_CRITICAL(&s_ev_mux);
@@ -944,11 +1042,18 @@ int32_t mg_event_wait(int32_t timeout_ms) {
             got = 1;
         }
         portEXIT_CRITICAL(&s_ev_mux);
-        if (got) return s_ev_last.src;
+        if (got) {
+            if (waited && ev_in_the_way(s_ev_last.kept)) {
+                int64_t now = esp_timer_get_time();
+                if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now);
+            }
+            return s_ev_last.src;
+        }
         int64_t left = until - esp_timer_get_time();
         if (left <= 0) return -1;
         TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
         xSemaphoreTake(s_ev_sem, t);
+        waited = 1;
     }
 }
 

@@ -1,0 +1,57 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 35371fe..bf44287 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -94,16 +94,31 @@ static uint8_t *mg_alloc_internal(size_t want) {
+ static int8_t s_has_psram = -1;     /* not yet known; any task may settle it */
+ #endif
+ 
++/* EXPERIMENT ONLY: where each worker's globals went. */
++#include "esp_memory_utils.h"
++static unsigned s_xg_int, s_xg_ext, s_xg_refused, s_xg_nofit;
++static volatile char s_xg_pad[864];
++void mg_globals_dump(void) {
++    printf("[mgg] internal %u psram %u rule_refused %u internal_calloc_failed %u pad %u\n",
++           s_xg_int, s_xg_ext, s_xg_refused, s_xg_nofit, (unsigned)sizeof s_xg_pad + s_xg_pad[0]);
++}
++
+ void *mg_globals_alloc(size_t n) {
+ #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+     if (s_has_psram < 0) s_has_psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+-    if (s_has_psram &&
+-        heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
+-        void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+-        if (p) return p;
++    if (s_has_psram) {
++        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + MG_INTERNAL_KEEP) {
++            void *p = heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++            if (p) { __atomic_fetch_add(&s_xg_int, 1, __ATOMIC_RELAXED); return p; }
++            __atomic_fetch_add(&s_xg_nofit, 1, __ATOMIC_RELAXED);
++        } else {
++            __atomic_fetch_add(&s_xg_refused, 1, __ATOMIC_RELAXED);
++        }
+     }
+ #endif
+-    return calloc(1, n);
++    void *q = calloc(1, n);
++    if (q && esp_ptr_external_ram(q)) __atomic_fetch_add(&s_xg_ext, 1, __ATOMIC_RELAXED);
++    return q;
+ }
+ 
+ /* Ticks to let the idle tasks run before a data stack is refused. */
+diff --git a/components/microgoose/mg_hal.c b/components/microgoose/mg_hal.c
+index cbe7dde..0ef0615 100644
+--- a/components/microgoose/mg_hal.c
++++ b/components/microgoose/mg_hal.c
+@@ -1229,6 +1229,10 @@ float mg_chip_temp_c(void) { return -273.0f; }     /* the classic ESP32 has none
+ #endif
+ 
+ uint32_t mg_random(void) { return esp_random(); }
+-int32_t mg_free_heap(void) { return (int32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT); }
++int32_t mg_free_heap(void) {   /* EXPERIMENT ONLY: the dump */
++    extern void mg_globals_dump(void);
++    mg_globals_dump();
++    return (int32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT);
++}
+ int32_t mg_cpu_mhz(void) { return CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ; }
+ int32_t mg_core_id(void) { return esp_cpu_get_core_id(); }
