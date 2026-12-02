@@ -56,7 +56,9 @@ def runs() -> list[dict]:
         samples = json.loads((d.parent / "samples.json").read_text(encoding="utf-8"))
         out.append({"dir": d.parent.name, "env": env,
                     "summary": json.loads(summ.read_text(encoding="utf-8")),
-                    "complete": all(b["done"] for b in samples), "boots": len(samples),
+                    # "damage" (lost console bytes) is in runs made since run.py looks for it
+                    "complete": all(b["done"] and not b.get("damage") for b in samples),
+                    "boots": len(samples),
                     "checks": [b["check"] for b in samples]})
     return out
 
