@@ -769,8 +769,8 @@ void mg_spi_close(int32_t bus) {
    (GPTimer, one each, counting microseconds) whose alarm interrupts stamp
    and queue the same way. A timer's interrupt is taken on the core of the
    task that started it, which is the core of the task waiting when the
-   program itself starts it and waits: the program then has the tick 13
-   to 15 us after it was due, against 23 to 28 through esp_timer, whose
+   program itself starts it and waits: the program then has the tick 12
+   to 14 us after it was due, against 23 to 28 through esp_timer, whose
    callbacks run in a task on core 0 (tests/stress/timer_wake.goose). A
    full queue drops new events and counts them. Each pin also counts its
    edges, queue or not. Each edge costs the ISR 2-4 us: a pin edging at
