@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `bench/run.py` notices a boot whose console lost bytes on the way to
+  the host. It took a cut sample line at face value: in one run a piece
+  of a `timer_idle_gap` line became a benchmark named `ti000`, and the
+  boot was reported complete with 826 of its 1,000 samples. Now a sample
+  line counts only if it names one of the suite's benchmarks, has the
+  unit `us` and holds 1 to 20 integers, and every benchmark of a boot is
+  counted against what the suite prints. Such a boot is printed as
+  `DAMAGED` with what was found, `samples.json` keeps that under
+  `damage`, and the run exits with an error. No published run is
+  affected: of the 826 stored boots, only that one fails.
 - On the ESP32s, timer ticks and pin events reach a waiting program
   sooner and more evenly. `timer_every()` runs on the chip's
   general-purpose timers and stamps each tick in its interrupt, 2 µs
