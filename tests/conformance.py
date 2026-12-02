@@ -17,6 +17,7 @@ is compared: the samples print their timings on stderr, which MicroGoose
 shows in red and this strips. Results go to build/conformance/.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -136,7 +137,11 @@ def main():
     ap.add_argument("--target", choices=mg.TARGETS, default="s3")
     ap.add_argument("--emulate", action="store_true",
                     help="run each sample in the target's emulator instead of on the board")
+    ap.add_argument("--port", metavar="PORT",
+                    help="the ESP32 board's serial port (default: MG_PORT, or the one found)")
     a = ap.parse_args()
+    if a.port:
+        os.environ["MG_PORT"] = a.port
     global OUT
     OUT = OUT / (a.target + (f"-{mg.TARGETS[a.target]['emulator']['tool']}" if a.emulate else ""))
     OUT.mkdir(parents=True, exist_ok=True)

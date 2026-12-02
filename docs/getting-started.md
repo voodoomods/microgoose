@@ -15,7 +15,44 @@ For the STM32H7 you also need an ST-Link.
 
 ```bash
 pip install microgoose
-microgoose setup        # optional: fetch the Goose compiler now rather than on first build
+microgoose setup
+```
+
+`setup` fetches the Goose compiler and checks that your shell finds the
+`microgoose` command. Two things can stop you here. Both come from how
+Python is installed on your computer:
+
+**Your shell can't find `microgoose`.** Windows says `'microgoose' is not
+recognized as an internal or external command`, and other shells say
+`command not found`. pip installed the command in a folder that is not on
+your `PATH`. That happens with Python from the Microsoft Store and with
+`pip install --user`, and pip says so in a warning as it installs. Run it
+through Python:
+
+```bash
+python -m microgoose setup
+```
+
+It prints that folder and the line that adds it to `PATH`. Until you have
+done that, type `python -m microgoose` wherever these pages say
+`microgoose`.
+
+**pip stops with `error: externally-managed-environment`.** Recent Debian
+and Ubuntu, and Homebrew's Python on macOS, don't let pip install into the
+system's Python. Install with [pipx](https://pipx.pypa.io), which gives
+MicroGoose an environment of its own:
+
+```bash
+pipx install microgoose
+pipx ensurepath          # if pipx says its folder is not on PATH; then open a new terminal
+```
+
+Or use a virtual environment, which you activate in each new terminal:
+
+```bash
+python3 -m venv ~/.venvs/microgoose
+source ~/.venvs/microgoose/bin/activate
+pip install microgoose
 ```
 
 MicroGoose downloads the Goose compiler v2026.4 from its
@@ -24,9 +61,13 @@ and refuses it unless the SHA-256 matches. To use your own build of Goose
 instead, set `GOOSE` to its path. The compiler and the build workspace live in
 `~/.microgoose`; set `MICROGOOSE_HOME` to move them.
 
-The first build of each target downloads its toolchain through PlatformIO:
-ESP-IDF for the ESP32s and arm-none-eabi-gcc for the STM32. That takes a few
-minutes. Later builds are incremental.
+The first build for each board is the slow one. PlatformIO downloads that
+board's toolchain (ESP-IDF for the ESP32s, arm-none-eabi-gcc and STM32Cube
+for the STM32), then compiles all of it. With the downloads already there,
+that first build took 6 minutes for the ESP32-S3, 5 for the ESP32 and under
+a minute for the STM32H7 on our PC. Later builds compile your program only
+and take seconds. The first build after you upgrade MicroGoose compiles
+everything again.
 
 ## Your first program
 
@@ -37,24 +78,35 @@ microgoose run hello/main.goose --target esp32   # WROOM-32 / WROVER-E
 microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 ```
 
+`run` compiles, builds the firmware, flashes it, then shows the board's
+output until the program exits. After the chip's own boot log, the ESP32-S3
+prints:
+
+```text
+[microgoose] starting Goose program (free heap 8768739, internal 382827, psram 8385912)
+hello from Goose at 240 MHz
+tick 0 at 64 ms
+tick 1 at 565 ms
+tick 2 at 1065 ms
+tick 3 at 1566 ms
+tick 4 at 2066 ms
+
+[microgoose] program exited with code 0 (free heap 8731731)
+```
+
+On a WROOM-32, the boot log has three error lines about PSRAM before
+that. They are expected: see [Boards](boards.md#esp32-wroom-32-wrover-e).
+
 `microgoose new NAME --example blink` starts from one of the bundled examples
 instead: `hello`, `blink`, `sieve`, `threads`, `boots`, `analog`, `pwm`,
 `serial`, `can`, `interrupts` or `overflow`, or for the ESP32s, `web` and `mqtt` (see [Networking](networking.md)).
+`blink` is written for the ESP32-S3 board: it drives that board's RGB LED
+and reads its temperature sensor. On the other boards it still runs and prints, but
+there is no LED to light, and the classic ESP32, which has no temperature
+sensor, reports -273 °C.
 `velxio/traffic`, `velxio/dimmer` and `velxio/rainbow` come with a circuit,
 to watch in the [Velxio](boards.md#in-a-browser-velxio) browser simulator
 with no board at all.
-
-`run` compiles, builds the firmware, flashes it, then shows the board's
-output until the program exits:
-
-```text
-[microgoose] starting Goose program (free heap 8771487, internal 385575, psram 8385912)
-hello from Goose on a microcontroller
-p = 3,4  sum_to(10) = 55
-pushed 100 squares, last 9801
-
-[microgoose] program exited with code 0 (free heap 8718007)
-```
 
 ## Commands
 
@@ -70,6 +122,7 @@ pushed 100 squares, last 9801
 | Option | Meaning |
 |---|---|
 | `--target s3\|esp32\|h7` | which board (`MG_TARGET` sets the default) |
+| `--port COM7` | the ESP32 board's serial port, when MicroGoose finds none or several (see [Choosing the serial port](#choosing-the-serial-port)) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
 | `--worker-reserve 4K` | bytes per data stack of a `thread_spawn` worker; without it, a worker's take `--reserve` too (see [Sizing data stacks](#sizing-data-stacks)) |
 | `--debug` | Goose's own range and overflow checks on |
@@ -136,11 +189,16 @@ samples print) shows in red, so it stands apart from its output.
 
 For the ESP32 targets, MicroGoose uses the one Espressif, CH343, CP210x or FTDI
 port it finds. It deliberately skips CH340 adapters, because Arduino clones
-use them too. If it finds none or several, set the port yourself:
+use them too. If it finds none or several, it stops before it builds and
+lists the ports it sees. Name the board's port with `--port`:
 
 ```bash
-MG_PORT=COM7 microgoose run hello/main.goose --target esp32
+microgoose run hello/main.goose --target esp32 --port COM7
 ```
+
+A port is `COM7` on Windows, and looks like `/dev/ttyUSB0` on Linux and
+`/dev/cu.usbserial-0001` on macOS. To make one the default, set the
+`MG_PORT` environment variable to it.
 
 The STM32H7 has no serial port to choose: its console is
 [SEGGER RTT](boards.md#stm32h743) over the ST-Link.

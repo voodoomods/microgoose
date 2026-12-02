@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.2.1 (2026-12-02)
+
+Fixes to the first steps, found by installing 0.2.0 from PyPI the way a new
+user does and running the docs' commands as written.
+
+- `microgoose setup` says when your shell won't find the `microgoose`
+  command, where pip put it, and the line that adds that folder to `PATH`.
+  With Python from the Microsoft Store, `pip install microgoose` leaves the
+  command off `PATH`, so the quick start's next line failed with
+  `'microgoose' is not recognized`. `python -m microgoose` works there, and
+  the tool's own hints and messages now name it when `microgoose` is off
+  `PATH`.
+- `--port PORT` on `run`, `flash` and `monitor` names the ESP32 board's
+  serial port. The docs set it with `MG_PORT=COM7 microgoose run ...`, which
+  is a POSIX shell's syntax and an error in Windows' `cmd` and PowerShell.
+  `MG_PORT` still sets the default.
+- `run`, `flash` and `monitor` look for the board's port before they build,
+  and `--emulate` for its emulator. With two boards plugged in, a first
+  `run` built for six minutes and then stopped on the port. The message now
+  lists the ports found, and the USB serial ports that were not picked (a
+  CH340's, for one).
+- Getting started's install step covers the two ways a plain `pip install`
+  falls short: the command off `PATH`, and pip's
+  `externally-managed-environment` refusal on recent Debian, Ubuntu and
+  Homebrew (checked on Ubuntu 24.04), with pipx or a virtual environment as
+  the way in.
+- The README's quick start runs the starter program, which works on all
+  three boards. It ran `blink`, which is written for the ESP32-S3 board's
+  LED and prints an error and -273 °C on a WROOM-32. Getting started's
+  sample output is now the starter's, not another program's.
+- The quick starts no longer show `--emulate` without saying that an
+  emulator has to be installed. The boards page says what Renode can't do
+  for the STM32H7: `delay_ms()` and waits with a timeout don't return
+  there, so the starter program stops at its first one.
+- The boards page explains the three PSRAM error lines of every WROOM-32
+  boot. Commands the docs joined with `&&` are on lines of their own
+  (Windows PowerShell 5 doesn't take `&&`), and the network console's page
+  says what to use where there is no `nc`.
+- The examples' header comments give commands that work after
+  `microgoose new`.
+- `microgoose ssh` and `sftp` say what to do when a board's host key is
+  not the one remembered for its name, which happens after its flash is
+  erased: OpenSSH's `REMOTE HOST IDENTIFICATION HAS CHANGED` gave no way
+  on. The networking page covers it too.
+- CI takes the first steps of Getting started on installs like a new
+  user's: on Windows with the command off `PATH`, and on Ubuntu's own
+  Python with pipx and with a virtual environment. Its emulator jobs run
+  the programs the docs run without a board.
+
 ## 0.2.0 (2026-12-02)
 
 The second release. Since 0.1: a hardware library for the peripherals the

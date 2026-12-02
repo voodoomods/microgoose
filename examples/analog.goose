@@ -3,7 +3,8 @@
 // The ADC and DAC. Where the board has a DAC, the program drives a voltage
 // out of it and reads it back on the same pin with the ADC: no wire needed.
 // The ESP32-S3 has no DAC, so there it only reads GPIO4.
-//   microgoose run examples/analog.goose --target esp32   (or s3, h7)
+//   microgoose new analog --example analog
+//   microgoose run analog/main.goose --target esp32   (or s3, h7)
 import mcu;
 
 fn main() {

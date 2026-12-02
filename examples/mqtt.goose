@@ -5,7 +5,8 @@
 // temperature every 5 seconds, and answers commands sent to microgoose/cmd:
 // "ping", "uptime" and "stop". Set `broker` to your broker first.
 //   microgoose wifi YOUR-SSID
-//   microgoose run mqtt.goose --target s3 --seconds 120
+//   microgoose new mqtt --example mqtt
+//   microgoose run mqtt/main.goose --target s3 --seconds 120
 // and from the PC (Mosquitto's clients):
 //   mosquitto_sub -h BROKER -t 'microgoose/#' -v
 //   mosquitto_pub -h BROKER -t microgoose/cmd -m ping

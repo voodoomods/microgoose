@@ -36,6 +36,16 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
   worker takes a 16 KB native stack and its own data stacks. A data stack
   is given while it leaves 8 KB free, or 64 KB in a networked program,
   where WiFi allocates as it runs.
+- **Three error lines at every WROOM-32 boot** are expected. The `esp32`
+  firmware also serves the WROVER-E, so it looks for PSRAM, finds none on
+  a WROOM-32, and carries on without it:
+
+    ```text
+    E (212) quad_psram: PSRAM ID read error: 0xffffffff, PSRAM chip not found or not supported
+    E (214) esp_psram: PSRAM enabled but initialization failed. Bailing out.
+    E cpu_start: Failed to init external RAM; continuing without it.
+    ```
+
 - **WROVER-E:** 8 MB PSRAM, of which ESP-IDF maps 4 MB. PSRAM on the classic
   ESP32 is a 40 MHz quad SPI bus, so keep data that's used often in internal
   RAM. A cache-hostile sieve over 200 KB of PSRAM took 720 ms, against 12 ms
@@ -77,6 +87,9 @@ on a board. It is the same image that would be flashed:
 microgoose run hello/main.goose --target s3 --emulate
 ```
 
+The emulator is a separate install. `--emulate` looks for it before it
+builds, and says where to get it if it isn't there.
+
 | Target | Emulator | Modelled as | Install, then put it on `PATH` or set |
 |---|---|---|---|
 | `s3` | [Espressif's QEMU](https://github.com/espressif/qemu/releases) (`qemu-xtensa-softmmu`) | the N16R8: 16 MB flash, 8 MB octal PSRAM | `MG_QEMU` to `qemu-system-xtensa` |
@@ -98,6 +111,11 @@ microgoose run hello/main.goose --target s3 --emulate
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
   net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.
+- **Waiting on the H7:** Renode doesn't model the STM32H7's cycle counter,
+  which is that port's clock. There, `delay_ms()` and waits with a timeout
+  don't return, so the starter program `microgoose new` writes stops at
+  its first `delay_ms()`. Programs that don't wait run: the `threads` and
+  `sieve` examples do.
 
 ## In a browser: Velxio
 

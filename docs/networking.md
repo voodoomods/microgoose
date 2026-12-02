@@ -259,11 +259,14 @@ The update listener answers anyone on your network who has the key. Keep
 Everything the board prints goes to the USB console as before, and also to
 the network console: `stdout`, `stderr` in red, and ESP-IDF's log. The board
 keeps the last 8 KB, so a client that connects late still sees the run from
-its start. Any TCP client can read it:
+its start. Any TCP client can read it, such as `nc` on macOS and Linux:
 
 ```bash
 nc microgoose.local 3233
 ```
+
+Windows has no `nc`. There, `microgoose ssh log` shows the same history
+and then follows it (see [SSH and SFTP](#ssh-and-sftp)).
 
 After a crash, the board keeps that history and adds a note of how the run
 ended:
@@ -302,8 +305,24 @@ I (6555) microgoose: ssh: port 22, host key SHA256:arnVpGWa..., 1 key may log in
 ```
 
 `microgoose ssh` remembers that key under the board's name, in
-`~/.microgoose/known_hosts`, and refuses to log in if it ever changes. The
-wrappers only add options to OpenSSH's own `ssh` and `sftp`, so any SSH
+`~/.microgoose/known_hosts`, and refuses to log in if it ever changes.
+
+A board makes a new key when its flash is erased, and two boards with the
+same name have different keys. OpenSSH then stops with `REMOTE HOST
+IDENTIFICATION HAS CHANGED`. Compare the fingerprint it shows with the one
+the board prints at boot over USB. If they match, forget the old key and
+log in again:
+
+```bash
+ssh-keygen -R microgoose.local -f ~/.microgoose/known_hosts
+```
+
+`microgoose ssh` prints that line, with the board's name and the file's
+path filled in, when this is what stopped it. Boards that share a network
+are better told apart by name: see `--name` under
+[Saving your network](#saving-your-network).
+
+The wrappers only add options to OpenSSH's own `ssh` and `sftp`, so any SSH
 client works too:
 
 ```bash

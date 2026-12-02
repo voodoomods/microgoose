@@ -11,13 +11,18 @@ seo_title: "Contributing to MicroGoose: setup, CI and releases"
 ## Development setup
 
 ```bash
-git clone https://github.com/voodoomods/microgoose && cd microgoose
+git clone https://github.com/voodoomods/microgoose
+cd microgoose
 python -m pip install -e . -r requirements-dev.txt
-microgoose run examples/hello.goose     # builds in the checkout; `python -m microgoose` works uninstalled
-python -m pytest            # unit tests for the source fixes
-ruff check .                # lint
-mkdocs serve                # this site, live at http://127.0.0.1:8000
+python -m microgoose run examples/hello.goose     # builds in the checkout
+python -m pytest            # unit tests
+python -m ruff check .      # lint
+python -m mkdocs serve      # this site, live at http://127.0.0.1:8000
 ```
+
+The commands go through `python -m` so that they work whether or not pip's
+scripts folder is on your `PATH`. Where it is, `microgoose`, `ruff` and
+`mkdocs` work by name too.
 
 ## What CI checks
 
@@ -59,8 +64,11 @@ fixes, run the stock samples on real hardware:
 ```bash
 python tests/conformance.py --target s3
 python tests/conformance.py --target h7
-MG_PORT=COM7 python tests/conformance.py --target esp32
+python tests/conformance.py --target esp32 --port COM7
 ```
+
+`--port` names the board's serial port when more than one ESP32 is plugged
+in.
 
 Each sample's PC output and board output are saved to
 `build/conformance/<target>/`. Say in the pull request which boards you ran.
@@ -75,15 +83,20 @@ python tests/conformance.py --target s3 --emulate
 ## Releasing
 
 1. Bump `__version__` in `microgoose/__init__.py` and add a `CHANGELOG.md`
-   entry, in a pull request.
-2. After it merges, tag `main` and push the tag:
-   `git tag v0.2.0 && git push origin v0.2.0`.
+   entry, in a pull request. CI's `first steps` jobs install the wheel the
+   way a new user does and run the first commands of Getting started, on
+   Windows with the command off `PATH` and on Ubuntu's own Python.
+2. After it merges, tag `main` and push the tag, naming the commit:
+   `git tag -a v0.2.1 COMMIT -m "MicroGoose 0.2.1"`, then
+   `git push origin v0.2.1`.
 3. `release.yml` builds the sdist and wheel, checks that the tag matches the
    version, and smoke-tests the exact files. It then waits for approval on
    the `pypi` environment.
 4. Approve it under Actions (Review deployments → tick `pypi` → Approve and
    deploy). It publishes to PyPI with Trusted Publishing, so no tokens are
    involved, and creates the GitHub release.
+5. Install it from PyPI on a PC that has never had it (`pip install
+   microgoose`), and run Getting started's first program on a board.
 
 Version tags are protected: they can't be moved or deleted.
 
