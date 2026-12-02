@@ -1,0 +1,45 @@
+[h7] clock-main cd73810 abort_records 
++ ~\Projects\microgoose\tools\goose\goose-v2026.4-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\clock-main\build\stage\abort_records.goose
+[mg] abort_records.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\clock-main\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   3.2% (used 16620 bytes from 524288 bytes)
+Flash: [          ]   2.1% (used 43920 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 2.02 seconds =========================
+[mg] RTT console via ST-Link for up to 30s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 487 KB free)
+@heap settled 465544
+@abort_after_ids round 0 ids_so_far 4000 heap_before 465544 cost 492
+@abort_after_ids round 1 ids_so_far 8000 heap_before 465052 cost 512
+@abort_after_ids round 2 ids_so_far 12000 heap_before 464540 cost 1024
+@abort_after_ids round 3 ids_so_far 16000 heap_before 463516 cost 0
+@waited_aborts 200 heap_delta 0
+@unwaited_aborts 50 heap_delta -9552
+@plain_waited_aborts 50 heap_delta -9936
+@done
+
+[microgoose] program exited with code 0 (heap in use 55444)
+exit 0

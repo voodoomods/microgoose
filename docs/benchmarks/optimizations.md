@@ -3227,7 +3227,7 @@ a run. Medians in µs, each pair one run:
 | the globals step, `ce78e82` | 157, 169 | 202, 203 (twice) | not run |
 | a size for workers' stacks, `784b4f1` | not run | 229, 229 | not run |
 | the floor, `f1fc54f` | 153, 158 and 153, 161 | 276, 277 and 277, 277 | 62, 62 |
-| the wait, `c704e27` | 152, 166 | 261, 263 | not run |
+| the wait, `c704e27` | 152, 166 | 261, 263 | 62, 62 (at `cd73810`) |
 
 - **The S3 and the H7** save what the copy cost: 49 to 59 µs of a spawn
   on the S3 and 37 to 39 on the H7. The probe times a `calloc` and
@@ -3397,13 +3397,18 @@ of one length:
   The memory comes back each time, and a spawn that needs it waits for
   it. On the WROOM it was 66,168 bytes before and after, four of them.
   On the H7, which frees a finished worker at the next spawn, 16,704
-  and 16,684.
+  and 16,672.
 - **`region_shrink` ends with a different error on the WROOM.** It holds
   workers until memory is nearly gone and starts one more. On main the
   port refused that worker's data stack with 72,236 bytes free. Now four
   workers are held, 39,804 bytes are free, and the next worker's native
   stack finds no block: `cannot create thread`, after the wait. The S3
-  ends that way before and after.
+  ends that way before and after, and the H7 with its data stack
+  refused, 10 workers held, before and after.
+- **The H7's `clock_costs`:** its reader alone made 3.7% fewer reads of
+  the clock in its 18 s (18,311,639 against 19,022,547), and its worker
+  3.1% more beside the ticks. The suite's `clock_1000` went the other
+  way. Not explained.
 - **The image** is 48 bytes smaller on the S3 (262,112 to 262,064), 32
   larger on the WROOM (243,120 to 243,152) and 16 larger on the H7
   (58,000 to 58,016). Static RAM is the same on the S3, 8 bytes more on
@@ -3421,8 +3426,8 @@ of one length:
   reads and writes, that main's globals never change, and that the heap
   comes back, over 800 spawns. It passes on main and on the change on
   all three boards, and with `--worker-reserve 4K` on the ESP32s and
-  1 KB on the H7. The H7's runs are of the test before its heap check
-  allowed for the runtime's pools (below), which it didn't need there.
+  1 KB on the H7. On main the H7 ran it before its heap check allowed
+  for the runtime's pools (below), which that board didn't need.
 - **`tests/stress/low_heap.goose`** (new), on the WROOM: as built it
   holds 4 workers with 49,972 bytes free, and with 4 KB worker stacks 8
   with 15,420. With that left it passes 200 messages through a queue,
@@ -3430,44 +3435,45 @@ of one length:
   then takes its workers again 20 times. On main the port refuses its
   fourth worker's data stack, which ends the program with 65,768 bytes
   free.
-- **An address no board maps.** A read at the address a worker without
-  globals is given ends the program on each board: `LoadProhibited` on
-  the ESP32s, a bus fault on the H7. A write does on the ESP32s
-  (`StoreProhibited`). The H7's write wasn't tried.
+- **An address no board maps.** A read or a write at the address a
+  worker without globals is given ends the program on each board:
+  `LoadProhibited` and `StoreProhibited` on the ESP32s, a bus fault on
+  the H7.
 - **The free heap after spawns.** In both new tests the heap ends up to
   1,548 bytes below where it started, on main as on the change. It is
   the runtime's own pools: the queue's node cache takes chunks of 512
   bytes, 8 at most, and each wait going on at once keeps a 96-byte
   semaphore. Over 1,000 rounds of `worker_globals` on the WROOM the heap
   went down by 516 bytes five times, the last by the 512th round.
-- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3 and
-  21 of 21 on the WROOM, on the boards. On the H7 it passes 22 of 22 in
-  Renode, at `f1fc54f`.
-- **Stress programs**, against main built in the same worktree, on the
-  S3 and the WROOM at `c704e27`:
+- **Conformance:** `tests/conformance.py` passes 24 of 24 on the S3,
+  21 of 21 on the WROOM and 22 of 22 on the H7, on the boards. The H7's
+  also passes 22 of 22 in Renode.
+- **Stress programs**, against main built in the same worktree: on the
+  S3 and the WROOM at `c704e27`, and on the H7 at the branch's head then
+  (`cd73810`), where that board's code is `f1fc54f`'s:
     - **`sync_stress`, `qnode_stress` and `pingpong_costs`** pass. None
-      of `sync_stress`'s 60 timed waits ended early.
+      of `sync_stress`'s 60 timed waits ended early. The H7's two were
+      run at `f1fc54f`.
     - **`spawn_costs`:** above. Its `memset` check passed.
     - **`abort_records`:** its four rounds cost 492, 512, 1,024 and 0
       bytes on the S3 and 528, 480, 992 and -32 on the WROOM. On main,
       480, 992 and -32 after a first reading of -81,968 on the S3, and
       492, 548, 1,092 and -32 on the WROOM. The first reading on main
-      had finished workers' stacks in it.
+      had finished workers' stacks in it. On the H7, 492, 512, 1,024
+      and 0 against 496, 512, 1,024 and 0.
     - **`spawn_reclaim`** and **`region_shrink`:** above.
     - **`clock_costs`:** no read of the clock went back, and none of its
-      4,001 ticks was dropped or out of order.
+      4,000 or 4,001 ticks was dropped or out of order.
     - **`delay_early`:** none of its waits ended early.
-- **The H7's board runs stopped part of the way.** Its ST-Link stopped
-  answering during the last round of runs and needs replugging. Before
+- **The H7's board runs came in two parts.** Its ST-Link stopped
+  answering during the last round of runs and was replugged. Before
   that, at `f1fc54f`, the board ran the suite (5 boots), `spawn_costs`,
-  `worker_globals`, the read at the address above and, of the nine
-  stress programs, `sync_stress` and `qnode_stress`, which pass. In
-  Renode, `spawn_reclaim` and `region_shrink` ran and ended as on main.
-  `abort_records` got through its four rounds (492, 512, 1,024 and 0
-  bytes, against 496, 512, 1,024 and 0 on main) and stops at the first
-  timed wait, which Renode's missing cycle counter never ends.
-  `pingpong_costs`, `clock_costs` and `delay_early` need that counter
-  and weren't run on the change.
+  `worker_globals`, the read at the address above, `sync_stress` and
+  `qnode_stress`. After it, at `cd73810`, it ran the other seven stress
+  programs, `worker_globals` as committed, the write, and the
+  conformance samples one at a time with 20 s between flashes. In
+  between, conformance, `spawn_reclaim` and `region_shrink` ran in
+  Renode and ended the same way.
 - **Unit tests:** `pytest` passes 94 tests, with 24 skipped that need a
   C compiler on the host, which CI has. The new ones cover the part each
   worker's entry takes and the cases that must keep a whole copy, with
@@ -3496,5 +3502,3 @@ of one length:
 - **Finished workers' stacks** wait for the idle task: five at once on
   the S3 in a loop of spawns, 82,660 bytes. A spawn that needs the room
   waits up to five ticks for it.
-- **The H7** needs its board runs finished: the stress programs that
-  time something, and conformance on the board.

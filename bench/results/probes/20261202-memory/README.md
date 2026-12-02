@@ -64,8 +64,9 @@ build. Boards: `s3` (ESP32-S3, COM5), `esp32` (WROOM-32, COM3), `h7`
 `sync_stress`, `qnode_stress`, `spawn_costs`, `pingpong_costs`,
 `abort_records`, `spawn_reclaim`, `region_shrink`, `clock_costs` and
 `delay_early`, on `main`, at `f1fc54f` and at `c704e27`, on the S3 and the
-WROOM. On the H7: all nine on `main`, and `sync_stress`, `qnode_stress`
-and `spawn_costs` at `f1fc54f`.
+WROOM. On the H7: all nine on `main`; `sync_stress`, `qnode_stress` and
+`spawn_costs` at `f1fc54f`; and the other seven at `cd73810`, the branch's
+head once main was merged in, where the H7's code is `f1fc54f`'s.
 
 `spawn_costs-esp32-ab-*.log` are the WROOM's A/B of that probe: each
 step's commit built again, `f1fc54f` with step 3's file put back
@@ -85,16 +86,25 @@ The H7's ST-Link stopped answering during the last round of board runs.
 `worker_globals-h7-renode-*.log` show that test stopping at its first
 `delay_ms`: Renode has no cycle counter, which the port's clock reads.
 
+Once the ST-Link was replugged, `chainH2.sh` ran the rest on the board at
+`cd73810`, with 20 s after each flash: the `*-h7-cd73810*.log` files, the
+write at the address a worker without globals is given
+(`gl_none_write-h7-cd73810.log`), and the conformance samples one at a
+time (`conformance-h7-cd73810.log`: 22 of 22, the 22 result lines first,
+then each sample's whole log).
+
 ## Conformance
 
 `conformance-s3-c704e27.log` (24 of 24), `conformance-esp32-c704e27.log`
-(21 of 21), `conformance-s3-f1fc54f.log` (24 of 24) and the H7's above.
+(21 of 21), `conformance-h7-cd73810.log` (22 of 22),
+`conformance-s3-f1fc54f.log` (24 of 24) and the H7's in Renode above.
 
 ## Scripts
 
 `chainA.sh`, `chainC.sh`, `chainH.sh`, `chainS.sh`, `chainF.sh`,
-`chainB.sh`, `chainW.sh`, `chainE.sh`, `chainG.sh` and `chainZ.sh` are the
-runs in the order they were made, each with a comment on what it does.
+`chainB.sh`, `chainW.sh`, `chainE.sh`, `chainG.sh`, `chainZ.sh` and
+`chainH2.sh` are the runs in the order they were made, each with a comment
+on what it does.
 `chainF.sh`'s first try failed at the link on every `main` build: `main`'s
 build tool kept a generated runtime that the later commit had patched.
 Those logs aren't kept, and the script says what was done about it.
