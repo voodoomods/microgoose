@@ -1,0 +1,20 @@
+now_us                 0x08005cc4+124  0x08005cc4+124  moved   +0  bytes identical
+clock_gettime          0x0800678c+144  0x0800678c+144  moved   +0  bytes identical
+mg_micros              0x08007018+4    0x0800705c+4    moved  +68  same instructions, branch offsets differ
+SysTick_Handler        0x0800697c+96   0x0800697c+164  moved   +0  DIFFERENT
+main                   0x0800752c+768  0x08007570+768  moved  +68  same instructions, branch offsets differ
+ev_push                0x08006130+136  0x08006130+136  moved   +0  bytes identical
+rtt_raw                0x08005e04+160  0x08005e04+160  moved   +0  same instructions, branch offsets differ
+mg_timer_every         0x0800722c+332  0x08007270+332  moved  +68  same instructions, branch offsets differ
+sleep_on               0x08007b10+320  0x08007b50+320  moved  +64  same instructions, branch offsets differ
+lock_slow              0x08007c50+132  0x08007c90+132  moved  +64  same instructions, branch offsets differ
+wake                   0x08007cd4+88   0x08007d14+88   moved  +64  same instructions, branch offsets differ
+mg_qnode_alloc         0x08007854+464  0x08007898+464  moved  +68  same instructions, branch offsets differ
+xPortSysTickHandler    0x08008084+44   0x080080c4+44   moved  +64  bytes identical
+xTaskIncrementTick     0x08008d94+292  0x08008dd4+292  moved  +64  same instructions, branch offsets differ
+SVC_Handler            0x08007f90+36   0x08007fd0+36   moved  +64  bytes identical
+PendSV_Handler         0x08008020+100  0x08008060+100  moved  +64  bytes identical
+memcpy                 0x08009ef0+22   0x08009f30+22   moved  +64  bytes identical
+memset                 0x08006a58+152  0x08006a9c+152  moved  +68  bytes identical
+_malloc_r              0x0800a0f4+180  0x0800a134+180  moved  +64  same instructions, branch offsets differ
+HAL_IncTick            missing in first
