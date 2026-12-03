@@ -29,6 +29,11 @@
   (`lights/main.goose:55: error: …`), where they named MicroGoose's copy of
   it in `build/stage`. So do runtime errors such as an index out of
   bounds.
+- On Windows, building a program that isn't under the current folder
+  (`microgoose build C:\elsewhere\main.goose`) failed in the C compiler
+  with `incomplete universal character name \U`: the file's path went
+  into the C with its backslashes unescaped. It's escaped now, and runtime
+  errors still show the path as you typed it.
 - `--target s3 --emulate` runs programs that use `import mcu;`, among them
   the starter program of `microgoose new` and `examples/threads.goose`.
   They stopped while the chip booted: ESP-IDF calibrates the S3's ADC at
