@@ -18,6 +18,7 @@ examples:
   microgoose run main.goose --target h7      STM32H743 over ST-Link
   microgoose new lights --example velxio/traffic
   microgoose velxio lights/main.goose        files for the velxio.dev browser simulator
+  microgoose vscode main.goose --target h7   VS Code tasks and settings for its folder
   microgoose build main.goose --reserve 64K  bigger data stacks
   microgoose build main.goose --worker-reserve 4K  smaller ones for its workers
   microgoose run main.goose --data data      files the program can read_file
@@ -78,12 +79,30 @@ def cmd_new(a) -> None:
         dest.mkdir(parents=True, exist_ok=True)
         main.write_text(STARTER.format(path=main.as_posix()), encoding="utf-8")
     print(f"created {main.as_posix()}")
+    circuit = (dest / "diagram.json").exists()
+    target = a.target or ("esp32" if circuit else "s3")    # Velxio's board is a WROOM-32
+    for line in core.write_vscode(main, target):
+        print(f"editor:  {line}")
     mg = core.command()
-    if (dest / "diagram.json").exists():
+    if circuit:
         print(f"next:    {mg} velxio {main.as_posix()}   (or on a WROOM-32: "
               f"{mg} run {main.as_posix()} --target esp32)")
     else:
-        print(f"next:    {mg} run {main.as_posix()} --target s3   (or esp32, h7)")
+        others = ", ".join(t for t in core.TARGETS if t != target)
+        print(f"next:    {mg} run {main.as_posix()} --target {target}   (or {others})")
+    print(f"         or open the folder {dest.as_posix()} in VS Code, with the Goose "
+          "extension: Ctrl+Shift+B runs it")
+    if not core.GOOSE.exists():
+        print(f"         (the editor checks programs with the Goose compiler: {mg} setup)")
+
+
+def cmd_vscode(a) -> None:
+    if not a.src.is_file():
+        sys.exit(f"no {a.src.as_posix()}: name the program's .goose file (default main.goose)")
+    for line in core.write_vscode(a.src, a.target, a.force):
+        print(line)
+    if not core.GOOSE.exists():
+        print(f"the editor checks programs with the Goose compiler: {core.command()} setup")
 
 
 def cmd_velxio(a) -> None:
@@ -149,6 +168,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("new", help="start a project folder with a main.goose")
     p.add_argument("name")
     p.add_argument("--example", help="copy one of the bundled examples (hello, blink, sieve, threads, ...)")
+    p.add_argument("--target", choices=core.TARGETS, default=os.environ.get("MG_TARGET"),
+                   help="the board the folder's VS Code tasks build for (default s3, "
+                        "or esp32 for an example with a circuit)")
+    p = sub.add_parser("vscode", help="VS Code tasks and Goose settings for a program's folder")
+    p.add_argument("src", type=Path, nargs="?", default=Path("main.goose"),
+                   help="the .goose file with main() (default main.goose)")
+    p.add_argument("--target", choices=core.TARGETS, default=os.environ.get("MG_TARGET", "s3"))
+    p.add_argument("--force", action="store_true", help="replace .vscode files that differ")
     p = sub.add_parser("velxio", help="build for the Velxio browser simulator (velxio.dev)")
     p.add_argument("src", type=Path, help="the .goose file with main(); a diagram.json beside "
                                           "it becomes the circuit")
@@ -222,6 +249,8 @@ def main(argv=None) -> None:
         return cmd_wifi(a)
     if a.cmd == "velxio":
         return cmd_velxio(a)
+    if a.cmd == "vscode":
+        return cmd_vscode(a)
     if a.cmd == "ssh":
         sys.exit(core.run_ssh(a.target, a.host, a.command))
     if a.cmd == "sftp":

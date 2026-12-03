@@ -115,6 +115,10 @@ sensor, reports -273 °C.
 to watch in the [Velxio](boards.md#in-a-browser-velxio) browser simulator
 with no board at all.
 
+To edit it in VS Code, with errors as you type and **Ctrl+Shift+B** to run
+it, install the Goose extension once and open the folder: see
+[Editors](editors.md).
+
 The [tutorials](tutorials/index.md) take it from here step by step: a
 traffic light, the Goose language for Arduino and MicroPython programmers,
 LEDs and a button, then a knob, a dimmer and a servo.
@@ -129,6 +133,7 @@ LEDs and a button, then a knob, a dimmer and a servo.
 | `microgoose monitor` | reset the board and show its console |
 | `microgoose wifi SSID` | save the WiFi network for `import net;` (see [Networking](networking.md)) |
 | `microgoose velxio FILE` | build for the [Velxio](boards.md#in-a-browser-velxio) browser simulator: its firmware and circuit files |
+| `microgoose vscode [FILE]` | VS Code tasks and settings for the program's folder (`microgoose new` writes them too; see [Editors](editors.md)) |
 
 | Option | Meaning |
 |---|---|

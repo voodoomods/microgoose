@@ -1127,6 +1127,75 @@ def path_note() -> str:
             f"- add that folder to PATH. {add}")
 
 
+# ---------------------------------------------------------------------------
+# Editor setup: VS Code with the Goose extension
+# ---------------------------------------------------------------------------
+# The Goose compiler is its own language server. It resolves `import mcu;` in
+# the program's folder, then in its --stdlib folder, then in its own standard
+# library, so pointing the extension's stdlibPath at lib/ makes `mcu`, `net`
+# and Goose's own modules (std, os, math) all resolve, as they do in a build.
+VSCODE_TASKS = (                      # label, the command's arguments after `microgoose`
+    ("run on the board", ["run", "{main}", "--target", "{target}"]),
+    ("build", ["build", "{main}", "--target", "{target}"]),
+    ("monitor the board", ["monitor", "--target", "{target}"]),
+    ("run in the emulator", ["run", "{main}", "--target", "{target}", "--emulate"]),
+    ("files for Velxio (velxio.dev)", ["velxio", "{main}"]),
+)
+
+
+def task_command() -> list[str]:
+    """What an editor's task runs for `microgoose`: the command where a shell
+    finds it and Windows runs it, else this Python with -m, by its full path,
+    since the editor's PATH may not be the shell's."""
+    if not DEV and command() == "microgoose":
+        return ["microgoose"]
+    return [Path(sys.executable).as_posix(), "-m", "microgoose"]
+
+
+def vscode_files(main: str, target: str) -> dict[str, dict]:
+    """.vscode/settings.json and tasks.json for a program folder whose entry
+    file is `main` (a name in that folder)."""
+    settings = {
+        "goose.compilerPath": GOOSE.as_posix(),
+        "goose.stdlibPath": (TEMPLATES / "lib").as_posix(),
+        "goose.entryFile": main,
+        # Ctrl+Shift+B runs the default build task below, not the extension's
+        # JIT run, which runs on this computer and has no board to call.
+        "goose.useRunKeybindings": False,
+    }
+    cmd = task_command()
+    tasks = []
+    for label, args in VSCODE_TASKS:
+        task = {"label": f"MicroGoose: {label}", "type": "process", "command": cmd[0],
+                "args": cmd[1:] + [a.format(main=main, target=target) for a in args],
+                "problemMatcher": "$goose" if "{main}" in args else []}
+        if label == "run on the board":
+            task["group"] = {"kind": "build", "isDefault": True}
+        if DEV:                          # a checkout run with python -m, not a pip install
+            task["options"] = {"env": {"PYTHONPATH": REPO.as_posix()}}
+        tasks.append(task)
+    return {"settings.json": settings, "tasks.json": {"version": "2.0.0", "tasks": tasks}}
+
+
+def write_vscode(main: Path, target: str, force: bool = False) -> list[str]:
+    """Write main's folder's .vscode files; one line about each. A file that
+    is there and different is kept unless `force`."""
+    folder = main.parent / ".vscode"
+    lines = []
+    for name, content in vscode_files(main.name, target).items():
+        path = folder / name
+        text = json.dumps(content, indent=4) + "\n"
+        if path.exists() and path.read_text(encoding="utf-8") == text:
+            lines.append(f"{path.as_posix()} is up to date")
+        elif path.exists() and not force:
+            lines.append(f"kept {path.as_posix()}: it is different (--force replaces it)")
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            lines.append(f"wrote {path.as_posix()}")
+    return lines
+
+
 def find_port() -> str:
     """The ESP32 board's serial port: --port (which sets MG_PORT), or the one
     port here that looks like an ESP32 board's."""

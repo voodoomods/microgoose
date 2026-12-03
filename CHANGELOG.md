@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- VS Code: `microgoose new` sets the folder up for the Goose extension, so
+  opening it shows errors as you type, hover and go to definition into
+  `import mcu;`, and **Ctrl+Shift+B** builds and runs the program on the
+  board. It writes `.vscode/settings.json`, which points the extension at
+  the Goose compiler and at MicroGoose's library, and `.vscode/tasks.json`,
+  with tasks to run, build, monitor, emulate and make Velxio's files. Until
+  now the extension reported `cannot find the module mcu`, or, with the
+  compiler off PATH, found no compiler at all. `microgoose vscode` does the
+  same for an existing folder or another board. See
+  [Editors](https://microgoose.dev/editors/).
 - Tutorials, at [microgoose.dev/tutorials](https://microgoose.dev/tutorials/):
   four of them, from installing MicroGoose to a knob that turns a servo.
   Each runs on an ESP32 or ESP32-S3 board, or with no board in the Velxio

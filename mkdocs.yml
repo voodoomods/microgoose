@@ -59,6 +59,7 @@ nav:
       - Boards: boards.md
       - Hardware API: hardware-api.md
       - Networking: networking.md
+      - Editors: editors.md
   - Under the hood:
       - How it works: how-it-works.md
       - Feasibility findings: findings.md
