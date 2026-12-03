@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 VoodooMods
 """Unit tests for the source fixes in microgoose/core.py. Run: python -m pytest tests"""
+import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -367,3 +370,57 @@ def test_runtime_errors_name_the_users_file(tmp_path):
                         shown_as={src.as_posix(): "basics/main.goose"})
     c = (tmp_path / "g.c").read_text(encoding="utf-8")
     assert "basics/main.goose" in c and src.as_posix() not in c
+
+
+def _host_cc() -> list[str] | None:
+    if os.environ.get("CC"):
+        return shlex.split(os.environ["CC"])
+    for cc in ("gcc", "clang", "cc"):
+        if shutil.which(cc):
+            return [cc]
+    return None
+
+
+@needs_goose
+def test_runtime_errors_name_a_windows_path_in_valid_c(tmp_path):
+    """A file outside the current folder is shown by its absolute path, which
+    on Windows has backslashes: in the C's string literal they must be escaped
+    (an unescaped `\\U` is an error), and print as the user typed them."""
+    src = tmp_path / "main.goose"
+    src.write_text("fn main() {\n    var xs: i32[>..] = [];\n    print(xs[5]);\n}\n",
+                   encoding="utf-8")
+    shown = r'C:\Users\someone\new "lights"\main.goose'
+    mg.generate_program(src, tmp_path / "g.c", 16 * 1024,
+                        shown_as={str(src): shown, src.as_posix(): shown})
+    c = (tmp_path / "g.c").read_text(encoding="utf-8")
+    m = re.search(r'static const char gs_file0\[\] = ("(?:[^"\\\n]|\\.)*");', c)
+    assert m, "the compiler no longer names the file in gs_file0"
+    literal = m.group(1)
+    assert re.fullmatch(r'"(?:[^"\\]|\\[\\"])*"', literal), literal   # every \ and " escaped
+    assert literal == '"' + mg.c_string_escape(shown) + '"'
+    assert str(src) not in c and src.as_posix() not in c
+    cc = _host_cc()
+    if cc is None:
+        return
+    exe = tmp_path / ("name.exe" if sys.platform == "win32" else "name")
+    (tmp_path / "name.c").write_text(
+        f"#include <stdio.h>\nstatic const char gs_file0[] = {literal};\n"
+        "int main(void) { fputs(gs_file0, stdout); return 0; }\n", encoding="utf-8")
+    b = subprocess.run([*cc, "-Wall", "-Werror", str(tmp_path / "name.c"), "-o", str(exe)],
+                       capture_output=True, text=True)
+    assert b.returncode == 0, b.stderr
+    r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    assert r.stdout == shown
+
+
+def test_name_users_files_escapes_only_inside_string_literals():
+    c = ('/* Generated from C:\\stage\\main.goose. */\n'
+         "static const char q = '\"';\n"
+         'static const char gs_file0[] = "C:/stage/main.goose";\n'
+         '// C:/stage/main.goose\n')
+    shown = r"D:\work\main.goose"
+    got = mg.name_users_files(c, {"C:\\stage\\main.goose": shown, "C:/stage/main.goose": shown})
+    assert got == ('/* Generated from D:\\work\\main.goose. */\n'
+                   "static const char q = '\"';\n"
+                   'static const char gs_file0[] = "D:\\\\work\\\\main.goose";\n'
+                   '// D:\\work\\main.goose\n')

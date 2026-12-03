@@ -581,6 +581,36 @@ def shown_path(p: Path) -> str:
     return str(p) if rel.parts[:1] == ("..",) else rel.as_posix()
 
 
+def c_string_escape(s: str) -> str:
+    """s as it goes between the quotes of a C string literal."""
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+# The C's comments, character literals and string literals, in one pass so a
+# quote inside one of them doesn't start a string.
+C_TOKENS = re.compile(r"//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"", re.S)
+
+
+def name_users_files(c: str, shown_as: dict[str, str]) -> str:
+    """Give the generated C the user's file names in place of the staged
+    copies': escaped inside string literals (gs_file0[] = "...", which runtime
+    errors print), as typed in comments. A Windows path outside the current
+    folder has backslashes, which a literal can't take as they are."""
+    if not shown_as:
+        return c
+
+    def rename(m: re.Match) -> str:
+        tok = m.group(0)
+        if tok.startswith('"'):
+            for staged, shown in shown_as.items():
+                tok = tok.replace(c_string_escape(staged), c_string_escape(shown))
+        elif tok.startswith("/"):
+            for staged, shown in shown_as.items():
+                tok = tok.replace(staged, shown)
+        return tok
+    return C_TOKENS.sub(rename, c)
+
+
 def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
                      includes: tuple[str, ...] = (), worker_reserve: int = 0,
                      shown_as: dict[str, str] | None = None) -> str:
@@ -609,8 +639,7 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     if r.returncode:
         sys.exit(r.returncode)
     c = out.read_text(encoding="utf-8")
-    for staged, shown in (shown_as or {}).items():   # where runtime errors say they happened
-        c = c.replace(staged, shown)
+    c = name_users_files(c, shown_as or {})   # where runtime errors say they happened
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
