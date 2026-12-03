@@ -3,7 +3,7 @@
 """What the command tells someone at their first steps: how to type it when
 pip left it off PATH, and which serial port it means."""
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -22,15 +22,29 @@ CH340 = (0x1A86, 0x7523)
 
 @pytest.fixture
 def ports(monkeypatch):
-    """Set the serial ports this computer shows."""
-    from serial.tools import list_ports
+    """Set the serial ports this computer shows. A stand-in for pyserial's
+    port list, so the tests run where pyserial isn't installed (CI's unit job)."""
+    list_ports = ModuleType("serial.tools.list_ports")
+    tools = ModuleType("serial.tools")
+    tools.list_ports = list_ports
+    serial = ModuleType("serial")
+    serial.tools = tools
+    for name, module in (("serial", serial), ("serial.tools", tools),
+                         ("serial.tools.list_ports", list_ports)):
+        monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setenv("MG_PORT", "")       # so the variable is put back however a test leaves it
     monkeypatch.delenv("MG_PORT")
 
     def use(*found):
-        monkeypatch.setattr(list_ports, "comports", lambda: list(found))
+        list_ports.comports = lambda: list(found)
     use()
     return use
+
+
+@pytest.fixture(autouse=True)
+def launcher_allowed(monkeypatch):
+    """Windows runs the launcher, unless a test says it is blocked."""
+    monkeypatch.setattr(mg, "launcher_runs", lambda exe: True)
 
 
 @pytest.fixture
@@ -63,6 +77,18 @@ def test_path_note_names_the_folder_and_both_ways_on(monkeypatch, off_path, tmp_
     assert str(tmp_path) in note
     assert "python3 -m microgoose" in note
     assert "PATH" in note
+
+
+def test_a_blocked_launcher_is_said_so_on_path_or_off(monkeypatch, tmp_path):
+    monkeypatch.setattr(mg, "launcher_runs", lambda exe: False)
+    monkeypatch.setattr(sys, "executable", "C:/Store/python.exe")
+    monkeypatch.setattr(mg, "scripts_folder", lambda: tmp_path)
+    for found in ("C:/Scripts/microgoose.exe", None):
+        monkeypatch.setattr(mg.shutil, "which", lambda name, found=found: found)
+        note = mg.path_note()
+        assert "Application Control" in note and "python -m microgoose" in note
+        assert "add that folder to PATH" not in note       # it wouldn't help
+        assert mg.command() == "python -m microgoose"
 
 
 def test_path_note_is_empty_with_nothing_installed(monkeypatch, off_path):

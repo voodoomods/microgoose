@@ -205,6 +205,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # A runner has its own per-user Scripts folder on PATH. This one is
+      # not, as the Microsoft Store Python's isn't.
+      PYTHONUSERBASE: ${{ github.workspace }}/userbase
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -229,7 +233,7 @@ jobs:
           grep -q "python -m microgoose" setup.txt
           folder=$(python -c "import microgoose.core as c; print(c.scripts_folder())" | tr -d '\r')
           grep -qF "$folder" setup.txt
-          "$folder/microgoose.exe" --version
+          "$(cygpath -u "$folder")/microgoose.exe" --version
       - name: The next step it prints works as printed
         run: |
           set -euo pipefail

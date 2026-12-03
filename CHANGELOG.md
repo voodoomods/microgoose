@@ -12,6 +12,11 @@ user does and running the docs' commands as written.
   `'microgoose' is not recognized`. `python -m microgoose` works there, and
   the tool's own hints and messages now name it when `microgoose` is off
   `PATH`.
+- `setup` also says when Windows refuses to run the command's launcher
+  (`An Application Control policy has blocked this file`, from Smart App
+  Control), and Getting started names that message. The launcher is a small
+  unsigned program pip makes at install time; `python -m microgoose` is the
+  same tool run by Python, which is signed.
 - `--port PORT` on `run`, `flash` and `monitor` names the ESP32 board's
   serial port. The docs set it with `MG_PORT=COM7 microgoose run ...`, which
   is a POSIX shell's syntax and an error in Windows' `cmd` and PowerShell.

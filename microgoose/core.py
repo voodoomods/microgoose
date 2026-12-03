@@ -1010,15 +1010,35 @@ END_MARKS = ("[microgoose] program exited", "[microgoose] program ended",
              "Rebooting...", "abort() was called")
 
 
-def command() -> str:
-    """How to type this tool where it is installed: `microgoose` when a shell
-    finds that name, else `python -m microgoose`. With the Microsoft Store's
-    Python, and with `pip install --user`, pip puts the command in a folder
-    that isn't on PATH."""
-    if shutil.which("microgoose"):
-        return "microgoose"
+def launcher_runs(exe) -> bool:
+    """False when Windows refuses to run the launcher pip made for the
+    command. Smart App Control, and an organization's Application Control
+    policy, block it on some PCs: the launcher is a small unsigned program
+    made at install time. Python itself is signed, so `python -m microgoose`
+    runs there."""
+    if os.name != "nt":
+        return True
+    try:
+        subprocess.run([str(exe), "--version"], capture_output=True, timeout=30)
+    except OSError:
+        return False
+    except subprocess.TimeoutExpired:
+        pass
+    return True
+
+
+def _python_m() -> str:
     exe = Path(sys.executable).name
     return f"{exe[:-4] if exe.lower().endswith('.exe') else exe} -m microgoose"
+
+
+def command() -> str:
+    """How to type this tool where it is installed: `microgoose` when a shell
+    finds that name and the system runs it, else `python -m microgoose`. With
+    the Microsoft Store's Python, and with `pip install --user`, pip puts the
+    command in a folder that isn't on PATH."""
+    exe = shutil.which("microgoose")
+    return "microgoose" if exe and launcher_runs(exe) else _python_m()
 
 
 def scripts_folder() -> Path | None:
@@ -1036,12 +1056,21 @@ def scripts_folder() -> Path | None:
 
 
 def path_note() -> str:
-    """What to tell someone whose shell can't find `microgoose`: where pip put
-    it, and the two ways on from there. Empty when the shell finds it."""
-    if shutil.which("microgoose"):
-        return ""
+    """What to tell someone whose shell can't run `microgoose`: why, and the
+    way on from there. Empty when the command works, or isn't installed."""
+    name = "microgoose.exe" if os.name == "nt" else "microgoose"
+    found = shutil.which("microgoose")
     folder = scripts_folder()
-    if not folder:
+    exe = found or (folder / name if folder else None)
+    if not exe:
+        return ""
+    if not launcher_runs(exe):
+        return ("[mg] Windows won't run the `microgoose` command on this PC. An Application "
+                "Control policy\n(Smart App Control, on a home PC) blocks the launcher pip "
+                f"made for it:\n    {exe}\n"
+                f"Type `{_python_m()}` wherever the docs say `microgoose`. It is the same "
+                "tool, run by Python itself.")
+    if found:
         return ""
     if os.name == "nt":
         add = ("Run this in PowerShell, then open a new terminal:\n"
@@ -1055,7 +1084,7 @@ def path_note() -> str:
     return (f"[mg] your shell won't find the `microgoose` command: pip put it in\n"
             f"    {folder}\n"
             "which is not on PATH. Either:\n"
-            f"- type `{command()}` wherever the docs say `microgoose`, or\n"
+            f"- type `{_python_m()}` wherever the docs say `microgoose`, or\n"
             f"- add that folder to PATH. {add}")
 
 

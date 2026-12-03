@@ -212,10 +212,11 @@ def main(argv=None) -> None:
         return cmd_new(a)
     if a.cmd == "setup":
         print(f"[mg] Goose compiler: {ensure_goose()}")
-        if shutil.which("microgoose"):
+        note = core.path_note()
+        if note:
+            print(note)
+        elif shutil.which("microgoose"):   # nothing to say in a checkout with no install
             print("[mg] the `microgoose` command is on PATH: ready")
-        elif core.path_note():             # nothing to say in a checkout with no install
-            print(core.path_note())
         return
     if a.cmd == "wifi":
         return cmd_wifi(a)

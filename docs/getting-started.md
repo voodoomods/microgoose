@@ -19,8 +19,8 @@ microgoose setup
 ```
 
 `setup` fetches the Goose compiler and checks that your shell finds the
-`microgoose` command. Two things can stop you here. Both come from how
-Python is installed on your computer:
+`microgoose` command. Three things can stop you here. They come from how
+Python is installed on your computer, or from what it lets run:
 
 **Your shell can't find `microgoose`.** Windows says `'microgoose' is not
 recognized as an internal or external command`, and other shells say
@@ -36,6 +36,13 @@ python -m microgoose setup
 It prints that folder and the line that adds it to `PATH`. Until you have
 done that, type `python -m microgoose` wherever these pages say
 `microgoose`.
+
+**Windows blocks `microgoose.exe`.** The message is `An Application
+Control policy has blocked this file`, or `blocked by your organization's
+Device Guard policy`. Smart App Control doesn't know the small launcher pip
+makes for the command at install time. Python itself is signed, so run the
+same tool through it: type `python -m microgoose` wherever these pages say
+`microgoose`. `python -m microgoose setup` tells you when this is the case.
 
 **pip stops with `error: externally-managed-environment`.** Recent Debian
 and Ubuntu, and Homebrew's Python on macOS, don't let pip install into the

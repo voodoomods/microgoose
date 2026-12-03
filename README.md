@@ -70,12 +70,15 @@ checks that your shell finds the `microgoose` command.
   with Python from the Microsoft Store. Run `python -m microgoose setup`. It
   prints the line that fixes it, and `python -m microgoose` works in place
   of `microgoose` meanwhile.
+- **If Windows blocks `microgoose.exe`** (`An Application Control policy
+  has blocked this file`, from Smart App Control): type
+  `python -m microgoose` in its place.
 - **If pip stops with `externally-managed-environment`** (recent Debian and
   Ubuntu, Homebrew): run `pipx install microgoose`, or install in a virtual
   environment.
 
-[Getting started](https://microgoose.dev/getting-started/#install) has both
-in full.
+[Getting started](https://microgoose.dev/getting-started/#install) has all
+three in full.
 
 ## Quick start
 
