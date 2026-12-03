@@ -54,6 +54,16 @@
   read of `micros()` costs the same cycles
   (`bench/results/probes/20261203-h7-renode-clock`). CI runs the starter
   program in Renode as well as in the classic ESP32's QEMU.
+- A clean ESP32 build compiles only the ESP-IDF components MicroGoose
+  uses, not all of ESP-IDF (`MINIMAL_BUILD` in `firmware/CMakeLists.txt`):
+  956 files instead of 1,113 for the ESP32-S3 and 910 instead of 1,064 for
+  the classic ESP32. On our PC one clean build of each went from 6 min 21 s
+  to 5 min 18 s for the S3 and from 5 min 50 s to 5 min 7 s for the ESP32.
+  The linker already left the other components out, so the firmware keeps
+  what it had, apart from mDNS's handling of an Ethernet interface, which no
+  MicroGoose board has: a networked image is 1 KB smaller and one without
+  networking 80 bytes. The first build after the upgrade compiles everything
+  again, as after any upgrade.
 
 ## 0.2.1 (2026-12-02)
 
