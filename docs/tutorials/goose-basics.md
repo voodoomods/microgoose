@@ -23,6 +23,35 @@ microgoose new basics
 For each program below, replace everything in `basics/main.goose` with
 it, save, and run it.
 
+=== "On a board"
+
+    Open the folder in VS Code, and press **Ctrl+Shift+B** for each
+    program:
+
+    ```bash
+    code basics
+    ```
+
+    The folder's tasks build for the ESP32-S3. For an ESP32 DevKit V1, make
+    the folder with `microgoose new basics --target esp32` instead. In a
+    terminal, the same is:
+
+    ```bash
+    microgoose run basics/main.goose --target esp32    # ESP32 DevKit V1
+    microgoose run basics/main.goose --target s3       # ESP32-S3-DevKitC-1
+    ```
+
+=== "In an emulator"
+
+    These programs only print, so an emulator of the chip runs them too,
+    in VS Code's terminal. Install [Espressif's QEMU](../boards.md#no-board-emulators),
+    then choose **Terminal > Run Task... > MicroGoose: run in the
+    emulator** in VS Code, or in a terminal:
+
+    ```bash
+    microgoose run basics/main.goose --target esp32 --emulate
+    ```
+
 === "In Velxio"
 
     Build it:
@@ -35,23 +64,6 @@ it, save, and run it.
     board runs any program. Press **Stop**, choose **File > Upload
     firmware**, pick `velxio/basics-esp32.bin`, and press **Run**. The
     output is in the Serial monitor.
-
-=== "On a board"
-
-    ```bash
-    microgoose run basics/main.goose --target esp32    # ESP32 DevKit V1
-    microgoose run basics/main.goose --target s3       # ESP32-S3-DevKitC-1
-    ```
-
-=== "In an emulator"
-
-    These programs only print, so an emulator of the chip runs them too,
-    in your terminal. Install [Espressif's QEMU](../boards.md#no-board-emulators),
-    then:
-
-    ```bash
-    microgoose run basics/main.goose --target esp32 --emulate
-    ```
 
 The outputs below are from an ESP32. Times in milliseconds will differ a
 little on yours.

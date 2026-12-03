@@ -24,22 +24,9 @@ microgoose new lamp --example velxio/traffic
 You will replace the program in `lamp/main.goose` at each step, and keep
 the circuit beside it in `lamp/diagram.json`.
 
-=== "In Velxio"
-
-    Each time, build:
-
-    ```bash
-    microgoose velxio lamp/main.goose
-    ```
-
-    The first time, import `velxio/lamp-circuit.zip` with **File > Import
-    project** (or keep the traffic light's circuit open from tutorial 1: it
-    is the same). Then each time: **Stop**, **File > Upload firmware** with
-    `velxio/lamp-esp32.bin`, and **Run**.
-
 === "On a board"
 
-    Wire the LEDs and the button as in [tutorial 1](first-program.md#if-you-have-a-board).
+    Wire the LEDs and the button as in [tutorial 1](first-program.md#run-it).
     This tutorial uses these pins:
 
     | Part | ESP32 DevKit V1 | ESP32-S3-DevKitC-1 |
@@ -50,11 +37,29 @@ the circuit beside it in `lamp/diagram.json`.
     | button | GPIO14 | GPIO15 |
 
     The programs use the ESP32's numbers. On the S3, change the numbers in
-    the `let` lines at the top of each one. Then, each time:
+    the `let` lines at the top of each one, and make the folder with
+    `--target s3` added to the `microgoose new` command above.
+
+    Open the folder in VS Code (`code lamp`). Then, each time, press
+    **Ctrl+Shift+B**. In a terminal, the same is:
 
     ```bash
     microgoose run lamp/main.goose --target esp32    # or --target s3
     ```
+
+=== "In Velxio"
+
+    Each time, build: choose **Terminal > Run Task... > MicroGoose: files
+    for Velxio (velxio.dev)** in VS Code, or in a terminal:
+
+    ```bash
+    microgoose velxio lamp/main.goose
+    ```
+
+    The first time, import `velxio/lamp-circuit.zip` with **File > Import
+    project** (or keep the traffic light's circuit open from tutorial 1: it
+    is the same). Then each time: **Stop**, **File > Upload firmware** with
+    `velxio/lamp-esp32.bin`, and **Run**.
 
 ## Blink
 
