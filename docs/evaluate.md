@@ -173,14 +173,18 @@ redistribute it.
 
 ## Evaluate it in a day
 
-1. **No hardware (30 minutes).** Install, then run a sample in the
-   emulator:
+1. **No hardware (30 minutes).** Install MicroGoose and
+   [an emulator](boards.md#no-board-emulators) (Espressif's QEMU for the
+   ESP32), then run the starter program in it:
 
     ```bash
     pip install microgoose
-    microgoose new hello --example threads
-    microgoose run hello/main.goose --target s3 --emulate
+    microgoose new hello
+    microgoose run hello/main.goose --target esp32 --emulate
     ```
+
+    If the install stops, or your shell can't find `microgoose`, see
+    [Getting started](getting-started.md#install).
 
 2. **On your board (1 hour).** Run the same program with `--target s3`,
    `esp32` or `h7`, then `examples/overflow.goose` to see the hardware

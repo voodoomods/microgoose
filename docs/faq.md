@@ -34,8 +34,10 @@ feasible.
 
 ## Do I need a board to try it?
 
-No. `microgoose run main.goose --emulate` runs the same firmware image in
-Espressif's QEMU (ESP32s) or Renode (STM32H7), and `microgoose velxio`
+No. `microgoose run main.goose --target esp32 --emulate` runs the same
+firmware image in Espressif's QEMU, and `--target h7 --emulate` in Renode.
+Each is a separate install, and each has programs it can't run:
+[Boards](boards.md#no-board-emulators) lists them. `microgoose velxio`
 builds for the [Velxio](boards.md#in-a-browser-velxio) browser simulator,
 where you can watch LEDs, buttons and servos.
 

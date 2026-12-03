@@ -29,6 +29,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import time
 import zipfile
 from pathlib import Path
@@ -624,7 +625,7 @@ def collect_data(base: Path, paths) -> dict[str, bytes]:
             if name == FLASH_DIR or name.startswith(FLASH_DIR + "/"):
                 sys.exit(f"--data {f}: {FLASH_DIR}/ is the board's own storage, kept across "
                          "resets; an image can't bring files into it. Copy them in with "
-                         "`microgoose sftp`, or name the folder something else.")
+                         f"`{command()} sftp`, or name the folder something else.")
             files[name] = f.read_bytes()
     return files
 
@@ -673,7 +674,7 @@ def _read_wifi_file() -> dict:
     try:
         return json.loads(WIFI_FILE.read_text(encoding="utf-8"))
     except ValueError:
-        sys.exit(f"{WIFI_FILE} is not valid JSON; run `microgoose wifi SSID` again")
+        sys.exit(f"{WIFI_FILE} is not valid JSON; run `{command()} wifi SSID` again")
 
 
 def _write_wifi_file(w: dict) -> None:
@@ -848,7 +849,7 @@ def write_config(out: Path, networked: bool, hostname: str, program: str = "",
     else:
         w = {} if over_wifi else wifi_settings()
         if not over_wifi and not w.get("ssid"):
-            sys.exit("no WiFi network saved: run `microgoose wifi YOUR-SSID` first "
+            sys.exit(f"no WiFi network saved: run `{command()} wifi YOUR-SSID` first "
                      "(or set MG_WIFI_SSID and MG_WIFI_PASSWORD)")
         key = b"" if over_wifi else bytes.fromhex(ota_key())
         ssh = ssh_keys()
@@ -1009,17 +1010,108 @@ END_MARKS = ("[microgoose] program exited", "[microgoose] program ended",
              "Rebooting...", "abort() was called")
 
 
+def launcher_runs(exe) -> bool:
+    """False when Windows refuses to run the launcher pip made for the
+    command. Smart App Control, and an organization's Application Control
+    policy, block it on some PCs: the launcher is a small unsigned program
+    made at install time. Python itself is signed, so `python -m microgoose`
+    runs there."""
+    if os.name != "nt":
+        return True
+    try:
+        subprocess.run([str(exe), "--version"], capture_output=True, timeout=30)
+    except OSError:
+        return False
+    except subprocess.TimeoutExpired:
+        pass
+    return True
+
+
+def _python_m() -> str:
+    exe = Path(sys.executable).name
+    return f"{exe[:-4] if exe.lower().endswith('.exe') else exe} -m microgoose"
+
+
+def command() -> str:
+    """How to type this tool where it is installed: `microgoose` when a shell
+    finds that name and the system runs it, else `python -m microgoose`. With
+    the Microsoft Store's Python, and with `pip install --user`, pip puts the
+    command in a folder that isn't on PATH."""
+    exe = shutil.which("microgoose")
+    return "microgoose" if exe and launcher_runs(exe) else _python_m()
+
+
+def scripts_folder() -> Path | None:
+    """The folder pip put the `microgoose` command in, or None when there is
+    none (a checkout run with `python -m microgoose`)."""
+    name = "microgoose.exe" if os.name == "nt" else "microgoose"
+    for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user")):
+        try:
+            folder = Path(sysconfig.get_path("scripts", scheme))
+        except KeyError:
+            continue
+        if (folder / name).exists():
+            return folder
+    return None
+
+
+def path_note() -> str:
+    """What to tell someone whose shell can't run `microgoose`: why, and the
+    way on from there. Empty when the command works, or isn't installed."""
+    name = "microgoose.exe" if os.name == "nt" else "microgoose"
+    found = shutil.which("microgoose")
+    folder = scripts_folder()
+    exe = found or (folder / name if folder else None)
+    if not exe:
+        return ""
+    if not launcher_runs(exe):
+        return ("[mg] Windows won't run the `microgoose` command on this PC. An Application "
+                "Control policy\n(Smart App Control, on a home PC) blocks the launcher pip "
+                f"made for it:\n    {exe}\n"
+                f"Type `{_python_m()}` wherever the docs say `microgoose`. It is the same "
+                "tool, run by Python itself.")
+    if found:
+        return ""
+    if os.name == "nt":
+        add = ("Run this in PowerShell, then open a new terminal:\n"
+               '    [Environment]::SetEnvironmentVariable("Path", '
+               '[Environment]::GetEnvironmentVariable("Path", "User") + '
+               f'";{folder}", "User")')
+    else:
+        add = ("Put this line in your shell's startup file (~/.zshrc, ~/.bashrc or\n"
+               "  ~/.profile), then open a new terminal:\n"
+               f'    export PATH="{folder}:$PATH"')
+    return (f"[mg] your shell won't find the `microgoose` command: pip put it in\n"
+            f"    {folder}\n"
+            "which is not on PATH. Either:\n"
+            f"- type `{_python_m()}` wherever the docs say `microgoose`, or\n"
+            f"- add that folder to PATH. {add}")
+
+
 def find_port() -> str:
+    """The ESP32 board's serial port: --port (which sets MG_PORT), or the one
+    port here that looks like an ESP32 board's."""
     from serial.tools import list_ports
     if os.environ.get("MG_PORT"):
         return os.environ["MG_PORT"]
+    ports = sorted(list_ports.comports(), key=lambda p: p.device)
     # Espressif native USB, WCH CH343 (the S3 board), Silicon Labs CP210x, FTDI.
     # Not the CH340 (1A86:7523): Arduino Nano clones use it too.
-    found = [p.device for p in list_ports.comports()
+    found = [p.device for p in ports
              if p.vid in (0x303A, 0x10C4, 0x0403) or (p.vid == 0x1A86 and p.pid == 0x55D3)]
     if len(found) == 1:
         return found[0]
-    sys.exit(f"{'several' if found else 'no'} ESP32 serial ports found {found} (set MG_PORT)")
+    if found:
+        sys.exit(f"several ESP32 serial ports found ({', '.join(found)}): say which board with "
+                 f"--port, e.g. --port {found[0]}")
+    others = [f"{p.device} ({p.description})" for p in ports if p.vid]
+    if others:
+        sys.exit("no ESP32 serial port recognised. USB serial ports here: " + "; ".join(others)
+                 + ". If one is the board (a CH340 isn't picked on its own: Arduino clones "
+                 "use that chip too), name it with --port.")
+    sys.exit("no ESP32 serial port found, and no USB serial port at all. Is the board plugged "
+             "in, with a cable that carries data? Its USB chip (CP210x, CH340, CH343) may need "
+             "a driver. If the port has an unusual name, give it with --port.")
 
 
 def _drain(read, seconds, until_end, echo):
@@ -1197,17 +1289,23 @@ def _qemu_cmd(target, spec, exe, work, log) -> list:
             "-serial", f"file:{log.name}"]
 
 
+def emulator_for(target) -> tuple[dict, Path]:
+    """The target's emulator and its executable, or an exit that says what
+    is missing. `run --emulate` asks before it builds."""
+    spec = TARGETS[target].get("emulator")
+    if not spec:
+        sys.exit(f"--target {target} has no emulator; targets that do: "
+                 + ", ".join(t for t, v in TARGETS.items() if v.get("emulator")))
+    return spec, find_emulator(spec["tool"])
+
+
 def emulate(target, seconds, until_end, echo):
     """Run the last build in the target's emulator and stream its console.
 
     The firmware is the image that would be flashed. Emulators are functional,
     not cycle-accurate: output matches the board, timings don't."""
-    spec = TARGETS[target].get("emulator")
-    if not spec:
-        sys.exit(f"--target {target} has no emulator; targets that do: "
-                 + ", ".join(t for t, v in TARGETS.items() if v.get("emulator")))
+    spec, exe = emulator_for(target)
     tool = spec["tool"]
-    exe = find_emulator(tool)
     if not elf(target).exists():
         sys.exit(f"no firmware at {elf(target)}: build for --target {target} first")
     work = WS / "build/emulate"
@@ -1324,18 +1422,48 @@ def ssh_options(target: str, host: str | None) -> tuple[list[str], str]:
     return opts, ip
 
 
+def host_key_changed(name: str, ip: str) -> bool:
+    """True when the board at ip shows another host key than the one
+    remembered for name. False when nothing is remembered or it can't tell."""
+    scan = shutil.which("ssh-keyscan")
+    if not scan or not KNOWN_HOSTS.exists():
+        return False
+    known = [f[1:3] for f in map(str.split, KNOWN_HOSTS.read_text(encoding="utf-8").splitlines())
+             if f[:1] == [name]]
+    if not known:
+        return False
+    r = subprocess.run([scan, "-T", "5", "-t", "ed25519", ip], capture_output=True, text=True)
+    seen = [f[1:3] for f in map(str.split, r.stdout.splitlines()) if f and not f[0].startswith("#")]
+    return bool(seen) and not any(k in known for k in seen)
+
+
+def _after_ssh(code: int, target: str, host: str | None, ip: str) -> int:
+    """OpenSSH's own words for a changed host key are an alarm with no way
+    on. Say when it is expected and how to go on."""
+    name = board_host(target, host)
+    if code == 255 and host_key_changed(name, ip):
+        print(f"[mg] {name} shows another host key than the one remembered for it. A board "
+              "makes a new key when its flash is erased, and two boards can have one name.\n"
+              "     If the fingerprint above is the one this board prints at boot over USB "
+              "(`ssh: port 22, host key SHA256:...`), forget the old key and log in again:\n"
+              f"       ssh-keygen -R {name} -f {KNOWN_HOSTS}", file=sys.stderr)
+    return code
+
+
 def run_ssh(target: str, host: str | None, command: list[str]) -> int:
     """`microgoose ssh`: a shell on the board, or one command."""
     opts, ip = ssh_options(target, host)
     tty = ["-t"] if not command and sys.stdin.isatty() else []
-    return subprocess.run([_openssh("ssh"), *opts, *tty, f"{SSH_USER}@{ip}", *command]).returncode
+    r = subprocess.run([_openssh("ssh"), *opts, *tty, f"{SSH_USER}@{ip}", *command])
+    return _after_ssh(r.returncode, target, host, ip)
 
 
 def run_sftp(target: str, host: str | None, batch: str | None = None) -> int:
     """`microgoose sftp`: the board's files, interactively or from a batch file."""
     opts, ip = ssh_options(target, host)
     extra = ["-b", batch] if batch else []
-    return subprocess.run([_openssh("sftp"), *opts, *extra, f"{SSH_USER}@{ip}"]).returncode
+    r = subprocess.run([_openssh("sftp"), *opts, *extra, f"{SSH_USER}@{ip}"])
+    return _after_ssh(r.returncode, target, host, ip)
 
 
 def _board_http(ip: str, method: str, path: str, body: bytes | None = None,

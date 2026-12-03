@@ -3,7 +3,8 @@
 // PWM: a square wave on one pin, measured on the same pin with pin_read(),
 // so no wire is needed. An LED on the pin (through a resistor) dims and
 // brightens with the duty.
-//   microgoose run examples/pwm.goose --target s3   (or esp32, h7)
+//   microgoose new pwm --example pwm
+//   microgoose run pwm/main.goose --target s3   (or esp32, h7)
 import mcu;
 
 // Rising edges per second and the share of the time the pin read high,

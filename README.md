@@ -58,33 +58,55 @@ STM32Cube and FreeRTOS on the STM32H7.
 
 ```bash
 pip install microgoose
+microgoose setup
 ```
 
-Python 3.10 or newer, on Windows, macOS or Linux. On first use, MicroGoose
-downloads the Goose compiler v2026.4 from its official release and checks
-its SHA-256. The first build for each board fetches that board's toolchain
-through PlatformIO, which takes a few minutes.
+Python 3.10 or newer, on Windows, macOS or Linux. `setup` downloads the
+Goose compiler v2026.4 from its official release, checks its SHA-256, and
+checks that your shell finds the `microgoose` command.
+
+- **If your shell can't find `microgoose`** (on Windows, `'microgoose' is
+  not recognized`): pip put it in a folder that is not on `PATH`, as it does
+  with Python from the Microsoft Store. Run `python -m microgoose setup`. It
+  prints the line that fixes it, and `python -m microgoose` works in place
+  of `microgoose` meanwhile.
+- **If Windows blocks `microgoose.exe`** (`An Application Control policy
+  has blocked this file`, from Smart App Control): type
+  `python -m microgoose` in its place.
+- **If pip stops with `externally-managed-environment`** (recent Debian and
+  Ubuntu, Homebrew): run `pipx install microgoose`, or install in a virtual
+  environment.
+
+[Getting started](https://microgoose.dev/getting-started/#install) has all
+three in full.
 
 ## Quick start
 
 ```bash
-microgoose new blinky --example blink
-microgoose run blinky/main.goose                 # ESP32-S3 (the default target)
-microgoose run blinky/main.goose --target esp32  # WROOM-32 / WROVER-E
-microgoose run blinky/main.goose --target h7     # STM32H743 over ST-Link
-microgoose run blinky/main.goose --emulate       # no board: QEMU or Renode
+microgoose new hello
+microgoose run hello/main.goose                  # ESP32-S3 (the default target)
+microgoose run hello/main.goose --target esp32   # WROOM-32 / WROVER-E
+microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
 ```
 
-`run` compiles, builds the firmware, flashes it, then shows the board's
-output until the program exits. `build` stops after the firmware.
+`new` writes a starter program that prints five ticks. `run` compiles it,
+builds the firmware, flashes it, then shows the board's output until the
+program exits. `build` stops after the firmware. The first build for a
+board downloads and compiles its toolchain through PlatformIO, which takes
+several minutes. Later builds take seconds.
+
+`microgoose new blinky --example blink` starts from a bundled example
+instead (this one drives the ESP32-S3 board's RGB LED).
+
 `--reserve 32K` changes the size of each data stack (the default is 16K),
 and `--worker-reserve 4K` gives the data stacks of `thread_spawn` workers
 a size of their own.
 `--data data/` gives the program files to `read_file`, and `--stdin
-input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
+input.txt` gives `read_line` its input. `--port COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same
-firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
-[Renode](https://renode.io) for the H7. To watch the pins as well,
+firmware in an emulator of the chip, which you install: Espressif's QEMU
+for the ESP32s, [Renode](https://renode.io) for the H7
+([what each can run](https://microgoose.dev/boards/#no-board-emulators)). To watch the pins as well,
 `microgoose velxio` builds for [Velxio](https://velxio.dev), which runs an
 ESP32 in the browser wired to LEDs, buttons, knobs and servos.
 
@@ -197,11 +219,13 @@ Everything is at **[microgoose.dev](https://microgoose.dev)**:
 ## Developing MicroGoose
 
 ```bash
-git clone https://github.com/voodoomods/microgoose && cd microgoose
-pip install -e . -r requirements-dev.txt
-microgoose run examples/hello.goose     # builds in the checkout; `python -m microgoose` works uninstalled
-python -m pytest && ruff check .
-mkdocs serve                            # the documentation site, locally 
+git clone https://github.com/voodoomods/microgoose
+cd microgoose
+python -m pip install -e . -r requirements-dev.txt
+python -m microgoose run examples/hello.goose     # builds in the checkout
+python -m pytest
+python -m ruff check .
+python -m mkdocs serve                            # the documentation site, locally
 ```
 
 `main` only takes changes through pull requests that pass CI. CI runs lint,

@@ -3,7 +3,8 @@
 // Counts the board's boots in flash/boots.txt: files under flash/ survive a
 // reset, a power cut and a new firmware. Everything else in the file tree
 // lives in RAM. Run it, press the board's reset button, run it again:
-//   microgoose run examples/boots.goose --seconds 5
+//   microgoose new boots --example boots
+//   microgoose run boots/main.goose --seconds 5
 import std;
 import os;
 

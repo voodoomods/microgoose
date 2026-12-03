@@ -135,6 +135,25 @@ jobs:
           set -euo pipefail
           python -m microgoose run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
           grep -q "goose runtime error: data stack overflow (the 16384-byte data stack at .* is full" overflow.txt
+      # What the docs tell someone with no board to run, where the boards
+      # page says it runs. In QEMU an S3 program that calls into `import mcu;`
+      # stops at boot (ESP-IDF's ADC calibration, with blank eFuses), and in
+      # Renode the H7's delay_ms() doesn't return (no cycle counter).
+      - name: An example that uses `import mcu;` and doesn't wait (threads)
+        if: matrix.target == 'h7'
+        run: |
+          set -euo pipefail
+          python -m microgoose new threads --example threads
+          python -m microgoose run threads/main.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee threads.txt
+          grep -q "program exited with code 0" threads.txt
+      - name: The starter program of `microgoose new`
+        if: matrix.target == 'esp32'
+        run: |
+          set -euo pipefail
+          python -m microgoose new hello
+          python -m microgoose run hello/main.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee hello.txt
+          grep -q "tick 4 at" hello.txt
+          grep -q "program exited with code 0" hello.txt
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -169,6 +188,87 @@ jobs:
           /tmp/venv/bin/microgoose setup
           /tmp/venv/bin/microgoose new demo --example sieve
           /tmp/venv/bin/microgoose build demo/main.goose --target h7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: wheel
+          path: dist/*.whl
+          retention-days: 3
+
+  # The first commands of Getting started, on installs like a new user's.
+  # The jobs above use a runner's own Python, whose scripts folder is on
+  # PATH and which pip may install into. Neither holds for the Microsoft
+  # Store's Python or for Ubuntu's.
+  first-steps-windows:
+    name: first steps (Windows, command off PATH)
+    needs: package
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    env:
+      # A runner has its own per-user Scripts folder on PATH. This one is
+      # not, as the Microsoft Store Python's isn't.
+      PYTHONUSERBASE: ${{ github.workspace }}/userbase
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: wheel
+          path: dist/
+      - name: Install for the user, which leaves the command off PATH
+        run: |
+          set -euo pipefail
+          python -m pip install --user dist/*.whl
+          if command -v microgoose; then
+            echo "::error::microgoose is on PATH here: this job no longer tests an install that leaves it off"
+            exit 1
+          fi
+      - name: python -m microgoose setup names the folder, and the folder holds the command
+        run: |
+          set -euo pipefail
+          python -m microgoose setup | tee setup.txt
+          grep -q "is not on PATH" setup.txt
+          grep -q "python -m microgoose" setup.txt
+          folder=$(python -c "import microgoose.core as c; print(c.scripts_folder())" | tr -d '\r')
+          grep -qF "$folder" setup.txt
+          "$(cygpath -u "$folder")/microgoose.exe" --version
+      - name: The next step it prints works as printed
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python -m microgoose new hello | tee new.txt
+          grep -q "python -m microgoose run hello/main.goose" new.txt
+          python -m microgoose build hello/main.goose --target h7
+
+  first-steps-ubuntu:
+    name: first steps (Ubuntu's own Python)
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: wheel
+          path: dist/
+      - name: pipx, as Getting started says
+        run: |
+          set -euo pipefail
+          pipx install dist/*.whl
+          cd "$RUNNER_TEMP"
+          microgoose setup | tee setup.txt
+          grep -q "on PATH: ready" setup.txt
+          microgoose new hello | tee new.txt
+          grep -q "next:    microgoose run hello/main.goose" new.txt
+          microgoose build hello/main.goose --target h7
+      - name: A virtual environment, as Getting started says
+        run: |
+          set -euo pipefail
+          python3 -m venv ~/.venvs/microgoose
+          source ~/.venvs/microgoose/bin/activate
+          pip install dist/*.whl
+          microgoose --version
+          microgoose setup
 
   docs:
     name: docs

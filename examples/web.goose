@@ -5,7 +5,8 @@
 // HTTPS, then answers HTTP itself: open http://microgoose.local/ (or the
 // address it prints) in a browser.
 //   microgoose wifi YOUR-SSID
-//   microgoose run web.goose --target s3 --seconds 120
+//   microgoose new web --example web
+//   microgoose run web/main.goose --target s3 --seconds 120
 import std;
 import os;
 import mcu;

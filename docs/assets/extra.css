@@ -123,12 +123,16 @@
 /* Charts and diagrams are inline SVG, so they follow the light/dark toggle.
    On a phone they keep a readable size and scroll sideways in their box. */
 .md-typeset .mg-chart {
-  margin: 1.5rem 0;
+  /* Each SVG has 14 units of padding round an 880-unit drawing, for when it
+     is shown as an image on its own background. Here the box is that much
+     wider than the text column, so the drawing lines up with the text. */
+  margin: 1.5rem max(-14px, -1.591%);
+  max-width: 103.182%;
   overflow-x: auto;
 }
 .md-typeset .mg-chart svg {
   display: block;
-  min-width: 640px;
+  min-width: 660px;
   margin: 0 auto;
 }
 

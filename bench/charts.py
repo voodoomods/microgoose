@@ -41,6 +41,9 @@ DARK = dict(ink="#f4f4f5", ink2="#a1a1aa", grid="#3f3f46", ref="#a1a1aa", surfac
             s1="#3987e5", s2="#d95926", s3="#199e70", before="#71717a")
 
 
+PAD = 14      # room round a chart, inside its own background (.mg-chart in extra.css knows it)
+
+
 def _vars(c: dict) -> str:
     return ";".join(f"--{k}:{v}" for k, v in c.items())
 
@@ -56,6 +59,13 @@ STYLE = (
     ".mgc .grid{stroke:var(--grid);stroke-width:1}"
     ".mgc .ref{stroke:var(--ref);stroke-width:1.5;stroke-dasharray:4 3}"
     ".mgc .m{stroke:var(--surface);stroke-width:2}"
+    # As an image (the README on GitHub and PyPI, or the file opened by itself)
+    # a chart can't know the page's colour: with a dark system and a white
+    # page, light text vanished. So it draws its own background there. In the
+    # docs' pages, where it follows the site's theme, it has none, and
+    # .mg-chart in docs/assets/extra.css takes the padding back.
+    ".mgc .bg{fill:var(--surface)}"
+    "[data-md-color-scheme] .mgc .bg{fill:none}"
 )
 
 
@@ -109,9 +119,11 @@ def axis(sc: Log, ticks, top: float, bottom: float, labels=None, ref_label="C") 
 
 
 def svg(w: int, h: int, label: str, body: list[str]) -> str:
-    return (f'<svg class="mgc" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
-            f'width="{w}" height="{h}" role="img" aria-label="{escape(label)}" '
+    fw, fh = w + 2 * PAD, h + 2 * PAD
+    return (f'<svg class="mgc" xmlns="http://www.w3.org/2000/svg" viewBox="{-PAD} {-PAD} {fw} {fh}" '
+            f'width="{fw}" height="{fh}" role="img" aria-label="{escape(label)}" '
             f'style="max-width:100%;height:auto"><style>{STYLE}</style>'
+            f'<rect class="bg" x="{-PAD}" y="{-PAD}" width="{fw}" height="{fh}" rx="8"/>'
             + "".join(body) + "</svg>\n")
 
 
@@ -132,6 +144,7 @@ def vs_c(m: dict) -> str:
         lx += 30 + 8 * len(name)
     b += axis(sc, [0.5, 1, 1.5, 2, 3], top - 6, bottom,
               {0.5: "2× faster", 2: "2× slower", 3: "3× slower"}, "same as C")
+    missing = False
     for i, n in enumerate(rows):
         y = top + rh * i + rh / 2
         b.append(f'<text x="0" y="{y + 4.5:.1f}">{escape(NAMES[n])}</text>')
@@ -139,12 +152,13 @@ def vs_c(m: dict) -> str:
         for j, ((t, name, ref), shape, col) in enumerate(series):
             g, c = m[t].get("goose", {}).get(n), m[t].get(ref, {}).get(n)
             if not g or not c:
+                missing = True
                 continue
             r = g / c
             tip = f"{name}, {NAMES[n]}: {fmt(r)} C's time ({g:,.0f} vs {c:,.0f} µs)"
             b.append(marker(shape, sc(r), y + (j - 1) * 7, col, tip))
-    b.append(f'<text class="sub" x="0" y="{bottom + 40}">Missing marker: not measured on that board '
-             f'(the WROOM-32 can\'t start the 2-worker run). Source: bench/results, drawn by '
+    note = "A missing marker: not measured on that board. " if missing else ""
+    b.append(f'<text class="sub" x="0" y="{bottom + 40}">{note}Source: bench/results, drawn by '
              f'bench/charts.py.</text>')
     return svg(W, bottom + 52, "MicroGoose's time divided by C's for ten benchmarks on three boards", b)
 

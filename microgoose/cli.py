@@ -31,7 +31,7 @@ targets:
 
 environment:
   MG_TARGET         default --target
-  MG_PORT           serial port for the ESP32 targets (e.g. COM5, /dev/ttyUSB0)
+  MG_PORT           default --port
   MG_WIFI_SSID      WiFi network for `import net;` (instead of `microgoose wifi`)
   MG_WIFI_PASSWORD  its password
   GOOSE             use this Goose compiler instead of the pinned download
@@ -77,12 +77,13 @@ def cmd_new(a) -> None:
     else:
         dest.mkdir(parents=True, exist_ok=True)
         main.write_text(STARTER.format(path=main.as_posix()), encoding="utf-8")
-    print(f"created {main}")
+    print(f"created {main.as_posix()}")
+    mg = core.command()
     if (dest / "diagram.json").exists():
-        print(f"next:    microgoose velxio {main.as_posix()}   (or on a WROOM-32: "
-              f"microgoose run {main.as_posix()} --target esp32)")
+        print(f"next:    {mg} velxio {main.as_posix()}   (or on a WROOM-32: "
+              f"{mg} run {main.as_posix()} --target esp32)")
     else:
-        print(f"next:    microgoose run {main.as_posix()} --target s3")
+        print(f"next:    {mg} run {main.as_posix()} --target s3   (or esp32, h7)")
 
 
 def cmd_velxio(a) -> None:
@@ -132,6 +133,10 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--name", metavar="HOST",
                            help="the board's network name, HOST.local (default: the saved "
                                 f"one, or {core.DEFAULT_HOSTNAME})")
+        if name in ("run", "flash", "monitor"):
+            p.add_argument("--port", metavar="PORT",
+                           help="the board's serial port, e.g. COM5 or /dev/ttyUSB0 (ESP32 "
+                                "targets; needed when none or several are found)")
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
             p.add_argument("--emulate", action="store_true",
@@ -183,7 +188,7 @@ def cmd_wifi(a) -> None:
     if not a.ssid:
         w = core.wifi_settings()
         if not w.get("ssid"):
-            sys.exit("no network saved: microgoose wifi YOUR-SSID")
+            sys.exit(f"no network saved: {core.command()} wifi YOUR-SSID")
         print(f"network: {w['ssid']}  ({'open' if not w.get('password') else 'password saved'})\n"
               f"board:   {w.get('hostname') or core.DEFAULT_HOSTNAME}.local\n"
               f"updates: {'signed with the saved key' if w.get('ota_key') else 'no key yet'}\n"
@@ -198,7 +203,7 @@ def cmd_wifi(a) -> None:
     path = core.save_wifi(a.ssid, password, hostname)
     core.ota_key()                         # made now, so every board flashed from here shares it
     print(f"saved {a.ssid} in {path}\nprograms that `import net;` (or build with --net) join it, "
-          "and then take updates over it: microgoose run FILE --ota")
+          f"and then take updates over it: {core.command()} run FILE --ota")
 
 
 def main(argv=None) -> None:
@@ -206,7 +211,12 @@ def main(argv=None) -> None:
     if a.cmd == "new":
         return cmd_new(a)
     if a.cmd == "setup":
-        print(ensure_goose())
+        print(f"[mg] Goose compiler: {ensure_goose()}")
+        note = core.path_note()
+        if note:
+            print(note)
+        elif shutil.which("microgoose"):   # nothing to say in a checkout with no install
+            print("[mg] the `microgoose` command is on PATH: ready")
         return
     if a.cmd == "wifi":
         return cmd_wifi(a)
@@ -221,6 +231,16 @@ def main(argv=None) -> None:
         sys.exit(f"--ota needs WiFi: the ESP32 targets, not {a.target}")
     if a.ota and getattr(a, "emulate", False):
         sys.exit("--ota sends the program to a board; --emulate runs it without one. Pick one.")
+    if getattr(a, "port", None):
+        if rtt:
+            sys.exit(f"--port is for the ESP32 targets: {a.target}'s console comes over its "
+                     "debug probe")
+        os.environ["MG_PORT"] = a.port
+    # Before the build: a missing board or emulator shouldn't cost one.
+    if getattr(a, "emulate", False):
+        core.emulator_for(a.target)
+    elif a.cmd in ("run", "flash", "monitor") and not (rtt or a.ota):
+        core.find_port()
     if a.cmd in ("build", "run"):
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
                   data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name,

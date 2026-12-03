@@ -50,9 +50,12 @@ fn main() {
 ```bash
 pip install microgoose
 microgoose new blinky --example blink
-microgoose run blinky/main.goose                 # build, flash, show the output
-microgoose run blinky/main.goose --emulate       # no board: run it in QEMU
+microgoose run blinky/main.goose                 # build, flash, show the output (ESP32-S3)
 ```
+
+If your shell can't find `microgoose` after the install, or pip refuses to
+install it, [Getting started](getting-started.md#install) has the fix for
+each. It also has the first steps on the other boards.
 
 ## See it run, no board needed
 
