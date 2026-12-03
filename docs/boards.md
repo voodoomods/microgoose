@@ -119,12 +119,15 @@ builds, and says where to get it if it isn't there.
   `build/emulate/s3.efuse.bin`, that is blank except for
   `BLK_VERSION_MAJOR` = 1, the field that says the calibration is there.
   The calibration values themselves stay 0, and so do the MAC address and
-  the flash encryption and secure boot bits.
+  the flash encryption and secure boot bits. Up to 0.2.1 the file wasn't
+  there, and those programs stopped at boot.
 - **Waiting on the H7:** Renode doesn't model the STM32H7's cycle counter,
-  which is that port's clock. There, `delay_ms()` and waits with a timeout
-  don't return, so the starter program `microgoose new` writes stops at
-  its first `delay_ms()`. Programs that don't wait run: the `threads` and
-  `sieve` examples do.
+  which is that port's clock on a board. Every millisecond the firmware
+  checks that the counter has moved, and where it hasn't, its 1 ms tick
+  moves the clock instead. So `delay_ms()` and waits with a timeout return
+  in Renode, and the starter program `microgoose new` writes runs to its
+  end. The clock there moves 1 ms at a time: `micros()` is always a
+  multiple of 1000. Up to 0.2.1 those waits never returned in Renode.
 
 ## In a browser: Velxio
 
