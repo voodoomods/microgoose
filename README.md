@@ -22,6 +22,7 @@
 
 <p align="center">
   <a href="https://microgoose.dev/getting-started/">Getting started</a> ·
+  <a href="https://microgoose.dev/tutorials/">Tutorials</a> ·
   <a href="https://microgoose.dev/evaluate/">For engineering teams</a> ·
   <a href="https://microgoose.dev/hardware-api/">Hardware API</a> ·
   <a href="https://microgoose.dev/benchmarks/results/">Benchmarks</a> ·
@@ -97,6 +98,11 @@ several minutes. Later builds take seconds.
 
 `microgoose new blinky --example blink` starts from a bundled example
 instead (this one drives the ESP32-S3 board's RGB LED).
+
+New to microcontrollers, or to Goose? The
+[tutorials](https://microgoose.dev/tutorials/) go step by step from a
+traffic light to a knob that turns a servo, on a board or, with no board,
+in your browser.
 
 `--reserve 32K` changes the size of each data stack (the default is 16K),
 and `--worker-reserve 4K` gives the data stacks of `thread_spawn` workers
@@ -209,7 +215,7 @@ ready, what is not, and how to evaluate it in a day.
 
 Everything is at **[microgoose.dev](https://microgoose.dev)**:
 
-- [Getting started](https://microgoose.dev/getting-started/)
+- [Getting started](https://microgoose.dev/getting-started/) and [Tutorials](https://microgoose.dev/tutorials/)
 - [For engineering teams](https://microgoose.dev/evaluate/): readiness, verification, supply chain, licensing
 - [Boards](https://microgoose.dev/boards/), [Hardware API](https://microgoose.dev/hardware-api/), [Networking](https://microgoose.dev/networking/)
 - [How it works](https://microgoose.dev/how-it-works/) and [Feasibility findings](https://microgoose.dev/findings/)

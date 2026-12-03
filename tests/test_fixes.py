@@ -340,3 +340,30 @@ def test_console_keeps_characters_split_across_reads():
     reads = iter(chunks + [end.encode()])
     got = mg._drain(lambda: next(reads, b""), 5, until_end=True, echo=False)
     assert got == text
+
+
+# ---- what the compiler's messages call the program ---------------------------
+def test_errors_name_the_users_file_not_the_staged_copy(tmp_path, capsys):
+    src = tmp_path / "main.goose"
+    src.write_text("fn main() {\n    let x = 1\n    print(x);\n}\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        mg.generate_program(src, tmp_path / "g.c", 16 * 1024,
+                            shown_as={str(src): "lights/main.goose"})
+    err = capsys.readouterr().err
+    assert "lights/main.goose:3: error" in err and str(src) not in err
+
+
+def test_shown_path_is_relative_inside_the_current_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert mg.shown_path(tmp_path / "lights" / "main.goose") == "lights/main.goose"
+    assert mg.shown_path(tmp_path.parent / "elsewhere.goose") == str(tmp_path.parent / "elsewhere.goose")
+
+
+def test_runtime_errors_name_the_users_file(tmp_path):
+    src = tmp_path / "main.goose"
+    src.write_text("fn main() {\n    var xs: i32[>..] = [];\n    print(xs[5]);\n}\n",
+                   encoding="utf-8")
+    mg.generate_program(src, tmp_path / "g.c", 16 * 1024,
+                        shown_as={src.as_posix(): "basics/main.goose"})
+    c = (tmp_path / "g.c").read_text(encoding="utf-8")
+    assert "basics/main.goose" in c and src.as_posix() not in c

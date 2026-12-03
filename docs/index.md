@@ -19,6 +19,7 @@ hide:
 <p class="mg-hero__lead">Write firmware in the <a href="https://github.com/aardappel/goose">Goose programming language</a>. MicroGoose compiles unmodified Goose into native firmware for <strong>ESP32</strong>, <strong>ESP32-S3</strong> and <strong>STM32H7</strong> microcontrollers, with memory sized at build time, hardware-guarded data stacks, FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.</p>
 
 [Get started](getting-started.md){ .md-button .md-button--primary }
+[Tutorials](tutorials/index.md){ .md-button }
 [For engineering teams](evaluate.md){ .md-button }
 [View on GitHub](https://github.com/voodoomods/microgoose){ .md-button }
 
@@ -55,7 +56,9 @@ microgoose run blinky/main.goose                 # build, flash, show the output
 
 If your shell can't find `microgoose` after the install, or pip refuses to
 install it, [Getting started](getting-started.md#install) has the fix for
-each. It also has the first steps on the other boards.
+each. It also has the first steps on the other boards. New to
+microcontrollers, or to Goose? The [tutorials](tutorials/index.md) go step
+by step, with a board or without one.
 
 ## See it run, no board needed
 

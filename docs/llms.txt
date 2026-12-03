@@ -15,6 +15,7 @@ Key facts:
 ## Docs
 
 - [Getting started](https://microgoose.dev/getting-started/): install, first program, commands and options
+- [Tutorials](https://microgoose.dev/tutorials/): step by step on an ESP32, on a board or in the Velxio browser simulator: a traffic light, Goose for Arduino and MicroPython programmers, LEDs and a button, a knob, a dimmer and a servo
 - [For engineering teams](https://microgoose.dev/evaluate/): readiness, verification, supply chain, licensing, one-day evaluation
 - [Boards](https://microgoose.dev/boards/): ESP32-S3, ESP32, STM32H743, emulators, Velxio, adding a board
 - [Hardware API](https://microgoose.dev/hardware-api/): every `import mcu;` function
