@@ -36,9 +36,12 @@ user does and running the docs' commands as written.
   LED and prints an error and -273 °C on a WROOM-32. Getting started's
   sample output is now the starter's, not another program's.
 - The quick starts no longer show `--emulate` without saying that an
-  emulator has to be installed. The boards page says what Renode can't do
-  for the STM32H7: `delay_ms()` and waits with a timeout don't return
-  there, so the starter program stops at its first one.
+  emulator has to be installed, and the no-board commands use the classic
+  ESP32's emulator, where the starter program runs. The boards page says
+  what the other two can't do. In QEMU, an S3 program that calls into
+  `import mcu;` stops while the chip boots: the evaluation page's own
+  example did. In Renode, the STM32H7's `delay_ms()` and waits with a
+  timeout don't return, so the starter program stops at its first one.
 - The boards page explains the three PSRAM error lines of every WROOM-32
   boot. Commands the docs joined with `&&` are on lines of their own
   (Windows PowerShell 5 doesn't take `&&`), and the network console's page

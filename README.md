@@ -96,20 +96,17 @@ board downloads and compiles its toolchain through PlatformIO, which takes
 several minutes. Later builds take seconds.
 
 `microgoose new blinky --example blink` starts from a bundled example
-instead (this one drives the ESP32-S3 board's RGB LED). With no board,
-`--emulate` runs the same firmware in
-[an emulator you install](https://microgoose.dev/boards/#no-board-emulators),
-and `microgoose velxio` builds for a
-[simulator in the browser](https://microgoose.dev/boards/#in-a-browser-velxio).
+instead (this one drives the ESP32-S3 board's RGB LED).
 
 `--reserve 32K` changes the size of each data stack (the default is 16K),
 and `--worker-reserve 4K` gives the data stacks of `thread_spawn` workers
 a size of their own.
 `--data data/` gives the program files to `read_file`, and `--stdin
-input.txt` gives `read_line` its input. `MG_PORT=COM5` picks the serial
+input.txt` gives `read_line` its input. `--port COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same
-firmware in an emulator of the chip: Espressif's QEMU for the ESP32s,
-[Renode](https://renode.io) for the H7. To watch the pins as well,
+firmware in an emulator of the chip, which you install: Espressif's QEMU
+for the ESP32s, [Renode](https://renode.io) for the H7
+([what each can run](https://microgoose.dev/boards/#no-board-emulators)). To watch the pins as well,
 `microgoose velxio` builds for [Velxio](https://velxio.dev), which runs an
 ESP32 in the browser wired to LEDs, buttons, knobs and servos.
 

@@ -175,12 +175,12 @@ redistribute it.
 
 1. **No hardware (30 minutes).** Install MicroGoose and
    [an emulator](boards.md#no-board-emulators) (Espressif's QEMU for the
-   ESP32-S3), then run a sample in it:
+   ESP32), then run the starter program in it:
 
     ```bash
     pip install microgoose
-    microgoose new hello --example threads
-    microgoose run hello/main.goose --target s3 --emulate
+    microgoose new hello
+    microgoose run hello/main.goose --target esp32 --emulate
     ```
 
     If the install stops, or your shell can't find `microgoose`, see

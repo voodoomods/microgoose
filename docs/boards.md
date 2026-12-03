@@ -84,7 +84,7 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 on a board. It is the same image that would be flashed:
 
 ```bash
-microgoose run hello/main.goose --target s3 --emulate
+microgoose run hello/main.goose --target esp32 --emulate
 ```
 
 The emulator is a separate install. `--emulate` looks for it before it
@@ -111,6 +111,13 @@ builds, and says where to get it if it isn't there.
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
   net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.
+- **`import mcu;` on the S3:** in QEMU, an `s3` program that calls a
+  function of `import mcu;` stops while the chip boots, before `main()`.
+  ESP-IDF calibrates the S3's ADC at start-up. A real chip reads that
+  calibration from its eFuses, and QEMU's are blank. The starter program
+  of `microgoose new` and most examples use `import mcu;`, so run them with
+  `--target esp32`, whose chip has no such step. Programs in plain Goose
+  run on both.
 - **Waiting on the H7:** Renode doesn't model the STM32H7's cycle counter,
   which is that port's clock. There, `delay_ms()` and waits with a timeout
   don't return, so the starter program `microgoose new` writes stops at
