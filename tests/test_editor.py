@@ -89,9 +89,10 @@ def test_tasks_go_through_this_python_when_the_command_wont_run(monkeypatch, fou
     monkeypatch.setattr(mg, "DEV", False)
     monkeypatch.setattr(mg.shutil, "which", lambda name: found)
     monkeypatch.setattr(mg, "launcher_runs", lambda exe: runs)
-    monkeypatch.setattr(sys, "executable", "C:\\Store\\python.exe")
+    exe = Path("Store") / "python.exe"
+    monkeypatch.setattr(sys, "executable", str(exe))
     task = mg.vscode_files("main.goose", "s3")["tasks.json"]["tasks"][0]
-    assert [task["command"]] + task["args"][:2] == ["C:/Store/python.exe", "-m", "microgoose"]
+    assert [task["command"]] + task["args"][:2] == ["Store/python.exe", "-m", "microgoose"]
 
 
 def test_in_a_checkout_tasks_run_the_checkout(monkeypatch):
