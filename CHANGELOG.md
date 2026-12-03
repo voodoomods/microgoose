@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- STM32H7 in Renode: `delay_ms()` and waits with a timeout return. The
+  port's clock is the chip's cycle counter, which Renode doesn't model, so
+  the time stood still there and the starter program stopped at its first
+  `delay_ms()`. The firmware's 1 ms tick now checks that the counter has
+  moved; where it hasn't, the tick moves the clock, and `micros()` steps by
+  1000. On a board the counter counts and the clock is read as before: a
+  read of `micros()` costs the same cycles
+  (`bench/results/probes/20261203-h7-renode-clock`). CI runs the starter
+  program in Renode as well as in the classic ESP32's QEMU.
+
 ## 0.2.1 (2026-12-02)
 
 Fixes to the first steps, found by installing 0.2.0 from PyPI the way a new
