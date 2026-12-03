@@ -50,6 +50,7 @@ nav:
   - Getting started: getting-started.md
   - Tutorials:
       - tutorials/index.md
+      - "Start here: VS Code": tutorials/vscode.md
       - 1. Your first program: tutorials/first-program.md
       - 2. Goose for Arduino and MicroPython programmers: tutorials/goose-basics.md
       - 3. LEDs and a button: tutorials/led-and-button.md
@@ -59,6 +60,7 @@ nav:
       - Boards: boards.md
       - Hardware API: hardware-api.md
       - Networking: networking.md
+      - Editors: editors.md
   - Under the hood:
       - How it works: how-it-works.md
       - Feasibility findings: findings.md

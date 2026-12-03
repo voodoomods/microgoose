@@ -21,19 +21,6 @@ microgoose new knob --example velxio/dimmer
 
 This circuit has a potentiometer (the knob), an LED and a servo.
 
-=== "In Velxio"
-
-    Each time, build:
-
-    ```bash
-    microgoose velxio knob/main.goose
-    ```
-
-    The first time, import `velxio/knob-circuit.zip` with **File > Import
-    project**. Then each time: **Stop**, **File > Upload firmware** with
-    `velxio/knob-esp32.bin`, and **Run**. To turn the knob while the
-    program runs, drag it with the mouse.
-
 === "On a board"
 
     | Part | ESP32 DevKit V1 | ESP32-S3-DevKitC-1 |
@@ -45,7 +32,11 @@ This circuit has a potentiometer (the knob), an LED and a servo.
     | servo: power (red) and ground (brown or black) | VIN and GND | 5V and GND |
 
     The programs use the ESP32's numbers. On the S3, change the numbers in
-    the `let` lines at the top of each one. Then, each time:
+    the `let` lines at the top of each one, and make the folder with
+    `--target s3` added to the `microgoose new` command above.
+
+    Open the folder in VS Code (`code knob`). Then, each time, press
+    **Ctrl+Shift+B**. In a terminal, the same is:
 
     ```bash
     microgoose run knob/main.goose --target esp32    # or --target s3
@@ -54,6 +45,20 @@ This circuit has a potentiometer (the knob), an LED and a servo.
     A servo takes more current than a USB port gives some boards; if the
     board resets when the servo moves, power the servo from its own 5 V
     supply, with its ground joined to the board's GND.
+
+=== "In Velxio"
+
+    Each time, build: choose **Terminal > Run Task... > MicroGoose: files
+    for Velxio (velxio.dev)** in VS Code, or in a terminal:
+
+    ```bash
+    microgoose velxio knob/main.goose
+    ```
+
+    The first time, import `velxio/knob-circuit.zip` with **File > Import
+    project**. Then each time: **Stop**, **File > Upload firmware** with
+    `velxio/knob-esp32.bin`, and **Run**. To turn the knob while the
+    program runs, drag it with the mouse.
 
 ## Read the knob
 

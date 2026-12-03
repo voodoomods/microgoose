@@ -54,6 +54,10 @@ microgoose new blinky --example blink
 microgoose run blinky/main.goose                 # build, flash, show the output (ESP32-S3)
 ```
 
+Or open the `blinky` folder in VS Code, which checks the program as you
+type, and press **Ctrl+Shift+B** to do the same:
+[Start here: VS Code](tutorials/vscode.md) sets it up.
+
 If your shell can't find `microgoose` after the install, or pip refuses to
 install it, [Getting started](getting-started.md#install) has the fix for
 each. It also has the first steps on the other boards. New to
