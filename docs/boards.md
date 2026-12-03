@@ -111,13 +111,15 @@ builds, and says where to get it if it isn't there.
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
   net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.
-- **`import mcu;` on the S3:** in QEMU, an `s3` program that calls a
-  function of `import mcu;` stops while the chip boots, before `main()`.
-  ESP-IDF calibrates the S3's ADC at start-up. A real chip reads that
-  calibration from its eFuses, and QEMU's are blank. The starter program
-  of `microgoose new` and most examples use `import mcu;`, so run them with
-  `--target esp32`, whose chip has no such step. Programs in plain Goose
-  run on both.
+- **The S3's eFuses:** QEMU's eFuses start blank, and a real S3's are not:
+  the factory programs the ADC's calibration into them, and ESP-IDF reads
+  it at start-up. With them blank it measures the ADC instead, which QEMU
+  doesn't model, so a program that uses `import mcu;` would stop while
+  the chip boots. For `s3`, MicroGoose gives QEMU an eFuse file,
+  `build/emulate/s3.efuse.bin`, that is blank except for
+  `BLK_VERSION_MAJOR` = 1, the field that says the calibration is there.
+  The calibration values themselves stay 0, and so do the MAC address and
+  the flash encryption and secure boot bits.
 - **Waiting on the H7:** Renode doesn't model the STM32H7's cycle counter,
   which is that port's clock. There, `delay_ms()` and waits with a timeout
   don't return, so the starter program `microgoose new` writes stops at
