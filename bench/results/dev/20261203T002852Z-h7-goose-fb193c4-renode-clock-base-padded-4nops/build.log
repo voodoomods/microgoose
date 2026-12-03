@@ -1,0 +1,23 @@
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]  10.3% (used 53776 bytes from 524288 bytes)
+Flash: [          ]   2.7% (used 57424 bytes from 2097152 bytes)
+========================= [SUCCESS] Took 1.67 seconds =========================

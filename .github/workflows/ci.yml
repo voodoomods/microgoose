@@ -137,8 +137,7 @@ jobs:
           grep -q "goose runtime error: data stack overflow (the 16384-byte data stack at .* is full" overflow.txt
       # What the docs tell someone with no board to run, where the boards
       # page says it runs. In QEMU an S3 program that calls into `import mcu;`
-      # stops at boot (ESP-IDF's ADC calibration, with blank eFuses), and in
-      # Renode the H7's delay_ms() doesn't return (no cycle counter).
+      # stops at boot (ESP-IDF's ADC calibration, with blank eFuses).
       - name: An example that uses `import mcu;` and doesn't wait (threads)
         if: matrix.target == 'h7'
         run: |
@@ -146,8 +145,11 @@ jobs:
           python -m microgoose new threads --example threads
           python -m microgoose run threads/main.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee threads.txt
           grep -q "program exited with code 0" threads.txt
+      # It waits with delay_ms(). Renode has no model of the H7's cycle
+      # counter, that port's clock on a board: there the 1 ms tick moves the
+      # clock (mg_h7.c, time_tick).
       - name: The starter program of `microgoose new`
-        if: matrix.target == 'esp32'
+        if: matrix.target != 's3'
         run: |
           set -euo pipefail
           python -m microgoose new hello

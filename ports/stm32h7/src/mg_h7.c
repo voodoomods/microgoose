@@ -292,6 +292,29 @@ static inline __attribute__((always_inline)) uint32_t time_now(uint32_t *sec, ui
     return d;
 }
 
+/* SysTick calls this every 1 ms, before it reads the time.
+
+   Renode has no model of the cycle counter: in the emulator CYCCNT reads
+   the same value for ever, so the time above stood still, and delay_ms()
+   and every wait with a timeout never returned. A counter that hasn't
+   moved since the last read isn't counting, so here the tick moves the
+   time on itself, by its millisecond: the emulator's clock steps 1 ms at
+   a time, in step with millis(). On a board the counter has always moved,
+   and the time comes from it alone, as before.
+
+   It keeps no flag of its own. A first version did, set at start-up: that
+   one byte moved s_t by 4 bytes, and a read of micros() on the board took
+   49,870 cycles per 1,000 against 49,746
+   (bench/results/probes/20261203-h7-renode-clock). */
+static inline void time_tick(void) {
+    if (DWT->CYCCNT != s_t.last) return;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    s_t.usec += 1000u;
+    if (s_t.usec >= 1000000u) { s_t.usec -= 1000000u; s_t.sec++; }
+    __set_PRIMASK(primask);
+}
+
 /* The counter starts here, from 0 (main). */
 static void time_start(void) {
     uint32_t primask = __get_PRIMASK();
@@ -522,6 +545,7 @@ void UsageFault_Handler(void) { fault_report("UsageFault"); }
 extern void xPortSysTickHandler(void);
 void SysTick_Handler(void) {
     HAL_IncTick();
+    time_tick();
     (void)now_us();
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) xPortSysTickHandler();
     static uint32_t n;
