@@ -48,6 +48,12 @@ theme:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - Tutorials:
+      - tutorials/index.md
+      - 1. Your first program: tutorials/first-program.md
+      - 2. Goose for Arduino and MicroPython programmers: tutorials/goose-basics.md
+      - 3. LEDs and a button: tutorials/led-and-button.md
+      - 4. A knob, a dimmer and a servo: tutorials/knob-and-servo.md
   - For engineering teams: evaluate.md
   - Guides:
       - Boards: boards.md

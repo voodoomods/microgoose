@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Tutorials, at [microgoose.dev/tutorials](https://microgoose.dev/tutorials/):
+  four of them, from installing MicroGoose to a knob that turns a servo.
+  Each runs on an ESP32 or ESP32-S3 board, or with no board in the Velxio
+  browser simulator, and the language tour in QEMU too. A unit test
+  compiles every whole program in them, so they keep matching the
+  compiler.
+- The compiler's errors and warnings name your file, as you typed it
+  (`lights/main.goose:55: error: …`), where they named MicroGoose's copy of
+  it in `build/stage`. So do runtime errors such as an index out of
+  bounds.
 - `--target s3 --emulate` runs programs that use `import mcu;`, among them
   the starter program of `microgoose new` and `examples/threads.goose`.
   They stopped while the chip booted: ESP-IDF calibrates the S3's ADC at

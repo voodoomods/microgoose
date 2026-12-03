@@ -571,13 +571,26 @@ def plain_sums(c: str) -> str:
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
+def shown_path(p: Path) -> str:
+    """How to name one of the user's files in a message: as they would have
+    typed it, relative to the current folder, when it is inside that folder."""
+    try:
+        rel = Path(os.path.relpath(p))
+    except ValueError:                     # on another drive
+        return str(p)
+    return str(p) if rel.parts[:1] == ("..",) else rel.as_posix()
+
+
 def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
-                     includes: tuple[str, ...] = (), worker_reserve: int = 0) -> str:
+                     includes: tuple[str, ...] = (), worker_reserve: int = 0,
+                     shown_as: dict[str, str] | None = None) -> str:
     """Compile a staged Goose program to C with MicroGoose's fixes; returns the
     C as the compiler wrote it (before the fixes), for reporting. `includes`
     are C headers (beside the program) that the generated C #includes, for
     the C functions its `extern fn`s bind. `worker_reserve` is what each data
-    stack of a worker reserves, 0 for `reserve` (worker_stacks)."""
+    stack of a worker reserves, 0 for `reserve` (worker_stacks). `shown_as`
+    maps staged files' paths to the names the compiler's errors and warnings
+    should give them: the user's own files, not the copies in build/stage."""
     flags = ["--debug"] if debug else ["-O2"]
     for h in includes:
         flags += ["--include", h]
@@ -585,8 +598,19 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     # reservation, so shrinking it afterwards is safe (runtime_impl.h notes
     # a smaller region is always safe).
     out.parent.mkdir(parents=True, exist_ok=True)
-    run([ensure_goose(), "-o", out, "--stack-reserve", "64K", *flags, root])
+    cmd = [str(c) for c in (ensure_goose(), "-o", out, "--stack-reserve", "64K", *flags, root)]
+    print("+", " ".join(cmd), flush=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    for said, stream in ((r.stdout, sys.stdout), (r.stderr, sys.stderr)):
+        for staged, shown in (shown_as or {}).items():
+            said = said.replace(staged, shown)
+        stream.write(said)
+        stream.flush()
+    if r.returncode:
+        sys.exit(r.returncode)
     c = out.read_text(encoding="utf-8")
+    for staged, shown in (shown_as or {}).items():   # where runtime errors say they happened
+        c = c.replace(staged, shown)
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
@@ -937,8 +961,12 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     for hp in headers:   # the generated C includes them by name, from src/
         shutil.copyfile(hp, STAGE / hp.name)
         shutil.copyfile(hp, proj / "src" / hp.name)
+    shown_as = {}                          # errors name the user's files, not the copies
+    for f in src.parent.glob("*.goose"):
+        for staged_name in (str(STAGE / f.name), (STAGE / f.name).as_posix()):
+            shown_as[staged_name] = shown_path(f)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
-                         tuple(hp.name for hp in headers), worker_reserve)
+                         tuple(hp.name for hp in headers), worker_reserve, shown_as)
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))
