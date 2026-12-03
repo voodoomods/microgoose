@@ -2,6 +2,7 @@ build/
 firmware/.pio/
 firmware/sdkconfig.*
 !firmware/sdkconfig.defaults*
+firmware/platformio.local.ini
 firmware/src/app.c
 tools/
 ports/*/.pio/

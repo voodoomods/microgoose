@@ -64,6 +64,13 @@
   MicroGoose board has: a networked image is 1 KB smaller and one without
   networking 80 bytes. The first build after the upgrade compiles everything
   again, as after any upgrade.
+- For people who build MicroGoose from a checkout: `firmware/platformio.ini`
+  reads an optional `firmware/platformio.local.ini`, which git ignores, and
+  a `build_cache_dir` there turns on PlatformIO's build cache. With it
+  filled, a clean ESP32-S3 build took 60 to 90 seconds on our PC where it
+  took 5 min 20 s. It only helps builds in the same folder, and it is off unless
+  you add the file ([Contributing](https://microgoose.dev/contributing/#build-cache)).
+  CI keeps the same cache for its ESP32 jobs.
 
 ## 0.2.1 (2026-12-02)
 
