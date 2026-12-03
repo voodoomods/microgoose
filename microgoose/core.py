@@ -1177,6 +1177,16 @@ def vscode_files(main: str, target: str) -> dict[str, dict]:
     return {"settings.json": settings, "tasks.json": {"version": "2.0.0", "tasks": tasks}}
 
 
+def vscode_install_line() -> str:
+    """The command that installs the Goose extension, which comes with the
+    Goose compiler (it isn't on the Marketplace), or how to get it first."""
+    vsix = GOOSE.parent / "vscode" / "goose-language.vsix"
+    if not vsix.exists():
+        return f"the Goose extension comes with the compiler: {command()} setup"
+    path = f'"{vsix}"' if " " in str(vsix) else str(vsix)
+    return f"the Goose extension, once: code --install-extension {path}"
+
+
 def write_vscode(main: Path, target: str, force: bool = False) -> list[str]:
     """Write main's folder's .vscode files; one line about each. A file that
     is there and different is kept unless `force`."""

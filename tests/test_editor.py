@@ -118,6 +118,19 @@ def test_vscode_keeps_a_file_that_differs_unless_forced(tmp_path, capsys):
     assert default_task(vscode(tmp_path)[1])["args"][-1] == "esp32"
 
 
+def test_new_says_how_to_install_the_extension_that_came_with_goose(tmp_path, monkeypatch, capsys):
+    goose = tmp_path / "goose dir" / "goose.exe"
+    (goose.parent / "vscode").mkdir(parents=True)
+    monkeypatch.setattr(mg, "GOOSE", goose)
+    monkeypatch.chdir(tmp_path)
+    cli.main(["new", "hello"])
+    assert "setup" in capsys.readouterr().out             # no compiler yet, so no extension
+    (goose.parent / "vscode/goose-language.vsix").write_bytes(b"")
+    cli.main(["vscode", "hello/main.goose"])
+    vsix = goose.parent / "vscode" / "goose-language.vsix"
+    assert f'code --install-extension "{vsix}"' in capsys.readouterr().out
+
+
 def test_vscode_needs_the_program(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as e:

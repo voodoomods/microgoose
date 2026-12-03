@@ -90,10 +90,8 @@ def cmd_new(a) -> None:
     else:
         others = ", ".join(t for t in core.TARGETS if t != target)
         print(f"next:    {mg} run {main.as_posix()} --target {target}   (or {others})")
-    print(f"         or open the folder {dest.as_posix()} in VS Code, with the Goose "
-          "extension: Ctrl+Shift+B runs it")
-    if not core.GOOSE.exists():
-        print(f"         (the editor checks programs with the Goose compiler: {mg} setup)")
+    print(f"         or open the folder {dest.as_posix()} in VS Code: Ctrl+Shift+B runs it")
+    print(f"         ({core.vscode_install_line()})")
 
 
 def cmd_vscode(a) -> None:
@@ -101,8 +99,7 @@ def cmd_vscode(a) -> None:
         sys.exit(f"no {a.src.as_posix()}: name the program's .goose file (default main.goose)")
     for line in core.write_vscode(a.src, a.target, a.force):
         print(line)
-    if not core.GOOSE.exists():
-        print(f"the editor checks programs with the Goose compiler: {core.command()} setup")
+    print(core.vscode_install_line())
 
 
 def cmd_velxio(a) -> None:

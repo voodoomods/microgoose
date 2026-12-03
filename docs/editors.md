@@ -16,23 +16,24 @@ build and run the program on the board.
 
 ## VS Code
 
-Once, install the Goose extension. It comes with the Goose compiler that
-MicroGoose downloads, in `~/.microgoose/goose/goose-v2026.4-<platform>/vscode/`
-(`%USERPROFILE%\.microgoose\...` on Windows); `microgoose setup` downloads the
-compiler if no build has yet. In VS Code, run **Extensions: Install from
-VSIX...** and pick `goose-language.vsix` there, or from a terminal:
-
-```bash
-code --install-extension ~/.microgoose/goose/goose-v2026.4-windows-x64/vscode/goose-language.vsix
-```
-
-(on Linux and macOS, the folder ends in `linux-x64`, `macos-arm64` or
-`macos-x64`). The extension isn't on the Marketplace.
-
-Then make a program and open its folder:
+Make a program:
 
 ```bash
 microgoose new hello
+```
+
+Besides `hello/main.goose`, it prints the command that installs the Goose
+extension, once. The extension isn't on the Marketplace: it comes with the
+Goose compiler that MicroGoose downloads, as
+`~/.microgoose/goose/goose-v2026.4-<platform>/vscode/goose-language.vsix`.
+Run the command it prints, or in VS Code, run **Extensions: Install from
+VSIX...** and pick that file. If it says to run `microgoose setup` first,
+the compiler isn't downloaded yet: run that, then `microgoose vscode
+hello/main.goose` to see the command.
+
+Then open the folder:
+
+```bash
 code hello
 ```
 
