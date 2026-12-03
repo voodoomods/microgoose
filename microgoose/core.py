@@ -49,6 +49,14 @@ STAGE = WS / "build/stage"
 RUNTIME = COMP / "goose_runtime.c"          # the one runtime all targets share
 PIO_HOME = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio"))
 
+# An eFuse field: (name, block, first bit in the block, bits, value), as
+# ESP-IDF's components/efuse/<chip>/esp_efuse_table.csv places it.
+# BLK_VERSION_MAJOR = 1 says BLOCK2 holds the factory's ADC calibration. QEMU's
+# eFuses start at 0, and with 0 ESP-IDF calibrates the ADC by measuring it,
+# which QEMU doesn't model: an S3 program that links the ADC driver (any
+# `import mcu;`) stopped in a constructor before main.
+S3_BLK_VERSION_MAJOR = ("BLK_VERSION_MAJOR", 2, 128, 2, 1)
+
 # "emulator": what `--emulate` runs the same firmware in instead of a board.
 TARGETS = {
     "s3": {"project": WS / "firmware", "env": "esp32s3", "console": "serial",
@@ -56,7 +64,10 @@ TARGETS = {
            # the N16R8: 16 MB flash, 8 MB octal PSRAM (QEMU's PSRAM is quad by default)
            "emulator": {"tool": "qemu", "machine": "esp32s3", "flash_size": 16 << 20,
                         "bootloader": 0x0,
-                        "args": ["-m", "8M", "-global", "driver=ssi_psram,property=is_octal,value=true"]}},
+                        "args": ["-m", "8M", "-global", "driver=ssi_psram,property=is_octal,value=true"],
+                        # eFuses set the way the factory sets them (see efuse_image)
+                        "efuse": {"driver": "nvram.esp32s3.efuse",
+                                  "fields": [S3_BLK_VERSION_MAJOR]}}},
     "esp32": {"project": WS / "firmware", "env": "esp32", "console": "serial",
               "about": "classic ESP32 (WROOM-32, WROVER-E), ESP-IDF + FreeRTOS",
               # the WROOM-32: 4 MB flash, no PSRAM
@@ -1279,13 +1290,42 @@ def velxio_files(src: Path, out: Path) -> list[Path]:
     return files
 
 
+# Espressif's QEMU keeps eFuses BLOCK0 to BLOCK10 in a file, in that order:
+# BLOCK0 and BLOCK1 are 6 words, the others 8 (struct ESPEfuseBlocks in its
+# include/hw/nvram/esp_efuse.h). Its docs make the file 1 KB.
+EFUSE_IMAGE_SIZE = 1024
+EFUSE_BLOCK_OFFSET = (0, 24) + tuple(48 + 32 * n for n in range(9))
+
+
+def efuse_image(fields) -> bytes:
+    """The eFuse file for Espressif's QEMU: every bit 0, as on a blank chip,
+    except the given fields. Bit n of a block is bit n % 8 of its byte n // 8
+    (the blocks are little-endian 32-bit words)."""
+    bits = 0
+    for name, block, first, width, value in fields:
+        if not 0 <= value < 1 << width:
+            raise ValueError(f"eFuse {name}: {value} doesn't fit in {width} bits")
+        size = (6 if block < 2 else 8) * 32
+        if first + width > size:
+            raise ValueError(f"eFuse {name}: bits {first}..{first + width - 1} "
+                             f"are past the end of BLOCK{block}")
+        bits |= value << (EFUSE_BLOCK_OFFSET[block] * 8 + first)
+    return bits.to_bytes(EFUSE_IMAGE_SIZE, "little")
+
+
 def _qemu_cmd(target, spec, exe, work, log) -> list:
     """Espressif's QEMU: boot the flash image; UART0 goes to the console file.
     Paths are relative to `work` (QEMU's option syntax splits on commas)."""
     (work / f"{target}.flash.bin").write_bytes(flash_image(target))
+    efuse = []
+    if "efuse" in spec:
+        # written each run: QEMU writes the program's eFuse burns back to it
+        (work / f"{target}.efuse.bin").write_bytes(efuse_image(spec["efuse"]["fields"]))
+        efuse = ["-drive", f"file={target}.efuse.bin,if=none,format=raw,id=efuse",
+                 "-global", f"driver={spec['efuse']['driver']},property=drive,value=efuse"]
     return [str(exe), "-machine", spec["machine"], *spec["args"],
             "-display", "none", "-monitor", "none",
-            "-drive", f"file={target}.flash.bin,if=mtd,format=raw",
+            "-drive", f"file={target}.flash.bin,if=mtd,format=raw", *efuse,
             "-serial", f"file:{log.name}"]
 
 

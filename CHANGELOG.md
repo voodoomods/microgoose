@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `--target s3 --emulate` runs programs that use `import mcu;`, among them
+  the starter program of `microgoose new` and `examples/threads.goose`.
+  They stopped while the chip booted: ESP-IDF calibrates the S3's ADC at
+  start-up, from eFuses a real chip has programmed at the factory, and by
+  measuring the ADC when they're blank, which QEMU doesn't model. QEMU's
+  eFuses start blank. MicroGoose now gives the S3's QEMU an eFuse file,
+  `build/emulate/s3.efuse.bin`, that is blank except for
+  `BLK_VERSION_MAJOR` = 1, the value that says the calibration is there.
+  The MAC address, flash encryption and secure boot bits stay as a blank
+  chip's. The firmware is unchanged; boards are unaffected. CI runs the
+  starter program and the threads example in the S3's QEMU as well.
 - STM32H7 in Renode: `delay_ms()` and waits with a timeout return. The
   port's clock is the chip's cycle counter, which Renode doesn't model, so
   the time stood still there and the starter program stopped at its first

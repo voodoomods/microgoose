@@ -136,10 +136,12 @@ jobs:
           python -m microgoose run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
           grep -q "goose runtime error: data stack overflow (the 16384-byte data stack at .* is full" overflow.txt
       # What the docs tell someone with no board to run, where the boards
-      # page says it runs. In QEMU an S3 program that calls into `import mcu;`
-      # stops at boot (ESP-IDF's ADC calibration, with blank eFuses).
+      # page says it runs. The S3's QEMU gets eFuses that hold the ADC
+      # calibration's block version, as a real chip's do (efuse_image in
+      # core.py): with blank ones, an S3 program that calls into
+      # `import mcu;` stops at boot.
       - name: An example that uses `import mcu;` and doesn't wait (threads)
-        if: matrix.target == 'h7'
+        if: matrix.target == 'h7' || matrix.target == 's3'
         run: |
           set -euo pipefail
           python -m microgoose new threads --example threads
@@ -149,7 +151,6 @@ jobs:
       # counter, that port's clock on a board: there the 1 ms tick moves the
       # clock (mg_h7.c, time_tick).
       - name: The starter program of `microgoose new`
-        if: matrix.target != 's3'
         run: |
           set -euo pipefail
           python -m microgoose new hello
