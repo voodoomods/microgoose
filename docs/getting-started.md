@@ -70,9 +70,9 @@ instead, set `GOOSE` to its path. The compiler and the build workspace live in
 
 The first build for each board is the slow one. PlatformIO downloads that
 board's toolchain (ESP-IDF for the ESP32s, arm-none-eabi-gcc and STM32Cube
-for the STM32), then compiles all of it. With the downloads already there,
-that first build took 6 minutes for the ESP32-S3, 5 for the ESP32 and under
-a minute for the STM32H7 on our PC. Later builds compile your program only
+for the STM32), then compiles the parts of it MicroGoose uses. With the
+downloads already there, that first build took 5 minutes for the ESP32-S3,
+5 for the ESP32 and under a minute for the STM32H7 on our PC. Later builds compile your program only
 and take seconds. The first build after you upgrade MicroGoose compiles
 everything again.
 

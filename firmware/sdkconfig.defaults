@@ -20,5 +20,8 @@ CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=16384
 # The flash layout: partitions.csv (two app slots, for updates over WiFi).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# mdns's own console commands need ESP-IDF's console component, which nothing
+# here uses (MicroGoose's console is mg_console.c).
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
 # A new app that fails before it is marked good boots the previous one again.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
