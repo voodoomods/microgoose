@@ -56,9 +56,12 @@ def test_ctrl_shift_b_runs_the_program_on_the_chosen_board(tmp_path, monkeypatch
     assert "--target h7   (or s3, esp32)" in capsys.readouterr().out
 
 
-def test_an_example_with_a_circuit_builds_for_velxios_board(tmp_path, monkeypatch):
+def test_an_example_with_a_circuit_builds_for_velxios_board(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     cli.main(["new", "lights", "--example", "velxio/traffic"])
+    out = capsys.readouterr().out
+    assert "run lights/main.goose --target esp32" in out      # the board first
+    assert "velxio lights/main.goose" in out
     _, tasks = vscode(tmp_path / "lights")
     assert default_task(tasks)["args"][-1] == "esp32"
     velxio = [t for t in tasks["tasks"] if "Velxio" in t["label"]]

@@ -85,8 +85,8 @@ def cmd_new(a) -> None:
         print(f"editor:  {line}")
     mg = core.command()
     if circuit:
-        print(f"next:    {mg} velxio {main.as_posix()}   (or on a WROOM-32: "
-              f"{mg} run {main.as_posix()} --target esp32)")
+        print(f"next:    {mg} run {main.as_posix()} --target {target}   (with no board, in "
+              f"the Velxio simulator: {mg} velxio {main.as_posix()})")
     else:
         others = ", ".join(t for t in core.TARGETS if t != target)
         print(f"next:    {mg} run {main.as_posix()} --target {target}   (or {others})")
