@@ -434,3 +434,26 @@ def test_name_users_files_escapes_only_inside_string_literals():
                    "static const char q = '\"';\n"
                    'static const char gs_file0[] = "D:\\\\work\\\\main.goose";\n'
                    '// D:\\work\\main.goose\n')
+
+
+def test_every_targets_project_ships_in_the_package():
+    import tomllib
+    wheel = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    shipped = wheel["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    for t, v in mg.TARGETS.items():
+        rel = v["project"].relative_to(mg.WS).as_posix()
+        assert rel in mg.TEMPLATE_DIRS, t
+        assert shipped.get(rel) == f"microgoose/templates/{rel}", t
+
+
+def test_missing_hal_names_the_mcu_functions_a_port_lacks(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/port.c").write_text(
+        "int64_t mg_millis(void) { return 0; }\n"
+        "void mg_pin_write(int32_t pin,\n                  int32_t level) { }\n"
+        "void mg_pin_read(int32_t pin);\n", encoding="utf-8")
+    (tmp_path / "src/app.c").write_text("void mg_rgb(int r) { }\n", encoding="utf-8")
+    c = ("gs_i64 mg_millis(void);\nvoid mg_pin_write(gs_i32, gs_i32);\ngs_i32 mg_pin_read(gs_i32);\n"
+         "void mg_rgb(gs_i32, gs_i32, gs_i32);\n")
+    assert mg.missing_hal(c, tmp_path) == ["pin_read", "rgb"]
+    assert mg.missing_hal("int main(void) { return 0; }\n", tmp_path) == []

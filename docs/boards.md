@@ -1,8 +1,9 @@
 ---
 description: >-
   Boards MicroGoose supports: ESP32-S3, ESP32 WROOM-32 and WROVER-E on ESP-
-  IDF, and STM32H743 on FreeRTOS. Memory, consoles, overflow guards, QEMU
-  and Renode emulation, Velxio, and adding a board.
+  IDF, STM32H743 on FreeRTOS, and an early Raspberry Pi Pico 2 W port.
+  Memory, consoles, overflow guards, QEMU and Renode emulation, Velxio, and
+  adding a board.
 seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 ---
 
@@ -13,6 +14,7 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 | `s3` | ESP32-S3 (tested: N16R8 DevKitC-1) | UART0 | 2 watchpoints per core + canaries | 8 MB octal PSRAM used for big stacks |
 | `esp32` | ESP32 WROOM-32 / WROVER-E | UART0 | 2 watchpoints per core + canaries | one image for both; PSRAM used if present |
 | `h7` | STM32H743 (tested: DevEBox H743VIT6) | RTT over ST-Link | 14 MPU regions + canaries | smallest and fastest; threads share its one core |
+| `pico2w` | Raspberry Pi Pico 2 W (RP2350) | USB serial | 8 MPU regions + canaries | early port: no pins or WiFi yet |
 
 ## ESP32-S3
 
@@ -77,6 +79,43 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
   `event_wait`, `delay_ms`) doesn't hold up the others. With no worker
   running, waits and delays work as they did before there were threads.
 - **Not available:** the RGB LED.
+
+## Raspberry Pi Pico 2 W
+
+An early port. It runs the Goose samples that fit its RAM, threads
+included, but has no pins, peripherals or WiFi yet, and no emulator.
+
+- **Project:** `ports/rp2350/`, env `pico2w`. The Pico SDK 2.3.1 and
+  FreeRTOS through a community PlatformIO platform
+  (`maxgerhardt/platform-raspberrypi`, pinned to a commit). The first build
+  downloads about 2 GB of tools and takes about 4 minutes.
+- **Console:** USB serial, on the board's own USB port. A program waits up
+  to 10 seconds after it starts for the PC to open the port, so its first
+  lines aren't lost; with no PC it starts after the wait. `microgoose
+  monitor` restarts the program with picotool.
+- **Flashing:** picotool, over the same USB cable. MicroGoose asks the
+  running program to switch to the bootloader, so there's no BOOTSEL button
+  to hold. A board whose program has crashed may need it: hold BOOTSEL
+  while plugging it in, then run the command again.
+- **Memory:** 520 KB of SRAM for the heap and data stacks, and no PSRAM.
+  The three samples that need more skip it, as on the H7.
+- **Overflow guards:** the first 8 data stacks get an MPU region over their
+  guard, so the first store past a stack's end faults; any more get a
+  canary, checked every 100 ms and when the program ends. A native call
+  stack overflow trips the stack limit FreeRTOS sets for each task.
+  Either is reported on the console and ends the program.
+- **When the board stops answering:** a watchdog restarts it if it's stuck
+  for 2 seconds. If that follows a fault it couldn't report at the time,
+  the next boot reports it, with the usual end line, and doesn't start the
+  program again until it's flashed or `microgoose monitor` restarts it.
+  `microgoose monitor` follows the board through such a restart.
+- **Threads:** the program and its workers are FreeRTOS tasks on one of the
+  two cores, sharing it in 1 ms time slices, as on the H7.
+- **Randomness:** `os.random_seed()` and `os.random_bytes()` take the
+  RP2350's hardware random number generator.
+- **Not available yet:** `import mcu;` beyond time and the heap (pins, ADC,
+  PWM, UART, I2C, SPI), WiFi and `import net;`, the second core, and
+  `--emulate` (neither QEMU nor Renode models the RP2350).
 
 ## No board: emulators
 

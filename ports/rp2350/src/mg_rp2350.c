@@ -10,12 +10,15 @@
    - Time: the SDK's 64-bit microsecond timer.
    - The Goose program runs as a FreeRTOS task, on one core, and each
      thread_spawn worker as another (Threads).
+   - Data stacks with MPU guards (8 regions), then canaries, as on the H7;
+     native stacks with FreeRTOS's PSPLIM limit. A fault is reported by a
+     task, since the USB console can't send from a fault handler; one it
+     couldn't report, by the next boot, after the watchdog restarts it.
 
    What it doesn't have yet, each left marked SKELETON below:
-   - Data-stack guards in the MPU: every data stack gets a canary instead,
-     checked when the program ends.
    - The HAL of lib/mcu.goose beyond time, yields and the heap: a program
-     that uses pins, ADC, PWM, UART, I2C, SPI or CAN doesn't link.
+     that uses pins, ADC, PWM, UART, I2C, SPI or CAN is told which functions
+     the port lacks before the build (missing_hal in core.py).
    - WiFi (`import net;`). */
 #undef main   /* the build passes -Dmain=goose_main for the generated C */
 
@@ -42,6 +45,7 @@
 #include "task.h"
 #include "semphr.h"
 #include "hardware/sync.h"
+#include "hardware/watchdog.h"
 
 int goose_main(int argc, char **argv);
 
@@ -90,6 +94,20 @@ int _fstat(int fd, struct stat *st) {
     return 0;
 }
 int _isatty(int fd) { return fd <= 2; }
+/* os.random_seed and os.random_bytes ask for the system's entropy (Goose
+   2026.5): the RP2350's TRNG, through the SDK's get_rand_32. */
+int getentropy(void *buf, size_t n) {
+    if (n > 256) { errno = EIO; return -1; }
+    uint8_t *p = buf;
+    while (n) {
+        uint32_t r = get_rand_32();
+        size_t k = n < 4 ? n : 4;
+        memcpy(p, &r, k);
+        p += k;
+        n -= k;
+    }
+    return 0;
+}
 int fsync(int fd) { (void)fd; return 0; }
 void flockfile(FILE *f) { (void)f; }
 void funlockfile(FILE *f) { (void)f; }
@@ -136,14 +154,62 @@ int nanosleep(const struct timespec *req, struct timespec *rem) {
 }
 
 /* ======================================================================
-   Data stacks. SKELETON: canaries only, no MPU guards yet.
+   Data stacks with MPU guards
    ====================================================================== */
+/* The first data stacks get an MPU region over their guard: read-only and
+   no-execute, so the first store past the stack's end faults (Armv8-M's MPU
+   has no "no access" for privileged code; an overflow is a store). The
+   RP2350 has 8 regions per core, and the program's tasks all run on core 0.
+   Any more data stacks get a canary, checked every 100 ms and at exit, as
+   on the ESP32-S3. A task's native stack is FreeRTOS's, with its limit in
+   PSPLIM (a store below it is a UsageFault). */
 #define GUARD_BYTES 32u
 #define MAX_GUARDS 64
 #define CANARY 0xA5u
-typedef struct { uint8_t *base; uint8_t *guard; size_t usable; } guard_t;
+
+#define SCB_SHCSR (*(volatile uint32_t *)0xE000ED24u)
+#define SCB_CFSR  (*(volatile uint32_t *)0xE000ED28u)
+#define SCB_MMFAR (*(volatile uint32_t *)0xE000ED34u)
+#define SCB_BFAR  (*(volatile uint32_t *)0xE000ED38u)
+#define MPU_TYPE  (*(volatile uint32_t *)0xE000ED90u)
+#define MPU_CTRL  (*(volatile uint32_t *)0xE000ED94u)
+#define MPU_RNR   (*(volatile uint32_t *)0xE000ED98u)
+#define MPU_RBAR  (*(volatile uint32_t *)0xE000ED9Cu)
+#define MPU_RLAR  (*(volatile uint32_t *)0xE000EDA0u)
+#define MPU_MAIR0 (*(volatile uint32_t *)0xE000EDC0u)
+
+typedef struct { uint8_t *base; uint8_t *guard; size_t usable; int region; } guard_t;
 static guard_t s_guards[MAX_GUARDS];
 static int s_nguards;
+static unsigned s_regions;              /* the MPU's, read at boot */
+static volatile int s_canaried;         /* guards with a canary, not a region */
+
+static void mpu_set(unsigned region, uint32_t addr, int enable) {
+    MPU_RNR = region;
+    if (!enable) { MPU_RLAR = 0; MPU_RBAR = 0; }
+    else {
+        MPU_RBAR = (addr & ~31u) | (2u << 1) | 1u;  /* AP = read-only (privileged), XN */
+        MPU_RLAR = (addr & ~31u) | 1u;              /* to addr + 31; attributes 0; on */
+    }
+    __dsb();
+    __isb();
+}
+
+static void mpu_init(void) {
+    s_regions = (MPU_TYPE >> 8) & 0xFFu;
+    MPU_CTRL = 0;
+    MPU_MAIR0 = 0xFFu;      /* attributes 0: normal memory, write-back, as SRAM is */
+    for (unsigned r = 0; r < s_regions; r++) mpu_set(r, 0, 0);
+    MPU_CTRL = (1u << 2) | 1u;          /* PRIVDEFENA: the default map elsewhere; on */
+    SCB_SHCSR |= (1u << 16) | (1u << 17) | (1u << 18);   /* MemManage, BusFault, UsageFault */
+    __dsb();
+    __isb();
+}
+
+static int region_free(int r) {
+    for (int j = 0; j < s_nguards; j++) if (s_guards[j].region == r) return 0;
+    return 1;
+}
 
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     (void)addr; (void)prot; (void)fd; (void)off;
@@ -151,7 +217,7 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     uint8_t *p = memalign(GUARD_BYTES, len);
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
     taskENTER_CRITICAL();
-    if (s_nguards < MAX_GUARDS) s_guards[s_nguards++] = (guard_t){ p, NULL, len };
+    if (s_nguards < MAX_GUARDS) s_guards[s_nguards++] = (guard_t){ p, NULL, len, -1 };
     taskEXIT_CRITICAL();
     return p;
 }
@@ -165,7 +231,12 @@ int mprotect(void *addr, size_t len, int prot) {
         if ((uint8_t *)addr >= g->base && (uint8_t *)addr < g->base + g->usable) {
             g->guard = (uint8_t *)(((uintptr_t)addr + GUARD_BYTES - 1) & ~(uintptr_t)(GUARD_BYTES - 1));
             g->usable = (size_t)((uint8_t *)addr - g->base);
-            memset(g->guard, CANARY, GUARD_BYTES);
+            for (unsigned r = 0; r < s_regions; r++)
+                if (region_free((int)r)) { g->region = (int)r; mpu_set(r, (uint32_t)g->guard, 1); break; }
+            if (g->region < 0) {
+                memset(g->guard, CANARY, GUARD_BYTES);
+                s_canaried++;
+            }
             break;
         }
     }
@@ -176,8 +247,13 @@ int mprotect(void *addr, size_t len, int prot) {
 int munmap(void *addr, size_t len) {
     (void)len;
     taskENTER_CRITICAL();
-    for (int i = 0; i < s_nguards; i++)
-        if (s_guards[i].base == addr) { s_guards[i] = s_guards[--s_nguards]; break; }
+    for (int i = 0; i < s_nguards; i++) {
+        if (s_guards[i].base != addr) continue;
+        if (s_guards[i].region >= 0) mpu_set((unsigned)s_guards[i].region, 0, 0);
+        else if (s_guards[i].guard) s_canaried--;
+        s_guards[i] = s_guards[--s_nguards];
+        break;
+    }
     taskEXIT_CRITICAL();
     free(addr);
     return 0;
@@ -185,18 +261,160 @@ int munmap(void *addr, size_t len) {
 
 int madvise(void *a, size_t l, int adv) { (void)a; (void)l; (void)adv; return 0; }
 
-static int check_canaries(void) {
+/* First canary-guarded data stack whose guard was written, or NULL. */
+static guard_t *broken_canary(void) {
     for (int i = 0; i < s_nguards; i++) {
         guard_t *g = &s_guards[i];
-        if (!g->guard) continue;
+        if (!g->guard || g->region >= 0) continue;
         for (unsigned b = 0; b < GUARD_BYTES; b++)
-            if (g->guard[b] != CANARY) {
-                printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
-                       "ran past its end; raise --reserve)\n", (unsigned)g->usable, g->base);
-                return 1;
-            }
+            if (g->guard[b] != CANARY) return g;
     }
-    return 0;
+    return NULL;
+}
+
+static int check_canaries(void) {
+    guard_t *g = broken_canary();
+    if (!g) return 0;
+    printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
+           "ran past its end; raise --reserve, or --worker-reserve for a worker's)\n",
+           (unsigned)g->usable, g->base);
+    return 1;
+}
+
+/* Faults. The console is USB, which an interrupt services, so nothing a
+   fault handler prints would leave the board: the handler sends the task
+   that faulted to fault_park, which hands the report to s_reporter, a task
+   above the program's that prints it and ends the program. */
+#define FAULT_MPU    1    /* plain numbers: the handlers' asm takes them */
+#define FAULT_NATIVE 2
+#define FAULT_CANARY 3
+#define FAULT_OTHER  4
+static volatile int s_fault;
+static volatile int s_overflow_seen;    /* vApplicationStackOverflowHook */
+static volatile uint32_t s_fault_addr, s_fault_cfsr, s_fault_pc;
+static TaskHandle_t s_reporter;
+
+/* What a fault the board couldn't report left for the next boot: RAM the
+   SDK's startup doesn't clear, and a watchdog reboot keeps. `stage` says
+   how far the report got: 1 the handler, 2 the spare stack, 3 fault_park,
+   4 the reporter. */
+typedef struct { uint32_t magic, check, kind, stage, cfsr, addr, pc, exc_return; } crash_t;
+#define CRASH_MAGIC 0x6D67F417u
+static crash_t s_crash __attribute__((section(".uninitialized_data")));
+
+static void fault_park(void) {
+    s_crash.stage = 3;
+    xTaskNotifyGive(s_reporter);
+    for (;;) vTaskSuspend(NULL);
+}
+
+/* A small stack for a task whose own one is full (a native stack overflow),
+   to run fault_park on. One is enough: the first fault ends the program. */
+static uint32_t s_spare_stack[256] __attribute__((aligned(8)));
+
+/* Called from the handlers below with the exception's frame and EXC_RETURN;
+   returns the EXC_RETURN to leave with. */
+uint32_t mg_fault(uint32_t *frame, uint32_t exc_return, int kind) {
+    uint32_t cfsr = SCB_CFSR;
+    /* the address before clearing: MMFAR and BFAR are one register here */
+    uint32_t addr = (cfsr & (1u << 7)) ? SCB_MMFAR : (cfsr & (1u << 15)) ? SCB_BFAR : 0;
+    SCB_CFSR = cfsr;                    /* clear what it records (write 1s) */
+    int from_task = (exc_return & 4u) && s_reporter;   /* thread mode, PSP */
+    int stkof = (cfsr >> 16) & (1u << 4);   /* UsageFault: past PSPLIM */
+    if (!s_fault) {
+        s_fault = stkof ? FAULT_NATIVE : kind;
+        s_fault_cfsr = cfsr;
+        s_fault_addr = addr;
+        s_fault_pc = stkof ? 0 : frame[6];
+        s_crash = (crash_t){ CRASH_MAGIC, ~CRASH_MAGIC, (uint32_t)s_fault, 1, cfsr, addr,
+                             s_fault_pc, exc_return };
+    }
+    if (!from_task) {                   /* in a handler: nothing to hand it to */
+        watchdog_reboot(0, 0, 1);       /* the next boot reports it (crash_t) */
+        for (;;) {}
+    }
+    if (stkof || (cfsr & ((1u << 3) | (1u << 4) | (1u << 11) | (1u << 12)))) {
+        s_crash.stage = 2;
+        /* The task's stack is full, or its frame wasn't stacked: give it a
+           fresh basic frame on the spare stack. */
+        uint32_t *f = &s_spare_stack[256 - 8];
+        memset(f, 0, 8 * sizeof *f);
+        f[6] = (uint32_t)fault_park & ~1u;
+        f[7] = 1u << 24;                /* Thumb */
+        __asm volatile("msr psplim, %0" :: "r" (s_spare_stack));
+        __asm volatile("msr psp, %0" :: "r" (f));
+        return exc_return | (1u << 4);  /* a basic frame: no FPU state */
+    }
+    frame[6] = (uint32_t)fault_park & ~1u;
+    frame[7] = (frame[7] & (1u << 9)) | (1u << 24);   /* Thumb, no IT block; keep the realign bit */
+    return exc_return;
+}
+
+#define FAULT_HANDLER(name, kind)                                       \
+    __attribute__((naked)) void name(void) {                            \
+        __asm volatile("tst   lr, #4\n"                                 \
+                       "ite   eq\n"                                     \
+                       "mrseq r0, msp\n"                                \
+                       "mrsne r0, psp\n"                                \
+                       "mov   r1, lr\n"                                 \
+                       "movs  r2, #" #kind "\n"                         \
+                       "push  {r3, lr}\n"                               \
+                       "bl    mg_fault\n"                               \
+                       "pop   {r3, lr}\n"                               \
+                       "bx    r0\n");                                   \
+    }
+FAULT_HANDLER(isr_memmanage, 1)    /* FAULT_MPU */
+FAULT_HANDLER(isr_busfault, 4)      /* FAULT_OTHER */
+FAULT_HANDLER(isr_usagefault, 4)    /* FAULT_OTHER */
+
+static void reporter_task(void *arg) {
+    (void)arg;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    s_crash.stage = 4;
+    guard_t *hit = NULL;
+    if (s_fault == FAULT_MPU)
+        for (int i = 0; i < s_nguards; i++) {
+            guard_t *g = &s_guards[i];
+            if (g->guard && s_fault_addr >= (uint32_t)g->guard &&
+                s_fault_addr < (uint32_t)g->guard + GUARD_BYTES) hit = g;
+        }
+    if (hit)
+        printf("\ngoose runtime error: data stack overflow (the %u-byte data stack at %p "
+               "is full; raise --reserve, or --worker-reserve for a worker's)\n",
+               (unsigned)hit->usable, hit->base);
+    else if (s_fault == FAULT_NATIVE)
+        printf("\ngoose runtime error: native call stack overflow\n");
+    else if (s_fault == FAULT_CANARY)
+        check_canaries();
+    else
+        printf("\ngoose runtime error: memory fault at 0x%08lx (pc 0x%08lx, CFSR 0x%08lx)\n",
+               (unsigned long)s_fault_addr, (unsigned long)s_fault_pc, (unsigned long)s_fault_cfsr);
+    report_end("ended by a fault", -1);
+    s_crash.magic = 0;                  /* reported */
+    vTaskSuspendAll();                  /* nothing else runs; USB still sends */
+    for (;;) __wfi();
+}
+
+/* The canaries, every 100 ms: the program is interrupted here, so its stacks
+   hold still for the check. */
+void vApplicationTickHook(void) {
+    /* The watchdog (main): fed while ticks come, which they don't while the
+       CPU is stuck in a handler, or locked up. */
+    watchdog_update();
+    BaseType_t woken = pdFALSE;
+    if (s_overflow_seen && s_reporter) {        /* vApplicationStackOverflowHook */
+        s_overflow_seen = 0;
+        vTaskNotifyGiveFromISR(s_reporter, &woken);
+        portYIELD_FROM_ISR(woken);
+        return;
+    }
+    static unsigned n;
+    if (!s_canaried || ++n % 100 || s_fault || !s_reporter) return;
+    if (broken_canary()) {
+        s_fault = FAULT_CANARY;
+        vTaskNotifyGiveFromISR(s_reporter, &woken);
+        portYIELD_FROM_ISR(woken);
+    }
 }
 
 /* ======================================================================
@@ -389,6 +607,10 @@ int pthread_attr_init(pthread_attr_t *a) { memset(a, 0, sizeof *a); a->is_initia
 int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
 int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { a->detachstate = s; return 0; }
 int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { a->stacksize = (int)s; return 0; }
+int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *s) {
+    *s = a->stacksize > 0 ? (size_t)a->stacksize : WORKER_STACK;
+    return 0;
+}
 
 /* Mutexes and condition variables: mg_sync.c (shared with the ESP32s),
    which asks the port these two things. */
@@ -408,11 +630,16 @@ void mg_rtos_assert(const char *file, int line) {
     for (;;) __wfi();
 }
 
+/* FreeRTOS's check at each task switch, which runs inside the switch: it
+   can't print, so the next tick hands it to the reporter. PSPLIM catches an
+   overflow first as a rule; and a task already sent to fault_park is on the
+   spare stack, outside its own, which this check takes for an overflow. */
 void vApplicationStackOverflowHook(TaskHandle_t t, char *name) {
     (void)t;
-    printf("\ngoose runtime error: native call stack overflow (task %s)\n", name);
-    report_end("ended by a fault", -1);
-    for (;;) __wfi();
+    (void)name;
+    if (s_fault) return;
+    s_fault = FAULT_NATIVE;
+    s_overflow_seen = 1;
 }
 
 /* ======================================================================
@@ -447,10 +674,38 @@ int32_t mg_core_id(void) { return (int32_t)get_core_num(); }
    runs, so the PC can't open the port before the scheduler starts. */
 #define CONSOLE_WAIT_MS 10000
 
+/* After a reboot the board did because of a fault it couldn't report then:
+   say so, with the end line, and don't start the program again (it would
+   likely do the same). Flashing or `microgoose monitor` starts it afresh. */
+static crash_t s_last;
+static int s_hung;          /* the watchdog fired: stuck with no fault seen */
+
+static int report_last_boot(void) {
+    static const char *const what[] = { "a fault", "a data stack overflow (MPU guard)",
+                                        "a native call stack overflow", "a data stack overflow",
+                                        "a memory fault" };
+    if (s_last.magic == CRASH_MAGIC && s_last.check == ~CRASH_MAGIC) {
+        printf("\ngoose runtime error: %s, which the board couldn't report until it restarted "
+               "(reached stage %lu; CFSR 0x%08lx, address 0x%08lx, pc 0x%08lx, EXC_RETURN 0x%08lx)\n",
+               what[s_last.kind < 5 ? s_last.kind : 0], (unsigned long)s_last.stage,
+               (unsigned long)s_last.cfsr, (unsigned long)s_last.addr, (unsigned long)s_last.pc,
+               (unsigned long)s_last.exc_return);
+    } else if (s_hung) {
+        printf("\ngoose runtime error: the board stopped responding, and its watchdog "
+               "restarted it\n");
+    } else {
+        return 0;
+    }
+    printf("\n[microgoose] program ended by a fault with code -1\n");
+    return 1;
+}
+
 static void goose_task(void *arg) {
     (void)arg;
     while (!stdio_usb_connected() && mg_millis() < CONSOLE_WAIT_MS) vTaskDelay(pdMS_TO_TICKS(10));
     vTaskDelay(pdMS_TO_TICKS(50));  /* the PC's terminal settles after it opens */
+    if (report_last_boot())
+        for (;;) vTaskDelay(portMAX_DELAY);
     printf("\n[microgoose] starting Goose program on RP2350 at %lu MHz\n",
            (unsigned long)(clock_get_hz(clk_sys) / 1000000u));
     static char *argv[] = { "goose", NULL };
@@ -460,6 +715,10 @@ static void goose_task(void *arg) {
 }
 
 int main(void) {
+    s_last = s_crash;
+    s_crash.magic = 0;
+    s_hung = watchdog_enable_caused_reboot();
+    mpu_init();
     stdio_init_all();
     s_console = xSemaphoreCreateRecursiveMutex();
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -467,6 +726,9 @@ int main(void) {
     mgfs_init();            /* the --data files */
     mgfs_attach_stdin();    /* --stdin */
     xTaskCreate(goose_task, "main", GOOSE_STACK_WORDS, NULL, GOOSE_PRIO, NULL);
+    xTaskCreate(reporter_task, "fault", 512, NULL, configMAX_PRIORITIES - 1, &s_reporter);
+    /* Restarts the board if no tick feeds it for 2 s (vApplicationTickHook). */
+    watchdog_enable(2000, true);
     vTaskStartScheduler();
     return 0;
 }

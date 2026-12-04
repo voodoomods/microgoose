@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [s3, esp32, h7]
+        target: [s3, esp32, h7, pico2w]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -102,6 +102,12 @@ jobs:
           for ex in examples/*.goose; do
             if [ "${{ matrix.target }}" = h7 ] && grep -Eq '^\s*import\s+net\s*;' "$ex"; then
               echo "skip $ex: it uses WiFi, which the STM32H743 does not have"
+              continue
+            fi
+            # The early Pico 2 W port has no pins, peripherals or WiFi yet.
+            if [ "${{ matrix.target }}" = pico2w ] &&
+               ! [[ " hello boots overflow sieve threads " == *" $(basename "$ex" .goose) "* ]]; then
+              echo "skip $ex: the Pico 2 W port has no pins or WiFi yet"
               continue
             fi
             echo "::group::$ex"

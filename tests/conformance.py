@@ -180,9 +180,7 @@ def main():
         usb = mg.TARGETS[a.target]["console"] == "usb"
         if usb and not a.emulate:
             # it starts once flashed, and waits for the monitor
-            port = mg.pico_port()
-            r = mg.pio(a.target, "-t", "nobuild", "-t", "upload",
-                       *(["--upload-port", port] if port else []), capture=True)
+            r = mg.flash_usb(a.target, capture=True)
             if r.returncode:
                 rows.append((name, "FLASH FAIL", "", 0))
                 print(r.stdout[-1500:], r.stderr[-1500:])

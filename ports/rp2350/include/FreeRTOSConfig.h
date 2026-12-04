@@ -16,7 +16,7 @@ void mg_rtos_assert(const char *file, int line);
 #define configUSE_TIME_SLICING                  1
 #define configUSE_TICKLESS_IDLE                 0
 #define configUSE_IDLE_HOOK                     1   /* frees finished workers */
-#define configUSE_TICK_HOOK                     0
+#define configUSE_TICK_HOOK                     1   /* the canaries, every 100 ms */
 #define configTICK_RATE_HZ                      1000
 #define configMAX_PRIORITIES                    4
 #define configMINIMAL_STACK_SIZE                256  /* words: the idle task */
