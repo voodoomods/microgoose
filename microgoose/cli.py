@@ -193,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     p2.add_argument("-b", "--batch", metavar="FILE", help="sftp commands to run from FILE")
     for q in (p, p2):
         q.add_argument("--target", choices=[t for t, v in core.TARGETS.items()
-                                            if v["console"] != "rtt"],
+                                            if v["console"] == "serial"],
                        default=os.environ.get("MG_TARGET", "s3"))
         q.add_argument("--host", metavar="ADDR",
                        help="the board's address or name (default NAME.local)")
@@ -253,7 +253,8 @@ def main(argv=None) -> None:
     if a.cmd == "sftp":
         sys.exit(core.run_sftp(a.target, a.host, a.batch))
     rtt = core.TARGETS[a.target]["console"] == "rtt"
-    if a.ota and rtt:
+    usb = core.TARGETS[a.target]["console"] == "usb"
+    if a.ota and (rtt or usb):
         sys.exit(f"--ota needs WiFi: the ESP32 targets, not {a.target}")
     if a.ota and getattr(a, "emulate", False):
         sys.exit("--ota sends the program to a board; --emulate runs it without one. Pick one.")
@@ -265,6 +266,8 @@ def main(argv=None) -> None:
     # Before the build: a missing board or emulator shouldn't cost one.
     if getattr(a, "emulate", False):
         core.emulator_for(a.target)
+    elif a.cmd in ("run", "flash", "monitor") and usb:
+        core.pico_port()
     elif a.cmd in ("run", "flash", "monitor") and not (rtt or a.ota):
         core.find_port()
     if a.cmd in ("build", "run"):
@@ -295,6 +298,7 @@ def main(argv=None) -> None:
             return
         if not rtt:
             core.flash(a.target, start=False)   # the monitor's reset starts it, once
-        core.monitor(a.seconds, a.target, until_end=True, program=rtt)
+        # the Pico's program starts when it's flashed, and waits for the monitor
+        core.monitor(a.seconds, a.target, until_end=True, program=rtt, reset=not usb)
     if a.cmd == "monitor":
         core.monitor(a.seconds, a.target, until_end=a.emulate, emulator=a.emulate)
