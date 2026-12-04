@@ -1267,22 +1267,28 @@ def _drain(read, seconds, until_end, echo):
     # reads (a UTF-8 sequence cut by the read size) still decodes as itself.
     utf8 = codecs.getincrementaldecoder("utf-8")("replace")
     out, buf = [], ""
+
+    def take(t):
+        out.append(t)
+        if echo and t:
+            sys.stdout.write(t)
+            sys.stdout.flush()
+
     deadline = time.time() + seconds
     while time.time() < deadline:
         b = read()
         if not b:
             continue
         t = utf8.decode(b)
-        out.append(t)
-        if echo:
-            sys.stdout.write(t)
-            sys.stdout.flush()
+        take(t)
         buf = (buf + t)[-4000:]
         if until_end and any(m in buf for m in END_MARKS):
-            time.sleep(0.3)               # let the tail of a panic dump arrive
-            out.append(utf8.decode(read() or b""))
+            # The rest of the end line, or of a panic dump, may still be on
+            # its way; it is shown too, not only returned.
+            time.sleep(0.3)
+            take(utf8.decode(read() or b""))
             break
-    out.append(utf8.decode(b"", final=True))
+    take(utf8.decode(b"", final=True))
     return "".join(out)
 
 
