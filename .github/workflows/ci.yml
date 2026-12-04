@@ -81,6 +81,17 @@ jobs:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
       - run: pip install platformio==6.2.0 pyserial==3.5
+      # The objects of the last ESP32 build with this configuration, so a run
+      # compiles what changed since ("Build cache" in docs/contributing.md).
+      # No restore-keys: a new configuration starts an empty cache, and none
+      # grows from one configuration to the next. The H7 builds in seconds.
+      - if: matrix.target != 'h7'
+        run: echo "PLATFORMIO_BUILD_CACHE_DIR=$HOME/.cache/pio-build" >> "$GITHUB_ENV"
+      - if: matrix.target != 'h7'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pio-build
+          key: pio-build-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('.github/workflows/ci.yml', 'firmware/platformio.ini', 'firmware/CMakeLists.txt', 'firmware/src/CMakeLists.txt', 'firmware/sdkconfig.defaults*', 'components/microgoose/CMakeLists.txt', 'components/microgoose/Kconfig', 'components/microgoose/idf_component.yml') }}
       - name: Build every example
         env:
           # Placeholders, so networked examples build; nothing is flashed.
@@ -128,6 +139,14 @@ jobs:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('firmware/platformio.ini', 'ports/*/platformio.ini', 'requirements-dev.txt') }}
       - run: pip install platformio==6.2.0 pyserial==3.5
+      # The same build cache as the firmware job's, under the same key.
+      - if: matrix.tool == 'qemu'
+        run: echo "PLATFORMIO_BUILD_CACHE_DIR=$HOME/.cache/pio-build" >> "$GITHUB_ENV"
+      - if: matrix.tool == 'qemu'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pio-build
+          key: pio-build-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('.github/workflows/ci.yml', 'firmware/platformio.ini', 'firmware/CMakeLists.txt', 'firmware/src/CMakeLists.txt', 'firmware/sdkconfig.defaults*', 'components/microgoose/CMakeLists.txt', 'components/microgoose/Kconfig', 'components/microgoose/idf_component.yml') }}
       - name: Stock samples, diffed against the PC
         run: python tests/conformance.py --target ${{ matrix.target }} --emulate --seconds 300
       - name: The hardware guard catches a data stack overflow

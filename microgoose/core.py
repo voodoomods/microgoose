@@ -94,6 +94,7 @@ TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "lib", "e
 # Build products inside those directories, never copied over a workspace.
 _GENERATED = re.compile(r"(^|/)(\.pio|include/shared|managed_components)(/|$)"
                         r"|(^|/)sdkconfig\.(?!defaults)|(^|/)dependencies\.lock$"
+                        r"|(^|/)platformio\.local\.ini$"
                         r"|(^|/)src/(app\.c|goose_runtime\.c|mg_fs_image\.c|mg_config\.c)$"
                         r"|^ports/[^/]+/src/mg_fs\.c$"
                         r"|^components/microgoose/goose_runtime\.c$")
