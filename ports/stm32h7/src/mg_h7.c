@@ -756,7 +756,30 @@ static void irq_disarm(irq_wait_t *w) {
 /* Arms a wait, disarmed when `w` goes out of scope. */
 #define IRQ_WAIT(w) irq_wait_t w __attribute__((cleanup(irq_disarm))) = irq_arm()
 
-/* Back to GOOSE_PRIO after a wait, keeping the CPU. Lowering the running
+/* A thread's own priority, in steps above GOOSE_PRIO: task_priority().
+   The kernel has four priorities (FreeRTOSConfig.h): the idle task's 0,
+   GOOSE_PRIO, one step up, and one more for a wait's boost below. */
+#define PRIO_UP_MAX 1
+#define MAX_RAISED 8
+static TaskHandle_t s_raised[MAX_RAISED];       /* the threads one step up */
+static UBaseType_t prio_up(TaskHandle_t t) {
+    for (int i = 0; i < MAX_RAISED; i++) if (s_raised[i] == t) return 1;
+    return 0;
+}
+/* False if `up` is asked for and the table is full. */
+static int prio_note(TaskHandle_t t, int up) {
+    int at = -1;
+    taskENTER_CRITICAL();
+    for (int i = 0; i < MAX_RAISED; i++) {
+        if (s_raised[i] == t) { at = i; break; }
+        if (!s_raised[i] && at < 0) at = i;
+    }
+    if (at >= 0) s_raised[at] = up ? t : NULL;
+    taskEXIT_CRITICAL();
+    return at >= 0 || !up;
+}
+
+/* Back to the thread's own priority after a wait, keeping the CPU. Lowering the running
    task's priority yields, and puts the task behind the others of
    GOOSE_PRIO: the next of them then has the CPU until the next tick, and
    the wait ends a tick late. That happens when the task didn't block (the
@@ -767,12 +790,13 @@ static void irq_disarm(irq_wait_t *w) {
    while this one had the CPU. */
 static void unboost(void) {
     TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    UBaseType_t mine = GOOSE_PRIO + prio_up(me);
     taskENTER_CRITICAL();
-    vTaskPrioritySet(NULL, GOOSE_PRIO);
+    vTaskPrioritySet(NULL, mine);
     int above = 0;
     for (int i = 0; i < MAX_WAITERS; i++) {
         TaskHandle_t t = s_waiters[i];
-        if (t && t != me && uxTaskPriorityGet(t) > GOOSE_PRIO && eTaskGetState(t) == eReady)
+        if (t && t != me && uxTaskPriorityGet(t) > mine && eTaskGetState(t) == eReady)
             above = 1;
     }
     if (!above) SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
@@ -791,7 +815,7 @@ static void irq_sleep(irq_wait_t *w) {
         /* One priority up while it waits, so the interrupt that ends the wait
            switches to it at once instead of at the next time slice. If a
            handler notified the task since irq_arm, this returns at once. */
-        vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
+        vTaskPrioritySet(NULL, GOOSE_PRIO + prio_up(xTaskGetCurrentTaskHandle()) + 1);
         ulTaskNotifyTake(pdTRUE, 1);
         unboost();
     }
@@ -961,6 +985,7 @@ static void worker_main(void *p) {
         if (w->bytes > s_wrk_native_size) s_wrk_native_size = (uint32_t)w->bytes;
         taskEXIT_CRITICAL();
     }
+    prio_note(xTaskGetCurrentTaskHandle(), 0);      /* its handle may be another task's later */
     emutls_free();
     native_guard_drop(w);
     __atomic_sub_fetch(&s_workers, 1, __ATOMIC_SEQ_CST);
@@ -2430,6 +2455,14 @@ int32_t mg_free_heap(void) {
 }
 int32_t mg_cpu_mhz(void) { return (int32_t)(SystemCoreClock / 1000000u); }
 int32_t mg_core_id(void) { return 0; }
+int32_t mg_task_priority(int32_t up) {
+    if (up < 0) up = 0;
+    if (up > PRIO_UP_MAX) up = PRIO_UP_MAX;
+    if (!rtos_running()) return 0;
+    if (!prio_note(xTaskGetCurrentTaskHandle(), up)) up = 0;
+    vTaskPrioritySet(NULL, (UBaseType_t)(GOOSE_PRIO + up));
+    return up;
+}
 
 void mg_stack_report(void) {
     /* The main program's data stacks last as long as it does, so they are

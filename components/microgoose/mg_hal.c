@@ -1338,3 +1338,22 @@ int32_t mg_free_heap(void) { return (int32_t)heap_caps_get_free_size(MALLOC_CAP_
 int32_t mg_cpu_mhz(void) { return CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ; }
 int32_t mg_core_id(void) { return esp_cpu_get_core_id(); }
 void mg_stack_report(void) { mg_stack_report_print(); }
+
+/* The calling thread's priority, in steps above the one the main program
+   and its workers start at (mg_main.c's task and pthread's default, both
+   5). A thread that waits for events one step up takes its core from a
+   worker the moment the event's interrupt wakes it, where at 0 it has the
+   core at that core's next tick (docs/benchmarks/optimizations.md, section
+   8). It stays up while it runs the program's code, so a worker on its
+   core waits for it: that is the program's choice to make, not the port's.
+   MG_PRIO_MAX keeps it under the tasks ESP-IDF runs its own work in
+   (lwIP's at 18, esp_timer's at 22, WiFi's at 23). */
+#define MG_PRIO_BASE 5
+#define MG_PRIO_MAX 3
+_Static_assert(CONFIG_PTHREAD_TASK_PRIO_DEFAULT == MG_PRIO_BASE, "workers start at MG_PRIO_BASE");
+int32_t mg_task_priority(int32_t up) {
+    if (up < 0) up = 0;
+    if (up > MG_PRIO_MAX) up = MG_PRIO_MAX;
+    vTaskPrioritySet(NULL, (UBaseType_t)(MG_PRIO_BASE + up));
+    return up;
+}

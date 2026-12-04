@@ -103,6 +103,7 @@ int32_t mg_free_heap(void);
 int32_t mg_cpu_mhz(void);
 int32_t mg_core_id(void);
 void mg_stack_report(void);                    /* prints each stack's use (see --stack-report) */
+int32_t mg_task_priority(int32_t up);         /* the calling thread's, in steps above the default */
 
 #ifdef __cplusplus
 }
