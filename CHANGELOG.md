@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Raspberry Pi Pico 2 W, an early port: `--target pico2w` builds, flashes
+  and runs a program over the board's USB port, with no BOOTSEL button to
+  hold. It runs the Goose samples that fit its 520 KB of RAM, threads
+  included, and stops a program at the first store past a data stack's end
+  (MPU guards, as on the H7). It has no pins, peripherals or WiFi yet, and
+  no emulator. A program that calls an `import mcu;` function the board
+  doesn't have yet is told which, before the build. See
+  [Boards](https://microgoose.dev/boards/#raspberry-pi-pico-2-w).
 - Goose v2026.5: MicroGoose now downloads and pins the Goose compiler
   [v2026.5](https://github.com/aardappel/goose/releases/tag/v2026.5)
   (released 2026-12-02), checked against its SHA-256 as before. Programs

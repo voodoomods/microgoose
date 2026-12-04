@@ -77,6 +77,10 @@ TARGETS = {
            "about": "STM32H743, FreeRTOS, RTT console over ST-Link, MPU guards",
            "emulator": {"tool": "renode", "platform": "platforms/cpus/stm32h743.repl",
                         "rtt": 0x20000000}},
+    # Early: no threads, WiFi or data-stack guards yet (ports/rp2350/src/mg_rp2350.c).
+    "pico2w": {"project": WS / "ports/rp2350", "env": "pico2w", "console": "usb",
+               "about": "Raspberry Pi Pico 2 W (RP2350), FreeRTOS, USB console: early, "
+                        "no threads or WiFi yet"},
 }
 
 # How to find each emulator: an environment variable, else this name on PATH.
@@ -90,7 +94,8 @@ EMULATORS = {
 FW = TARGETS["s3"]["project"]
 
 # What the workspace is made of (relative to TEMPLATES and WS).
-TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "lib", "examples")
+TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "ports/rp2350", "lib",
+                 "examples")
 # Build products inside those directories, never copied over a workspace.
 _GENERATED = re.compile(r"(^|/)(\.pio|include/shared|managed_components)(/|$)"
                         r"|(^|/)sdkconfig\.(?!defaults)|(^|/)dependencies\.lock$"
@@ -999,6 +1004,10 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
             shown_as[staged_name] = shown_path(f)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
                          tuple(hp.name for hp in headers), worker_reserve, shown_as)
+    missing = missing_hal(c, proj) if proj != FW else []
+    if missing:
+        sys.exit(f"{src.name} uses {', '.join(missing)} from `import mcu;`, which {target} doesn't "
+                 "have yet (docs/boards.md says what each board has)")
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))
@@ -1036,6 +1045,22 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
                 f"{reserve // 1024} KB each, a worker's {worker_reserve / 1024:g} KB")
         print(f"[mg] {src.name}: {m} data stacks, {mr} main regions, {wr} per worker; "
               f"{each} -> {(mr * (reserve + 64)) // 1024} KB for main")
+
+
+MCU_EXTERN = re.compile(r'^extern fn (\w+)\(.*?=\s*"(mg_\w+)"', re.M)
+
+
+def missing_hal(c: str, proj: Path) -> list[str]:
+    """The `import mcu;` functions the program calls that a port outside
+    ESP-IDF doesn't define (yet): an early port has only some. The
+    generated C declares only the ones it calls."""
+    names = {cn: gn for gn, cn in MCU_EXTERN.findall((WS / "lib/mcu.goose").read_text(encoding="utf-8"))}
+    used = [cn for cn in names if re.search(rf"\b{cn}\(", c)]
+    if not used:
+        return []
+    port = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted((proj / "src").glob("*.c"))
+                   if f.name not in ("app.c", "goose_runtime.c", "mg_fs_image.c"))
+    return [names[cn] for cn in used if not re.search(rf"\b{cn}\s*\([^;{{]*\)\s*\{{", port)]
 
 
 def _config_newer_than_build(target: str) -> bool:
@@ -1262,6 +1287,129 @@ def find_port() -> str:
     sys.exit("no ESP32 serial port found, and no USB serial port at all. Is the board plugged "
              "in, with a cable that carries data? Its USB chip (CP210x, CH340, CH343) may need "
              "a driver. If the port has an unusual name, give it with --port.")
+
+
+PICO_VID = 0x2E8A        # Raspberry Pi
+PICOTOOL = PIO_HOME / "packages/tool-picotool-rp2040-earlephilhower" / (
+    "picotool.exe" if sys.platform == "win32" else "picotool")
+
+
+def pico_port() -> str | None:
+    """The Pico's USB serial port: --port (MG_PORT), the one Raspberry Pi
+    port here, or None when the board is in BOOTSEL mode (its bootloader,
+    which picotool flashes and starts). Exits when there's neither."""
+    from serial.tools import list_ports
+    if os.environ.get("MG_PORT"):
+        return os.environ["MG_PORT"]
+    found = sorted(p.device for p in list_ports.comports() if p.vid == PICO_VID)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        sys.exit(f"several Raspberry Pi serial ports found ({', '.join(found)}): say which "
+                 f"board with --port, e.g. --port {found[0]}")
+    if pico_in_bootsel():
+        return None
+    sys.exit("no Pico found: no Raspberry Pi serial port, and no board in BOOTSEL mode. Is it "
+             "plugged in, with a cable that carries data? If its program has crashed, hold "
+             "BOOTSEL while plugging it in.")
+
+
+def pico_in_bootsel() -> bool:
+    if not PICOTOOL.exists():          # PlatformIO fetches it with the first build
+        return False
+    try:
+        r = subprocess.run([str(PICOTOOL), "info"], capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
+
+
+PICO_STUCK = ("the Pico at {port} doesn't answer: its program has stopped it. Unplug it, hold "
+              "its BOOTSEL button while you plug it back in, and run the command again.")
+
+
+def pico_to_bootsel(port: str) -> None:
+    """Ask the running program, through the SDK's USB reset interface, to
+    restart in BOOTSEL mode, where picotool flashes it. PlatformIO's own way
+    (a 1200-baud touch of the port) waits forever on a board whose program
+    has stopped its USB; this gives up and says what to do."""
+    try:
+        subprocess.run([str(PICOTOOL), "reboot", "-f", "-u"], capture_output=True, text=True,
+                       timeout=20)
+    except subprocess.TimeoutExpired:
+        sys.exit(PICO_STUCK.format(port=port))
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        if pico_in_bootsel():
+            return
+        time.sleep(0.5)
+    sys.exit(PICO_STUCK.format(port=port))
+
+
+def flash_usb(target: str, capture: bool = False):
+    """Flash the Pico with picotool. The program starts at once, and waits
+    for the monitor (monitor_usb)."""
+    port = pico_port()
+    if port:
+        pico_to_bootsel(port)
+    return pio(target, "-t", "nobuild", "-t", "upload", capture=capture)
+
+
+def monitor_usb(seconds, until_end, echo, reset=True):
+    """The Pico's console over USB. The program waits up to 10 s after boot
+    for the PC to open it (DTR on), so nothing it prints is lost. reset: start
+    the program afresh first (from BOOTSEL mode too). The port comes back
+    when the board restarts, such as after a fault it reports at the next
+    boot (mg_rp2350.c), and the monitor follows it."""
+    import serial
+    from serial.tools import list_ports
+    deadline = time.time() + seconds
+    if reset:
+        before = pico_port()
+        try:
+            r = subprocess.run([str(PICOTOOL), "reboot", *(["-f"] if before else [])],
+                               capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            sys.exit(PICO_STUCK.format(port=before))
+        if r.returncode:
+            sys.exit(f"couldn't restart the Pico: {(r.stdout + r.stderr).strip()}")
+        # Its port goes away while it restarts: don't open the old one.
+        gone_by = time.time() + 8
+        while before and any(p.device == before for p in list_ports.comports()):
+            if time.time() > gone_by:
+                sys.exit(PICO_STUCK.format(port=before))
+            time.sleep(0.05)
+    conn = {"s": None, "shown": False}
+
+    def read() -> bytes:
+        if conn["s"] is None:              # (again) once the program runs
+            ports = [p.device for p in list_ports.comports() if p.vid == PICO_VID]
+            port = os.environ.get("MG_PORT") or (ports[0] if len(ports) == 1 else None)
+            if not port:
+                time.sleep(0.1)
+                return b""
+            try:
+                s = serial.Serial(port, 115200, timeout=0.2)
+                s.dtr = True               # what the program waits for
+            except (serial.SerialException, OSError):
+                time.sleep(0.2)
+                return b""
+            conn["s"] = s
+            if echo and not conn["shown"]:
+                print(f"[mg] monitoring {port} for up to {seconds:.0f}s", flush=True)
+            conn["shown"] = True
+        try:
+            return conn["s"].read(4096)
+        except (serial.SerialException, OSError):   # it restarted
+            conn["s"].close()
+            conn["s"] = None
+            return b""
+
+    try:
+        return _drain(read, deadline - time.time(), until_end, echo)
+    finally:
+        if conn["s"] is not None:
+            conn["s"].close()
 
 
 def _drain(read, seconds, until_end, echo):
@@ -1532,16 +1680,21 @@ def flash(target, start: bool = True):
         # Always name the port: PlatformIO's guess can land on another board.
         pio(target, "-t", "upload", "--upload-port", find_port(),
             env=None if start else {"MG_UPLOAD_AFTER": "no-reset"})
+    elif TARGETS[target]["console"] == "usb":
+        flash_usb(target)
     # h7 flashes inside the same OpenOCD session that reads RTT (see monitor)
 
 
 def monitor(seconds: float, target: str = "s3", until_end: bool = False,
-            echo: bool = True, program: bool = False, emulator: bool = False) -> str:
+            echo: bool = True, program: bool = False, emulator: bool = False,
+            reset: bool = True) -> str:
     sys.stdout.reconfigure(errors="replace")   # Windows consoles choke on U+FFFD
     if emulator:
         return emulate(target, seconds, until_end, echo)
     if TARGETS[target]["console"] == "serial":
         return monitor_serial(seconds, until_end, echo)
+    if TARGETS[target]["console"] == "usb":
+        return monitor_usb(seconds, until_end, echo, reset)
     return openocd_rtt(target, seconds, until_end, echo, program)
 
 

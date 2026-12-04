@@ -145,6 +145,7 @@ files, stdin, JSON, a ray tracer, threads, and C called from Goose.
 | ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 200–253 KB | hardware watchpoints | both cores |
 | ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 200–253 KB | hardware watchpoints | both cores |
 | STM32H743 | Cortex-M7, 400 MHz, hardware FPU | **22 / 22** | 38–78 KB | MPU regions | one core, FreeRTOS |
+| Raspberry Pi Pico 2 W (early port) | Cortex-M33, 150 MHz, single-precision FPU | **22 / 22** | 61–101 KB | MPU regions | one core, FreeRTOS |
 
 The samples a board skips need more RAM than it has;
 [Findings](findings.md#conformance) lists them. Each board's details are in

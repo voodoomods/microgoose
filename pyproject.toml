@@ -61,6 +61,7 @@ packages = ["microgoose"]
 "components/microgoose" = "microgoose/templates/components/microgoose"
 "firmware" = "microgoose/templates/firmware"
 "ports/stm32h7" = "microgoose/templates/ports/stm32h7"
+"ports/rp2350" = "microgoose/templates/ports/rp2350"
 "lib" = "microgoose/templates/lib"
 "examples" = "microgoose/templates/examples"
 
