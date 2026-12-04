@@ -56,6 +56,17 @@ def board_runs(target):
     return report.latest_runs(rs)
 
 
+def now_run(latest, target):
+    """MicroGoose now. On the WROOM that is the run with 4 KB worker stacks,
+    the one that runs the whole suite; a benchmark only the as-built column
+    has (a group added to the suite later, run alone) is taken from there."""
+    g, k4 = latest.get("goose"), latest.get(WR4K) if target == "esp32" else None
+    if not k4 or not g:
+        return k4 or g
+    more = {n: v for n, v in g["summary"].items() if not n.startswith("_") and n not in k4["summary"]}
+    return {**k4, "summary": {**k4["summary"], **more}}
+
+
 def before_after(target, cref):
     latest, _, borrowed = board_runs(target)
     base, now, c, k4 = (latest.get(k) for k in (report.BASELINE, "goose", cref, WR4K))
@@ -86,8 +97,8 @@ def before_after(target, cref):
 
 def tails(target, cref):
     latest, _, _ = board_runs(target)
-    cols = [(report.BASELINE, "baseline"), (WR4K if target == "esp32" else "goose", "now"),
-            (cref, f"`{cref}`")]
+    latest = {**latest, "now": now_run(latest, target)}
+    cols = [(report.BASELINE, "baseline"), ("now", "now"), (cref, f"`{cref}`")]
     names = [n for n in report.ORDER if n in report.TAILS and not n.endswith("_gap")]
     head = ["benchmark"] + [f"{t}: median, p99, max (µs)" for _, t in cols]
     lines = [NOTE, "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
@@ -113,7 +124,7 @@ def times(a, b):
 def languages(target, cref):
     """Each other implementation's time as a multiple of MicroGoose's."""
     latest, _, _ = board_runs(target)
-    now = latest.get(WR4K if target == "esp32" else "goose")
+    now = now_run(latest, target)
     others = [cref] + [o for o in OTHERS if o in latest]
     head = ["benchmark", "MicroGoose (µs)"] + [f"`{o}` ÷ MicroGoose" for o in others]
     lines = [NOTE, "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
