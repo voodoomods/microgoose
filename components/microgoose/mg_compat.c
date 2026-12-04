@@ -50,6 +50,7 @@ typedef struct {
     int wp;            /* watchpoint number, or -1 */
     int core;
     TaskHandle_t owner;    /* the task that reserved it: the main program's, or a worker's */
+    uint8_t aligned;       /* an aligned allocation of its own, not a block (mg_block) */
 } mg_guard_t;
 
 static mg_guard_t s_guards[MG_MAX_GUARDS];
@@ -191,13 +192,59 @@ void mg_stack_report_print(void) {
     fflush(stdout);
 }
 
-static uint8_t *mg_alloc_internal(size_t want) {
+/* A worker's data stack: a block whose hole can hold the next data stack
+   of its size.
+
+   An aligned allocation asks ESP-IDF's heap (TLSF) for the size plus the
+   alignment and a block header, then gives the extra back. The hole it
+   leaves is the size alone, and the same call doesn't fit it. And the heap
+   looks for a free block in the size class at or above the request's:
+   above 256 bytes there are 32 classes to each power of two, and a plain
+   allocation is given a block of the class's size. A 4 KB data stack
+   (4,160 bytes, aligned to 64) left a hole that the next 4 KB data stack
+   couldn't take. With the heap nearly full that ended the program: 13 to
+   19 workers on a WROOM, all ended and taken again at once, were refused
+   their data stacks with 14 to 29 KB free in holes of that size
+   (tests/stress/low_heap.goose, built with --worker-stack).
+
+   So a worker's stack is a plain block, with the stack placed at a 64-byte
+   boundary inside it and the block's own address in the word below the
+   stack, where munmap finds it. The heap gives it the class's size: 192
+   bytes more than the aligned call kept for a 4 KB stack, 448 for a 16 KB
+   one. The main program's stacks last as long as it does and leave no
+   hole to fill, so they stay aligned allocations (mmap), which take only
+   what they need. */
+#define MG_RAW_BYTES (MG_GUARD_BYTES + sizeof(void *))    /* room to align, and for that word */
+static size_t mg_block_size(size_t want) {
+    size_t n = want + MG_RAW_BYTES, step = 1;
+    while ((step << 6) <= n) step <<= 1;        /* a 32nd of the power of two at or below n */
+    return (n + step - 1) & ~(step - 1);
+}
+static uint8_t *mg_block(size_t want, uint32_t caps) {
+    uint8_t *raw = heap_caps_malloc(want + MG_RAW_BYTES, caps);
+    if (!raw) return NULL;
+    uint8_t *p = (uint8_t *)(((uintptr_t)raw + sizeof(void *) + MG_GUARD_BYTES - 1)
+                             & ~(uintptr_t)(MG_GUARD_BYTES - 1));
+    ((void **)p)[-1] = raw;
+    return p;
+}
+static void mg_block_free(void *p) { heap_caps_free(((void **)p)[-1]); }
+
+/* `plain`: a block as above, for a stack that will be released while the
+   program runs. */
+static uint8_t *mg_alloc_internal(size_t want, int plain) {
 #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+    if (plain) {
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
+            >= mg_block_size(want) + mg_internal_keep())
+            return mg_block(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        return NULL;
+    }
     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + mg_internal_keep())
         return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 #endif
-    (void)want;
+    (void)want; (void)plain;
     return NULL;
 }
 
@@ -227,17 +274,18 @@ static volatile unsigned s_stack_waits;
 
 unsigned mg_stack_waits(void) { return s_stack_waits; }
 
-static uint8_t *mg_alloc(size_t want) {
+static uint8_t *mg_alloc(size_t want, int plain) {
     size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
     if (s_pool && s_pool_used + rounded <= s_pool_size) {
         uint8_t *p = s_pool + s_pool_used;
         s_pool_used += rounded;
         return p;
     }
-    uint8_t *p = mg_alloc_internal(want);
+    uint8_t *p = mg_alloc_internal(want, plain);
     if (p) return p;
 #if CONFIG_SPIRAM
-    p = heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    p = plain ? mg_block(want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+              : heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (p) return p;
 #endif
     /* Refused, and a refused data stack ends the program. The workers that
@@ -250,7 +298,7 @@ static uint8_t *mg_alloc(size_t want) {
     s_stack_waits++;
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
-        p = mg_alloc_internal(want);
+        p = mg_alloc_internal(want, plain);
     }
     return p;
 }
@@ -289,15 +337,26 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
        the usable part plus the guard zone; the runtime then calls
        mprotect(p + usable, gap). */
     size_t want = len;
-    uint8_t *p = mg_alloc(want);
+    /* The main program's stacks are aligned allocations while the table
+       below has a slot to say so when one is released; any other stack is
+       a block (mg_block). */
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    int plain = me != s_main_task || s_nguards >= MG_MAX_GUARDS;
+    uint8_t *p = mg_alloc(want, plain);
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    int aligned = !plain && !in_pool(p);
+    taskENTER_CRITICAL(&s_lock);
+    mg_guard_t *g = s_nguards < MG_MAX_GUARDS ? &s_guards[s_nguards++] : NULL;
+    if (g) *g = (mg_guard_t){ .base = p, .usable = len, .wp = -1, .core = -1, .owner = me,
+                              .aligned = (uint8_t)aligned };
+    taskEXIT_CRITICAL(&s_lock);
+    if (!g && aligned) {            /* the table filled meanwhile: a block in its place */
+        heap_caps_free(p);
+        p = mg_alloc(want, 1);
+        if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    }
     if (mg_stack_report_on) memset(p, MG_FILL, want);
     taskENTER_CRITICAL(&s_lock);
-    if (s_nguards < MG_MAX_GUARDS) {
-        mg_guard_t *g = &s_guards[s_nguards++];
-        g->base = p; g->guard = NULL; g->usable = len; g->wp = -1; g->core = -1;
-        g->owner = xTaskGetCurrentTaskHandle();
-    }
     s_bytes_reserved += want;
     taskEXIT_CRITICAL(&s_lock);
     return p;
@@ -365,7 +424,9 @@ int munmap(void *addr, size_t len) {
         s_wp_used[copy.core][copy.wp] = 0;
     }
     if (copy.base) mg_report_release(&copy);
-    if (!in_pool(addr)) heap_caps_free(addr);   /* pool regions live as long as the program */
+    if (in_pool(addr)) return 0;                /* pool regions live as long as the program */
+    if (copy.aligned) heap_caps_free(addr);
+    else mg_block_free(addr);
     return 0;
 }
 
