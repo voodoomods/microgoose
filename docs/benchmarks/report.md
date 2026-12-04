@@ -61,6 +61,11 @@ worker, the same work on 1, 2 and 4 workers, a 1 ms timer with and
 without a busy worker, and a fault contained in a worker. Each run is 5 boots, and each table cell is
 the median of every sample from every boot.
 
+Four more benchmarks were added on 2026-12-04, in Goose and C only: a
+pin's edges, with and without a busy worker
+([Pin edges](#pin-edges)). They were run on their own, so the tables mark
+them †.
+
 Three things to keep in mind when reading a ratio:
 
 - **Equal priorities, not tuned C.** The C reference runs its tasks at
@@ -238,6 +243,34 @@ the run with 4 KB worker stacks.
   MicroGoose by a wide margin, the timer wake beside a busy worker, it is
   C at equal priorities.
 
+## Pin edges
+
+Added after the rest, on 2026-12-04, in Goose and C. A pin puts out a
+997 Hz wave and watches its own rising edges, so no wire or second task
+makes them. `pin_idle_wake` and `pin_busy_wake` are the time from an
+edge's timestamp, taken in its interrupt, to the program having the edge.
+The rows are in the tables above, and
+[Methodology](methodology.md#benchmarks) has the definitions.
+
+- **With nothing else running** an edge reaches the program in 10 µs on
+  the S3 and 12 on the WROOM, against C's 8 and 10: 1.25 and 1.20 times
+  C, the same 2 µs as the idle timer wake. On the H7 it takes 1 µs.
+- **Beside a busy worker** it takes 11, 12 and 5 µs. C at equal
+  priorities takes a median of 469.5 µs on the S3 and 598 on the WROOM,
+  with a slowest of 2 ms: its task waits for the time slice, as with the
+  timer. A C programmer would raise that task's priority.
+- **One edge in each boot was late on the S3:** 916 to 918 µs, one of
+  each boot's 1,000 beside a busy worker. An event that finds the worker
+  on the program's core waits for the scheduler's tick, and the port then
+  moves the worker to the idle core, so the ones after it aren't late
+  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)). On the
+  WROOM the slowest of 5,000 took 20 µs.
+- **Not measured:** C on the H7. The debug probe stopped answering after
+  the run's first boot, whose 1,000 edges are in no table. Rust, TinyGo
+  and MicroPython have no pin benchmark. And the time from the edge
+  itself to its interrupt isn't in these figures: the timestamp is taken
+  inside the interrupt.
+
 ## Memory and size
 
 Bytes, from each run's build log and its first boot:
@@ -375,7 +408,8 @@ wrong way. What is still true now:
 
 - **One board of each kind,** and one toolchain version for each
   implementation. Results lists them.
-- **Interrupt latency from a pin** across the implementations,
+- **Interrupt latency from a pin** in Rust, TinyGo and MicroPython, and
+  in C on the H7 ([Pin edges](#pin-edges)),
   **allocation-heavy and string workloads**, **same-core against
   cross-core queues** as a controlled comparison, and **power**
   ([Methodology](methodology.md#what-this-suite-doesnt-cover-yet)).

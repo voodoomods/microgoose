@@ -334,6 +334,16 @@ After each benchmark, the suite prints the free heap. After the faults it
 also prints the change in free heap they caused (`@meta
 fault_heap_delta`), which catches a leak per fault.
 
+The pin benchmarks need the pin to themselves. On the bench these runs
+were made on, the two ESP32 boards' GPIO4 pins are connected. The WROOM's
+first Goose run of the `pins` group
+(`20261204T194119Z-esp32-goose-4746101-pins`) was made while the S3,
+which had just finished the same group, still held its pin low: some
+edges came as little as 6 to 29 µs after the one before. The run in the tables was
+made with the S3's pin left as an input, and its edges are 1,000 to
+1,006 µs apart. Both runs are in `bench/results/`, and their wake times
+agree: a median of 12 µs and a slowest of 19 or 20.
+
 ## Measurement
 
 - **The clock.** Every time comes from `micros()` (Goose) or `bp_now_us()`

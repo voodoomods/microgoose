@@ -1,0 +1,180 @@
+{
+  "pin_idle_gap": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 1002,
+      "p5": 1003,
+      "p25": 1003,
+      "median": 1003.0,
+      "p75": 1003,
+      "p90": 1004,
+      "p99": 1004,
+      "max": 1004,
+      "mean": 1003.2,
+      "stdev": 0.403,
+      "cv_pct": 0.04,
+      "median_ci95": [
+        1003.0,
+        1003.0
+      ]
+    },
+    "boot_medians": [
+      1003.0,
+      1003.0,
+      1003.0,
+      1003.0,
+      1003.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "pin_idle_wake": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 8,
+      "p5": 8,
+      "p25": 8,
+      "median": 8.0,
+      "p75": 9,
+      "p90": 9,
+      "p99": 11,
+      "max": 13,
+      "mean": 8.526,
+      "stdev": 0.636,
+      "cv_pct": 7.46,
+      "median_ci95": [
+        8.0,
+        9.0
+      ]
+    },
+    "boot_medians": [
+      8.0,
+      8.0,
+      8.0,
+      9.0,
+      9.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "pin_busy_gap": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 1001,
+      "p5": 1003,
+      "p25": 1003,
+      "median": 1003.0,
+      "p75": 1003,
+      "p90": 1004,
+      "p99": 1004,
+      "max": 1005,
+      "mean": 1003.2,
+      "stdev": 0.438,
+      "cv_pct": 0.04,
+      "median_ci95": [
+        1003.0,
+        1003.0
+      ]
+    },
+    "boot_medians": [
+      1003.0,
+      1003.0,
+      1003.0,
+      1003.0,
+      1003.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "pin_busy_wake": {
+    "unit": "us",
+    "all": {
+      "n": 5000,
+      "min": 5,
+      "p5": 53,
+      "p25": 213,
+      "median": 469.5,
+      "p75": 969,
+      "p90": 1778,
+      "p99": 1970,
+      "max": 1989,
+      "mean": 708.684,
+      "stdev": 620.091,
+      "cv_pct": 87.5,
+      "median_ci95": [
+        454.0,
+        483.0
+      ]
+    },
+    "boot_medians": [
+      469.0,
+      469.0,
+      469.0,
+      470.0,
+      469.0
+    ],
+    "check": "0",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "_heap": {
+    "start": [
+      8710287,
+      8710287,
+      8710287,
+      8710287,
+      8710287
+    ],
+    "pin_idle": [
+      8709035,
+      8709035,
+      8709035,
+      8709035,
+      8709035
+    ],
+    "pin_busy": [
+      8709035,
+      8709035,
+      8709035,
+      8709035,
+      8709035
+    ]
+  },
+  "_meta": {
+    "impl": "c",
+    "cpu_mhz": "240",
+    "main_core": "1",
+    "hardware_threads": "2",
+    "only": "pins"
+  }
+}

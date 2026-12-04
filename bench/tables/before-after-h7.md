@@ -19,4 +19,10 @@
 | `timer_idle_wake` | 1 | 1 | 1.000 | 0 to 1 | 2 | 0.50 | 0.50 |
 | `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1,000 | 1,000 | 1.00 | 1.00 |
 | `timer_busy_wake` | 4 | 4 | 1.000 | 4 to 5 | 514 | 0.01 | 0.01 |
+| `pin_idle_gap` | — | 1,003 † | — | 1,003 | — | — | — |
+| `pin_idle_wake` | — | 1 † | — | 1 | — | — | — |
+| `pin_busy_gap` | — | 1,003 † | — | 1,003 | — | — | — |
+| `pin_busy_wake` | — | 5 † | — | 5 | — | — | — |
 | `fault_contained` | 478 | 87 | 0.182 | 87 | — | — | — |
+
+† measured in a run of that group alone, on fresh boots, because the whole run didn't get that far, or was made before the group was added. — the run stopped before this benchmark, or was made before it was added.

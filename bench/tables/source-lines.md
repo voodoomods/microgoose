@@ -2,8 +2,8 @@
 
 |  | the suite's workloads | for the ESP32s | for the H7 |
 |---|---|---|---|
-| MicroGoose | 421 | none | none |
-| C | 440 | 62 | 265 |
+| MicroGoose | 465 | none | none |
+| C | 478 | 103 | 310 |
 | Rust | 510 | 81 | 171 |
 | TinyGo | 488 | 99 | 156 |
 | MicroPython | 360 | none | 96 |
