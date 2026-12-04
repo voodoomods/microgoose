@@ -2465,13 +2465,7 @@ int32_t mg_task_priority(int32_t up) {
 }
 
 void mg_stack_report(void) {
-    /* The main program's data stacks last as long as it does, so they are
-       read outside the critical section. A worker's are counted as it ends. */
-    static guard_t snap[MAX_GUARDS];
-    int n = 0;
     uint32_t k = crit_enter();
-    for (int i = 0; i < s_nguards; i++)
-        if (s_guards[i].owner == s_main_task) snap[n++] = s_guards[i];
     uint32_t started = s_wrk_started, native = s_wrk_native_max, nsize = s_wrk_native_size;
     uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
     crit_exit(k);
@@ -2480,11 +2474,26 @@ void mg_stack_report(void) {
            (unsigned)native_used((const uint8_t *)PSP_STACK_LO, PSP_STACK_HI - PSP_STACK_LO),
            (unsigned)(PSP_STACK_HI - PSP_STACK_LO));
     if (mg_stack_report_on) {
+        /* The main program's data stacks last as long as it does, so each is
+           read outside the critical section: the n-th of its entries is
+           found again each time, with no copy of the table to keep. A
+           worker's are counted as it ends. */
         uint32_t size = 0;
         printf("; data stacks");
-        for (int i = 0; i < n; i++) {
-            printf(" %u", (unsigned)data_written(snap[i].base, snap[i].usable));
-            if (snap[i].usable > size) size = (uint32_t)snap[i].usable;
+        for (int n = 0;; n++) {
+            const uint8_t *base = NULL;
+            size_t usable = 0;
+            k = crit_enter();
+            for (int i = 0, seen = 0; i < s_nguards; i++) {
+                if (s_guards[i].owner != s_main_task || seen++ != n) continue;
+                base = s_guards[i].base;
+                usable = s_guards[i].usable;
+                break;
+            }
+            crit_exit(k);
+            if (!base) break;
+            printf(" %u", (unsigned)data_written(base, usable));
+            if (usable > size) size = (uint32_t)usable;
         }
         printf(" of %u each", (unsigned)size);
     }

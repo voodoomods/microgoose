@@ -156,22 +156,31 @@ void mg_stack_report_print(void) {
     uint32_t msize = mg_native_size(0), mleft = (uint32_t)uxTaskGetStackHighWaterMark(s_main_task);
     printf("[microgoose] stack report: bytes used, of bytes reserved\n");
     printf("[microgoose]   main: native stack %u of %u", (unsigned)(msize - mleft), (unsigned)msize);
-    /* The main program's data stacks last as long as it does, so they are
-       read outside the lock. A worker's are counted when it releases them. */
-    static mg_guard_t snap[MG_MAX_GUARDS];
-    int n = 0;
     taskENTER_CRITICAL(&s_lock);
-    for (int i = 0; i < s_nguards; i++)
-        if (s_guards[i].owner == s_main_task) snap[n++] = s_guards[i];
     uint32_t started = s_wrk_started, native = s_wrk_native_max;
     uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
     taskEXIT_CRITICAL(&s_lock);
     if (mg_stack_report_on) {
+        /* The main program's data stacks last as long as it does, so each is
+           read outside the lock: the k-th of its entries is found again
+           each time, with no copy of the table to keep. A worker's are
+           counted when it releases them. */
         uint32_t size = 0;
         printf("; data stacks");
-        for (int i = 0; i < n; i++) {
-            printf(" %u", (unsigned)mg_data_written(snap[i].base, snap[i].usable));
-            if (snap[i].usable > size) size = (uint32_t)snap[i].usable;
+        for (int k = 0;; k++) {
+            const uint8_t *base = NULL;
+            size_t usable = 0;
+            taskENTER_CRITICAL(&s_lock);
+            for (int i = 0, seen = 0; i < s_nguards; i++) {
+                if (s_guards[i].owner != s_main_task || seen++ != k) continue;
+                base = s_guards[i].base;
+                usable = s_guards[i].usable;
+                break;
+            }
+            taskEXIT_CRITICAL(&s_lock);
+            if (!base) break;
+            printf(" %u", (unsigned)mg_data_written(base, usable));
+            if (usable > size) size = (uint32_t)usable;
         }
         printf(" of %u each\n", (unsigned)size);
     } else {

@@ -6,7 +6,9 @@
 // does nothing, one that builds a text and prints it, one that writes and
 // reads a file, one that faults and is contained, and one that calls itself
 // DEPTH deep. After each kind the program asks for the stack report, so the
-// lines show what that kind added to the workers' fullest. Built without
+// lines show what that kind added to the workers' fullest. It waits a
+// moment first: thread_wait returns when a worker's code is done, and the
+// worker's stacks are counted as it lets them go, just after. Built without
 // --stack-report, the ESP32s still report the native stacks and the H7
 // reports nothing.
 //
@@ -60,6 +62,13 @@ thread_fn diver() {
     qput(Done { n: deeper(DEPTH, 0) });
 }
 
+// The report, once the worker that just ended has let its stacks go.
+fn report(after: u8[]) {
+    delay_ms(20);
+    print("@after ", after);
+    stack_report();
+}
+
 fn check(ok: bool, what: u8[]) {
     if !ok {
         FAILS += 1;
@@ -70,31 +79,26 @@ fn check(ok: bool, what: u8[]) {
 fn main() {
     print("@meta probe stack_use cpu_mhz ", cpu_mhz());
     thread_wait(thread_spawn(quiet));
-    print("@after quiet");
-    stack_report();
+    report("quiet");
 
     let t = thread_spawn(talker, 7);
     check(qget<Done>().n > 500, "the talker's text");
     thread_wait(t);
-    print("@after talker");
-    stack_report();
+    report("talker");
 
     let f = thread_spawn(filer);
     check(qget<Done>().n > 100, "the filer's file");
     thread_wait(f);
-    print("@after filer");
-    stack_report();
+    report("filer");
 
     var why: u8[>..] = [];
     check(!thread_wait(thread_spawn_contained(faulty, 0), why) && why.len > 0, "a contained fault");
-    print("@after faulty");
-    stack_report();
+    report("faulty");
 
     let d = thread_spawn(diver);
     check(qget<Done>().n == DEPTH * (DEPTH + 1) / 2 + DEPTH, "the diver's sum");
     thread_wait(d);
-    print("@after diver");
-    stack_report();
+    report("diver");
 
     if FAILS == 0 { print("@pass"); }
     else { print("@fail ", FAILS); }
