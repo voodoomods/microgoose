@@ -321,9 +321,10 @@ def own_qnode(c: str, runtime: bool) -> str:
 
 
 GLOBALS_MARK = "/* microgoose: own-globals applied */\n"
-GLOBALS_ALLOC = "    gs_gl = calloc(1, sizeof(gs_globals_t));\n"
+GLOBALS_CALL = "gs_aligned_calloc(sizeof(gs_globals_t))"
+GLOBALS_ALLOC = f"    gs_gl = {GLOBALS_CALL};\n"
 GLOBALS_DECL = "static GS_TLS void *gs_gl;\n"
-GLOBALS_FREE = "    free(gs_gl);\n    gs_gl = NULL;\n"
+GLOBALS_FREE = "    gs_aligned_free(gs_gl);\n    gs_gl = NULL;\n"
 GLOBALS_GL = "#define GS_GL ((gs_globals_t *)gs_gl)\n"
 GLOBALS_CODE = "/* ---- code ---- */\n"
 GLOBALS_ENTRY = re.compile(r"^static void (gs_tmain_\w+)\(uint8_t \*p\) \{\n", re.M)
@@ -445,20 +446,21 @@ def worker_globals(c: str) -> tuple[dict[str, list[str] | None], str]:
 def own_globals(c: str) -> str:
     """Give each worker a copy of only the globals it uses, from the port.
 
-    A worker's thread entry callocs a copy of every global in the program
-    at each spawn, and fills in the ones its program uses. The suite's 37 KB
+    A worker's thread entry allocates a zeroed copy of every global in the
+    program at each spawn, and fills in the ones its program uses. The suite's 37 KB
     of globals were zeroed for every worker, and none of its workers uses
     one: a third of the WROOM's free RAM for two of them
     (docs/benchmarks/optimizations.md, sections 4 and 9). In a board's
     build the entry now takes the bytes from its first used global to its
     last (worker_globals says which), through mg_globals_alloc
     (mg_compat.c, mg_h7.c), which chooses where a zeroed block comes from;
-    a worker that uses none allocates nothing. The host build keeps calloc.
+    a worker that uses none allocates nothing. The host build keeps the
+    compiler's allocation (gs_aligned_calloc, whole 128-byte lines).
     """
     if GLOBALS_MARK in c[:400]:
         return c
     n = c.count(GLOBALS_ALLOC)
-    if n != len(GLOBALS_ENTRY.findall(c)) or c.count("calloc(1, sizeof(gs_globals_t))") != n:
+    if n != len(GLOBALS_ENTRY.findall(c)) or c.count(GLOBALS_CALL) != n:
         sys.exit("own_globals: a worker's globals were allocated where not expected")
     if not n:
         return GLOBALS_MARK + c
@@ -492,7 +494,7 @@ def own_globals(c: str) -> str:
     c = "".join(out) + c[at:]
     c = c.replace(GLOBALS_DECL, GLOBALS_DECL + GLOBALS_BLOCK)
     c = c.replace(GLOBALS_FREE, "#ifdef MICROGOOSE\n    free(mg_gl_block);\n"
-                  "    mg_gl_block = NULL;\n#else\n    free(gs_gl);\n#endif\n"
+                  "    mg_gl_block = NULL;\n#else\n    gs_aligned_free(gs_gl);\n#endif\n"
                   "    gs_gl = NULL;\n")
     c = c.replace(GLOBALS_GL, GLOBALS_GL + GLOBALS_PART)
     return GLOBALS_MARK + c

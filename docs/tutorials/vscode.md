@@ -49,7 +49,7 @@ editor:  wrote hello/.vscode/settings.json
 editor:  wrote hello/.vscode/tasks.json
 next:    microgoose run hello/main.goose --target s3   (or esp32, h7)
          or open the folder hello in VS Code: Ctrl+Shift+B runs it
-         (the Goose extension, once: code --install-extension C:\Users\you\.microgoose\goose\goose-v2026.4-windows-x64\vscode\goose-language.vsix)
+         (the Goose extension, once: code --install-extension C:\Users\you\.microgoose\goose\goose-v2026.5-windows-x64\vscode\goose-language.vsix)
 ```
 
 The folder holds the program, `main.goose`, and a `.vscode` folder that

@@ -124,7 +124,7 @@ def test_own_qnode_refuses_unknown_runtime():
 GLOBALS_C = """\
 static GS_TLS void *gs_gl;
 static void gs_thread_release(void) {
-    free(gs_gl);
+    gs_aligned_free(gs_gl);
     gs_gl = NULL;
 }
 typedef struct { gs_i64 N_g; a100_u8 BIG_g; gs_i64 M_g; } gs_globals_t;
@@ -149,14 +149,14 @@ static void faulty_g(gs_i64 a0) {
 }
 static void gs_tmain_noop_g(uint8_t *p) {
     gs_stack_block(1);
-    gs_gl = calloc(1, sizeof(gs_globals_t));
+    gs_gl = gs_aligned_calloc(sizeof(gs_globals_t));
     if (!gs_gl) gs_panic("out of memory copying globals");
     noop_g();
 }
 static void gs_tmain_faulty_g(uint8_t *p) {
     gs_stack_block(1);
     gs_i64 a0 = *(gs_i64u *)p; p += 8;
-    gs_gl = calloc(1, sizeof(gs_globals_t));
+    gs_gl = gs_aligned_calloc(sizeof(gs_globals_t));
     if (!gs_gl) gs_panic("out of memory copying globals");
     {
         int64_t sz = *(gs_i64 *)p; p += 8; uint8_t *img = p; p += sz;
@@ -204,13 +204,13 @@ def test_own_globals_gives_each_worker_the_part_it_uses():
     # The release frees what the entry allocated, not the pointer it set.
     board = re.sub(r"#else\n[^#]*#endif\n", "", c)
     assert "    free(mg_gl_block);\n    mg_gl_block = NULL;\n    gs_gl = NULL;\n" in board
-    assert "calloc(1, sizeof(gs_globals_t))" not in board
+    assert "gs_aligned_calloc(sizeof(gs_globals_t))" not in board
     assert c.index("static GS_TLS void *mg_gl_block;") < c.index("static void gs_thread_release(")
     assert c.index("#define GS_GL ") < c.index("static void mg_gl_part(") < c.index("/* ---- code ---- */")
-    # Only a board's build: the host build keeps the compiler's calloc and free.
+    # Only a board's build: the host build keeps the compiler's allocation and free.
     host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#else\n", "", c)
-    assert host.count("    gs_gl = calloc(1, sizeof(gs_globals_t));\n") == 2
-    assert "    free(gs_gl);\n" in host
+    assert host.count("    gs_gl = gs_aligned_calloc(sizeof(gs_globals_t));\n") == 2
+    assert "    gs_aligned_free(gs_gl);\n" in host
 
 
 def test_a_worker_keeps_a_whole_copy_where_the_c_disagrees():
@@ -258,11 +258,11 @@ def test_own_globals_is_idempotent():
 
 def test_own_globals_refuses_an_allocation_it_does_not_know():
     with pytest.raises(SystemExit):
-        mg.own_globals("    gs_gl = (gs_globals_t *)calloc(1, sizeof(gs_globals_t)) ;\n"
-                       "    x = calloc(1, sizeof(gs_globals_t));\n")
+        mg.own_globals("    gs_gl = (gs_globals_t *)gs_aligned_calloc(sizeof(gs_globals_t)) ;\n"
+                       "    x = gs_aligned_calloc(sizeof(gs_globals_t));\n")
     # an entry whose globals pointer isn't declared or released where expected
     with pytest.raises(SystemExit):
-        mg.own_globals(GLOBALS_C.replace("    free(gs_gl);\n", "    release(gs_gl);\n"))
+        mg.own_globals(GLOBALS_C.replace("    gs_aligned_free(gs_gl);\n", "    release(gs_gl);\n"))
 
 
 # ---- collect_data / write_fs_image -------------------------------------------

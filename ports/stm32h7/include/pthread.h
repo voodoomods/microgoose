@@ -22,6 +22,7 @@ int pthread_attr_init(pthread_attr_t *a);
 int pthread_attr_destroy(pthread_attr_t *a);
 int pthread_attr_setdetachstate(pthread_attr_t *a, int s);
 int pthread_attr_setstacksize(pthread_attr_t *a, size_t s);
+int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *s);
 int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a);
 int pthread_mutex_destroy(pthread_mutex_t *m);
 int pthread_mutex_lock(pthread_mutex_t *m);

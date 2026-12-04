@@ -63,7 +63,7 @@ microgoose setup
 ```
 
 Python 3.10 or newer, on Windows, macOS or Linux. `setup` downloads the
-Goose compiler v2026.4 from its official release, checks its SHA-256, and
+Goose compiler v2026.5 from its official release, checks its SHA-256, and
 checks that your shell finds the `microgoose` command.
 
 - **If your shell can't find `microgoose`** (on Windows, `'microgoose' is

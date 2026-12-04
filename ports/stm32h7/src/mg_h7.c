@@ -210,6 +210,22 @@ int _lseek(int fd, int off, int whence) {
 }
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _getpid(void) { return 1; }
+/* os.random_seed and os.random_bytes ask for the system's entropy (Goose
+   2026.5). The port has none to give yet (the RNG peripheral isn't set up),
+   so it says so: random_bytes returns false and random_seed mixes the
+   clocks, as it did before. newlib declares getentropy but leaves its
+   _getentropy to the system, which a program then failed to link without. */
+int getentropy(void *buf, size_t n) { (void)buf; (void)n; errno = ENOSYS; return -1; }
+/* newlib-nano's aligned_alloc, which the runtime's thread blocks come from
+   (gs_aligned_calloc, Goose 2026.5), is posix_memalign, which nano leaves
+   out; its memalign is there, and free takes back what it gives. */
+int posix_memalign(void **out, size_t align, size_t n) {
+    if (!align || (align & (align - 1)) || align % sizeof(void *)) return EINVAL;
+    void *p = memalign(align, n);
+    if (!p) return ENOMEM;
+    *out = p;
+    return 0;
+}
 int _open(const char *path, int flags, int mode) {
     (void)mode;
     int fd = mgfs_open(path, flags);
@@ -952,6 +968,10 @@ int pthread_attr_init(pthread_attr_t *a) { memset(a, 0, sizeof *a); a->is_initia
 int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
 int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { a->detachstate = s; return 0; }
 int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { a->stacksize = (int)s; return 0; }
+int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *s) {
+    *s = a->stacksize > 0 ? (size_t)a->stacksize : WORKER_STACK;
+    return 0;
+}
 
 /* Mutexes and condition variables: mg_sync.c (shared with the ESP32s),
    which asks the port these two things. */
