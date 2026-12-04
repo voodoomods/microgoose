@@ -121,7 +121,7 @@ static int in_pool(const void *p) {
 extern const unsigned char mg_stack_report_on;
 extern const unsigned long long mg_worker_stack;      /* --worker-stack, or 0 */
 static TaskHandle_t s_main_task;
-static uint32_t s_wrk_started;
+static uint32_t s_wrk_started, s_wrk_ended;
 static uint32_t s_wrk_data_max, s_wrk_data_size, s_wrk_native_max;
 
 void mg_stack_report_main(void *task) { s_main_task = (TaskHandle_t)task; }
@@ -138,17 +138,31 @@ static uint32_t mg_data_written(const uint8_t *base, size_t usable) {
     return (uint32_t)n;
 }
 
-/* A worker's stack as it is released, on the worker's own thread. */
+/* A worker's data stack as it is released, on the worker's own thread. */
 static void mg_report_release(const mg_guard_t *g) {
     if (!mg_stack_report_on || g->owner == s_main_task) return;
     uint32_t written = mg_data_written(g->base, g->usable);
-    uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
-    uint32_t size = mg_native_size(1), used = left < size ? size - left : size;
     taskENTER_CRITICAL(&s_lock);
     if (written > s_wrk_data_max) s_wrk_data_max = written;
     if (g->usable > s_wrk_data_size) s_wrk_data_size = (uint32_t)g->usable;
-    if (used > s_wrk_native_max) s_wrk_native_max = used;
     taskEXIT_CRITICAL(&s_lock);
+}
+
+/* A worker's native stack as the worker ends. Not every worker has a data
+   stack to release, so with the report on a worker's thread starts here,
+   and comes back here when its own function returns. */
+typedef struct { void *(*fn)(void *); void *arg; } mg_start_t;
+static void *mg_report_worker(void *p) {
+    mg_start_t st = *(mg_start_t *)p;
+    free(p);
+    void *r = st.fn(st.arg);
+    uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+    uint32_t size = mg_native_size(1), used = left < size ? size - left : size;
+    taskENTER_CRITICAL(&s_lock);
+    if (used > s_wrk_native_max) s_wrk_native_max = used;
+    s_wrk_ended++;
+    taskEXIT_CRITICAL(&s_lock);
+    return r;
 }
 
 void mg_stack_report_print(void) {
@@ -157,7 +171,7 @@ void mg_stack_report_print(void) {
     printf("[microgoose] stack report: bytes used, of bytes reserved\n");
     printf("[microgoose]   main: native stack %u of %u", (unsigned)(msize - mleft), (unsigned)msize);
     taskENTER_CRITICAL(&s_lock);
-    uint32_t started = s_wrk_started, native = s_wrk_native_max;
+    uint32_t started = s_wrk_started, ended = s_wrk_ended, native = s_wrk_native_max;
     uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
     taskEXIT_CRITICAL(&s_lock);
     if (mg_stack_report_on) {
@@ -188,7 +202,7 @@ void mg_stack_report_print(void) {
     }
     if (started) {
         printf("[microgoose]   workers: %u started", (unsigned)started);
-        if (native) {
+        if (ended) {
             printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
                    (unsigned)mg_native_size(1));
             if (mg_stack_report_on && dsize)
@@ -325,6 +339,14 @@ static uint8_t *mg_alloc(size_t want, int plain) {
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    if (mg_stack_report_on && s_main_task) {    /* the program's threads: see mg_report_worker */
+        mg_start_t *st = malloc(sizeof *st);
+        if (st) {
+            *st = (mg_start_t){ fn, arg };
+            fn = mg_report_worker;
+            arg = st;
+        }
+    }
     int r = __real_pthread_create(t, attr, fn, arg);
     if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
         s_stack_waits++;
@@ -334,6 +356,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
         }
     }
     if (!r && s_main_task) s_wrk_started++;     /* for the stack report; the program's threads only */
+    if (r && fn == mg_report_worker) free(arg);
     return r;
 }
 
