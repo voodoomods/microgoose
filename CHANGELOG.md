@@ -71,6 +71,11 @@
   took 5 min 20 s. It only helps builds in the same folder, and it is off unless
   you add the file ([Contributing](https://microgoose.dev/contributing/#build-cache)).
   CI keeps the same cache for its ESP32 jobs.
+- `run` and `monitor` show the program's last line whole. When the end of
+  the output arrived in two pieces, the rest of the line was kept but not
+  printed, and the console stopped at `[microgoose] program exited with c`.
+  Seen in the classic ESP32's emulator; boards read their console the same
+  way.
 
 ## 0.2.1 (2026-12-02)
 

@@ -345,6 +345,16 @@ def test_console_keeps_characters_split_across_reads():
     assert got == text
 
 
+def test_console_shows_the_end_line_whole(capsys):
+    """The end marker can arrive before the rest of its line; what comes
+    after it must be printed, not only returned (QEMU once showed
+    `[microgoose] program exited with c`)."""
+    reads = iter([b"tick 4\n[microgoose] program exited with c", b"ode 0 (free heap 1)\n"])
+    got = mg._drain(lambda: next(reads, b""), 5, until_end=True, echo=True)
+    shown = capsys.readouterr().out
+    assert got == shown == "tick 4\n[microgoose] program exited with code 0 (free heap 1)\n"
+
+
 # ---- what the compiler's messages call the program ---------------------------
 def test_errors_name_the_users_file_not_the_staged_copy(tmp_path, capsys):
     src = tmp_path / "main.goose"
