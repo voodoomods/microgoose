@@ -79,7 +79,8 @@ def before_after(target, cref):
         lines.append("| " + " | ".join(row) + " |")
     if dag:
         lines += ["", "† measured in a run of that group alone, on fresh boots, because the whole run "
-                  "didn't get that far. — the run stopped before this benchmark."]
+                  "didn't get that far, or was made before the group was added. — the run stopped "
+                  "before this benchmark, or was made before it was added."]
     return "\n".join(lines) + "\n"
 
 

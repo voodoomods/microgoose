@@ -44,6 +44,8 @@
 #define SPAWN_N 50
 #define TIMER_TICKS 1000
 #define TIMER_US 1000
+#define PIN_EDGES 1000
+#define PIN_HZ 997
 #define CLOCK_READS 1000
 
 /* ---- output: no printf, whose int64 support varies by libc ---- */
@@ -428,14 +430,16 @@ static void scaling(void) {
     TIMED("scale_main", (void)0, serial = mandel64(SCALE_W, SCALE_H, SCALE_IT), serial);
 }
 
-static void timer_run(const char *name) {
-    static int64_t gaps[TIMER_TICKS], wake[TIMER_TICKS];
+/* `count` stamped events after 10 not counted, each taken with `wait`: the
+   time between stamps, and from each stamp to the task having it. */
+static void stamps_run(const char *name, int count, int (*wait)(int64_t *, uint32_t)) {
+    static int64_t gaps[TIMER_TICKS > PIN_EDGES ? TIMER_TICKS : PIN_EDGES];
+    static int64_t wake[TIMER_TICKS > PIN_EDGES ? TIMER_TICKS : PIN_EDGES];
     int ng = 0, nw = 0;
     int64_t missed = 0, last = -1;
-    bp_timer_start(TIMER_US);
-    for (int i = 0; i < TIMER_TICKS + 10; i++) {
+    for (int i = 0; i < count + 10; i++) {
         int64_t at;
-        int got = bp_timer_wait(&at, 100);
+        int got = wait(&at, 100);
         int64_t now = bp_now_us();
         if (!got) { missed++; continue; }
         if (i >= 10) {
@@ -444,7 +448,6 @@ static void timer_run(const char *name) {
         }
         last = at;
     }
-    bp_timer_stop();
     char gn[32], wn[32];
     size_t l = strlen(name);
     memcpy(gn, name, l); memcpy(gn + l, "_gap", 5);
@@ -452,6 +455,12 @@ static void timer_run(const char *name) {
     emit(gn, "us", gaps, ng);
     emit(wn, "us", wake, nw);
     check(name, missed);
+}
+
+static void timer_run(const char *name) {
+    bp_timer_start(TIMER_US);
+    stamps_run(name, TIMER_TICKS, bp_timer_wait);
+    bp_timer_stop();
 }
 
 static void timers(void) {
@@ -466,6 +475,43 @@ static void timers(void) {
     heap("timer_busy");
 }
 
+/* A pin's rising edges: a PWM wave the pin puts out and watches itself.
+   Its period (1,003 us) doesn't divide the scheduler's 1 ms tick. */
+static void pin_run(const char *name) {
+    bp_pin_watch(1);
+    stamps_run(name, PIN_EDGES, bp_pin_wait);
+    bp_pin_watch(0);
+}
+
+static void pins(void) {
+    if (!bp_pin_wave(PIN_HZ)) return;
+    pin_run("pin_idle");
+    heap("pin_idle");
+    thread_t *s = spawn(spinner, NULL);
+    pin_run("pin_busy");
+    word_t stop = { 0 }, spun;
+    put(q_stop, &stop);
+    get(q_spun, &spun);
+    join(s);
+    bp_pin_wave(0);
+    heap("pin_busy");
+}
+
+/* BENCH_ONLY <group> builds a suite of that group alone: bench/run.py --only
+   writes it to bench_local.h, a file of its own beside this one that git
+   ignores. A build without the file is the whole suite. */
+#if __has_include("bench_local.h")
+#include "bench_local.h"
+#endif
+#define BENCH_STR2(x) #x
+#define BENCH_STR(x) BENCH_STR2(x)
+#ifdef BENCH_ONLY
+static const char k_only[] = BENCH_STR(BENCH_ONLY);
+#else
+static const char k_only[] = "";
+#endif
+static int group(const char *name) { return !k_only[0] || !strcmp(k_only, name); }
+
 void bench_main(void) {
     q_ready = xQueueCreate(4, sizeof(word_t));
     q_go = xQueueCreate(1, sizeof(word_t));
@@ -479,12 +525,12 @@ void bench_main(void) {
     meta("cpu_mhz", bp_cpu_mhz());
     meta("main_core", bp_core_id());
     meta("hardware_threads", bp_hardware_threads());
+    out_s("@meta only "); out_s(k_only); out_end();
     heap("start");
-    compute();
-    queue_tput();
-    pingpong();
-    spawn_wait();
-    scaling();
-    timers();
+    if (group("compute")) compute();
+    if (group("threads")) { queue_tput(); pingpong(); spawn_wait(); }
+    if (group("scaling")) scaling();
+    if (group("timers")) timers();
+    if (group("pins")) pins();
     out_s("@done"); out_end();
 }

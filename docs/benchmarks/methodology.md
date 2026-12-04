@@ -116,6 +116,7 @@ The C reference differs from Goose in these ways:
 | Ending a worker | `thread_wait` | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
 | Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority |
+| Pin edges | `pwm_start` puts a 997 Hz wave on a pin and `pin_watch` takes its rising edges: GPIO4 through LEDC and the GPIO interrupt service on the ESP32s, PB0 through TIM3 and EXTI0 on the H7. The interrupt stamps the edge and queues it for `event_wait` | the same pin, wave and interrupt: LEDC with `gpio_isr_handler_add` on the ESP32s, TIM3 and EXTI0 at priority 3 on the H7. The interrupt stamps the edge and sends it to a FreeRTOS queue |
 | Contained faults | `thread_spawn_contained` | none: C can't contain a task's fault without ending the program, so the benchmark doesn't exist for C |
 | A float `x * y + z` | rounded after the multiply and again after the add: the generated C is compiled under `#pragma GCC optimize("fp-contract=off")` | GCC's default, `-ffp-contract=fast`: one rounding where the chip has a fused multiply-add. `matmul_f32` and `mandel_f32` use `madd.s` on the ESP32s and `vfma.f32` in `c-fpu`, and `mandel_f64` uses `vfma.f64` in `c-fpu` ([Optimizations, section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)) |
 
@@ -325,6 +326,8 @@ every event.
 | `scale_Kw` | the same work split over K workers by interleaved rows, from before the first spawn to after the last wait | K = 1, 2, 4 | total iterations |
 | `timer_idle_gap`, `timer_idle_wake` | a 1 ms periodic timer: the time between ticks' timestamps, and the time from a tick's timestamp to the program having it | 1000 ticks after 10 | ticks missed |
 | `timer_busy_gap`, `timer_busy_wake` | the same, with a worker spinning at the same priority | the same | ticks missed |
+| `pin_idle_gap`, `pin_idle_wake` (Goose and C) | a pin's rising edges, from a 997 Hz wave the pin itself puts out: the time between edges' timestamps, and the time from an edge's timestamp to the program having it. No wire is needed, and no task makes the edges. The period, 1,003 µs, doesn't divide the scheduler's 1 ms tick, so the edges fall everywhere in it | 1000 edges after 10 | edges missed |
+| `pin_busy_gap`, `pin_busy_wake` (Goose and C) | the same, with a worker spinning at the same priority | the same | edges missed |
 | `fault_contained` (Goose) | spawning a contained worker that makes an out-of-bounds write, and the supervisor's `thread_wait` returning false with the message | 20 | faults caught |
 
 After each benchmark, the suite prints the free heap. After the faults it
@@ -378,9 +381,9 @@ under [Benchmarks](#benchmarks)) and checks every boot against it:
   line number and gives no samples, so a cut line never becomes a benchmark
   of its own.
 - A benchmark with samples needs its check line.
-- A benchmark must have as many samples as the suite prints. A timer may be
-  short by the ticks its check says it missed, since a missed tick has no
-  sample.
+- A benchmark must have as many samples as the suite prints. A timer or a
+  pin may be short by the events its check says it missed, since a missed
+  event has no sample.
 
 A boot that fails any of these is printed as `DAMAGED` with what was found.
 `samples.json` keeps the findings under `damage`, the run exits with an
@@ -423,9 +426,13 @@ capture is changed.
 
 Three options narrow a run:
 
-- `--only compute|threads|scaling|timers|faults` runs one group of the
-  Goose suite on fresh boots. The run keeps the program it ran as
-  `bench.goose`, and the report marks its numbers with †.
+- `--only compute|threads|scaling|timers|pins|faults` runs one group of
+  the Goose or C suite on fresh boots. A Goose run keeps the program it
+  ran as `bench.goose`, and a C run the `bench_local.h` that named its
+  group to `bench.c`.
+  The report marks a group run's numbers with †. The `pins` group was
+  added after every implementation's full run, so its numbers come from
+  runs of that group alone.
 - `--label` names the run.
 - `--dir` saves the run in a subfolder of `bench/results/`, which the
   report doesn't read. The correctness investigation keeps its runs in
@@ -437,9 +444,10 @@ Three options narrow a run:
 
 These gaps aren't filled yet. Each one is a known gap, not an oversight:
 
-- **Interrupt latency from a pin.** This needs a jumper from an output to an
-  input on each board. The timer benchmarks measure interrupt-to-program
-  latency for a timer instead.
+- **Interrupt latency from a pin in Rust, TinyGo and MicroPython.** The
+  `pin_*` benchmarks are written in Goose and C only. They time the edge's
+  interrupt to the program, not the edge to its interrupt: the stamp is
+  taken inside the interrupt, as the timer benchmarks' is.
 - **Allocation-heavy and string workloads.** Goose's arrays live on data
   stacks, not the heap, so "the same allocation pattern" needs its own
   definition first.

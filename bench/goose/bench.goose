@@ -39,6 +39,8 @@ let PING_ROUNDS = 200;
 let SPAWN_N = 50;
 let TIMER_TICKS = 1000;
 let TIMER_US = 1000;
+let PIN_EDGES = 1000;
+let PIN_HZ = 997;
 let FAULT_N = 20;
 let CLOCK_READS = 1000;
 
@@ -470,6 +472,54 @@ fn timers() {
     heap("timer_busy");
 }
 
+// A pin's rising edges: the interval between edges' timestamps, and how long
+// after its timestamp the program got each edge. The pin puts out a PWM wave
+// and watches itself, so no task makes the edges and no wire is needed. The
+// wave's period (1,003 us) doesn't divide the scheduler's 1 ms tick, so the
+// edges fall everywhere in it.
+fn pin_run(name: u8[:], pin: i32) {
+    var gaps: i64[>..] = [];
+    var wake: i64[>..] = [];
+    var missed = 0;
+    pin_watch(pin, RISING, 0);
+    var last: i64 = -1;
+    for i in PIN_EDGES + 10 {
+        let src = event_wait(100);
+        let now = micros();
+        if src != pin { missed++; continue; }
+        let at = event_us();
+        if i >= 10 {
+            wake.push(now - at);
+            if last >= 0 { gaps.push(at - last); }
+        }
+        last = at;
+    }
+    pin_watch(pin, 0, 0);
+    var gn: u8[>..] = [];
+    format(gn, name, "_gap");
+    var wn: u8[>..] = [];
+    format(wn, name, "_wake");
+    emit(gn[..], "us", gaps[..]);
+    emit(wn[..], "us", wake[..]);
+    print("@check ", name, " ", missed);
+}
+
+fn pins() {
+    var pin: i32 = 4;                  // ESP32s: GPIO4
+    if adc_bits() == 16 { pin = 16; }  // H7: PB0
+    pwm_start(pin, PIN_HZ);
+    pwm_duty(pin, 0.5);
+    pin_run("pin_idle", pin);
+    heap("pin_idle");
+    let s = thread_spawn(spinner);
+    pin_run("pin_busy", pin);
+    qput(Stop { why: 0 });
+    qget<Spun>();
+    thread_wait(s);
+    pwm_stop(pin);
+    heap("pin_busy");
+}
+
 // A contained worker that aborts: from the spawn to the supervisor knowing.
 // The heap is checked after, to catch a leak per fault.
 fn faults() {
@@ -503,6 +553,7 @@ fn main() {
     if ONLY == "" || ONLY == "threads" { queue_tput(); pingpong(); spawn_wait(); }
     if ONLY == "" || ONLY == "scaling" { scaling(); }
     if ONLY == "" || ONLY == "timers" { timers(); }
+    if ONLY == "" || ONLY == "pins" { pins(); }
     if ONLY == "" || ONLY == "faults" { faults(); }
     print("@done");
 }

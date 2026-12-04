@@ -29,3 +29,4 @@ bench/c/*/.pio/
 bench/c/esp/sdkconfig.esp32
 bench/c/esp/sdkconfig.esp32s3
 bench/rust/*/target/
+bench/c/bench_local.h
