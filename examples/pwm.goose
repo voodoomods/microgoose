@@ -4,7 +4,7 @@
 // so no wire is needed. An LED on the pin (through a resistor) dims and
 // brightens with the duty.
 //   microgoose new pwm --example pwm
-//   microgoose run pwm/main.goose --target s3   (or esp32, h7)
+//   microgoose run pwm/main.goose --target s3   (or esp32, h7, pico2w)
 import mcu;
 
 // Rising edges per second and the share of the time the pin read high,
@@ -29,7 +29,8 @@ fn measure(pin: i32, ms: i64) -> i64, f32 {
 }
 
 fn main() {
-    // GPIO4 on the ESP32s; PB0 (pin 16, TIM3 channel 3) on the STM32H7.
+    // GPIO4 on the ESP32s and the Pico 2 W; PB0 (pin 16, TIM3 channel 3) on
+    // the STM32H7.
     let pin: i32 = if adc_bits() == 16 { 16 } else { 4 };
     let hz = pwm_start(pin, 1000);
     print("pin ", pin, ": asked for 1000 Hz, the timer runs at ", hz, " Hz");

@@ -52,8 +52,9 @@ STM32Cube and FreeRTOS on the STM32H7.
   ESP32 WROOM-32, 22 of 22 on the STM32H743, and 22 of 22 on the Raspberry
   Pi Pico 2 W.
 - **Peripherals and networking.** GPIO, ADC, DAC, PWM, UART, I2C, SPI, CAN
-  and interrupts on the ESP32s and the H7 (not yet the Pico 2 W); WiFi, HTTPS, MQTT, sockets, signed OTA
-  updates, SSH and SFTP on the ESP32s.
+  and interrupts on the ESP32s and the H7, and all but the DAC and CAN
+  (which the RP2350 lacks) on the Pico 2 W; WiFi, HTTPS, MQTT, sockets,
+  signed OTA updates, SSH and SFTP on the ESP32s.
 - **Verified on every change.** CI builds every target and runs the samples
   on emulated chips (QEMU and Renode), diffed against the PC.
 

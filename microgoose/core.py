@@ -80,7 +80,7 @@ TARGETS = {
     # Early: no threads, WiFi or data-stack guards yet (ports/rp2350/src/mg_rp2350.c).
     "pico2w": {"project": WS / "ports/rp2350", "env": "pico2w", "console": "usb",
                "about": "Raspberry Pi Pico 2 W (RP2350), FreeRTOS, USB console: early, "
-                        "no threads or WiFi yet"},
+                        "no WiFi yet"},
 }
 
 # How to find each emulator: an environment variable, else this name on PATH.

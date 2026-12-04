@@ -2,7 +2,7 @@
 description: >-
   The import mcu API for Goose on microcontrollers: time, GPIO, ADC, DAC,
   PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
-  information, the same on ESP32 and STM32H7.
+  information, the same on ESP32, STM32H7 and Raspberry Pi Pico 2 W.
 seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
 ---
 
@@ -10,9 +10,10 @@ seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
 
 `import mcu;` brings in `lib/mcu.goose`. Every function there is an
 `extern fn` bound to a C function in the target's HAL:
-`components/microgoose/mg_hal.c` on the ESP32s and `ports/stm32h7/src/mg_h7.c`
-on the H7. The names are the same on every board. A function a board can't
-support returns a harmless value instead of failing to build.
+`components/microgoose/mg_hal.c` on the ESP32s, `ports/stm32h7/src/mg_h7.c`
+on the H7 and `ports/rp2350/src/mg_hal.c` on the Pico 2 W. The names are
+the same on every board. A function a board can't support returns a
+harmless value instead of failing to build.
 
 MicroGoose 0.1 called the module `esp`. `import esp;` still works and brings
 in the same functions, but the build prints a note to switch to `import mcu;`.
@@ -35,14 +36,22 @@ in the same functions, but the build prints a note to switch to `import mcu;`.
 | `pin_write(pin: i32, level: i32)` | 0 or 1 |
 | `pin_read(pin: i32) -> i32` | 0 or 1 |
 
-Pin numbers are the chip's GPIO numbers on the ESP32s. On the STM32 they are
-`port × 16 + n` (PA0 = 0, PB0 = 16, …).
+Pin numbers are the chip's GPIO numbers on the ESP32s and the Pico 2 W. On
+the STM32 they are `port × 16 + n` (PA0 = 0, PB0 = 16, …).
+
+On the Pico 2 W, the pins are the ones on its header: GPIO0–22 and 26–28.
+GPIO23–25 and 29 belong to the WiFi chip, so calls on them do nothing and
+`pin_read` returns −1. An RP2350 erratum (E9) can hold a pin with only the
+internal pull-down near 2 V after something drove it high and let go, so it
+reads 1. `pin_input(pin, PULL_DOWN)` brings the pin low when it's called,
+but a pin something drives and then releases needs a pull-down resistor of
+8.2 kΩ or less on the board, as the datasheet advises.
 
 ## On-board RGB LED (WS2812)
 
 | Function | Notes |
 |---|---|
-| `rgb_init(pin: i32)` | ESP32s: drives a WS2812 through the RMT peripheral. H7: no-op |
+| `rgb_init(pin: i32)` | ESP32s: drives a WS2812 through the RMT peripheral. H7 and Pico 2 W: no-op |
 | `rgb(r: i32, g: i32, b: i32)` | 0–255 each |
 
 ## ADC
@@ -53,18 +62,18 @@ Pin numbers are the chip's GPIO numbers on the ESP32s. On the STM32 they are
 | `adc_read_raw(pin: i32)` | the reading, 0 to 2^`adc_bits()` − 1 |
 | `adc_to_mv(pin: i32, raw: i32)` | a raw reading of that pin in mV |
 | `adc_average_mv(pin: i32, n: i32)` | the mean of `n` readings in mV, steadier than one |
-| `adc_bits()` | 12 on the ESP32s, 16 on the H7 |
+| `adc_bits()` | 12 on the ESP32s and the Pico 2 W, 16 on the H7 |
 | `adc_range(pin: i32, max_mv: i32)` | sets the narrowest range that reaches `max_mv`; returns its top in mV |
 | `adc_capture(pin: i32, rate_hz: i32, out: u16[:])` | fills `out` with raw readings `rate_hz` apart; returns the rate it kept, in Hz |
 
 Every call returns −1 on a pin without an ADC.
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Pins | GPIO1–10 (ADC1), 11–20 (ADC2) | GPIO32–39 (ADC1); 0, 2, 4, 12–15, 25–27 (ADC2) | PA0–PA7, PB0, PB1, PC0, PC1, PC4, PC5 (pins 0–7, 16, 17, 32, 33, 36, 37) |
-| Ranges (`adc_range`) | 950, 1250, 1750, 3100 mV | 950, 1250, 1750, 2450 mV | 0 to VDDA, measured |
-| mV from | the chip's eFuse calibration | the chip's eFuse calibration | VDDA, measured against the factory-calibrated VREFINT |
-| Fastest capture | about 21 kHz | about 21 kHz | about 230 kHz |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | GPIO1–10 (ADC1), 11–20 (ADC2) | GPIO32–39 (ADC1); 0, 2, 4, 12–15, 25–27 (ADC2) | PA0–PA7, PB0, PB1, PC0, PC1, PC4, PC5 (pins 0–7, 16, 17, 32, 33, 36, 37) | GPIO26–28 |
+| Ranges (`adc_range`) | 950, 1250, 1750, 3100 mV | 950, 1250, 1750, 2450 mV | 0 to VDDA, measured | 0 to 3300 mV |
+| mV from | the chip's eFuse calibration | the chip's eFuse calibration | VDDA, measured against the factory-calibrated VREFINT | the 3.3 V supply, taken as exact |
+| Fastest capture | about 21 kHz | about 21 kHz | about 230 kHz | 500 kHz |
 
 Each pin starts at full range. The classic ESP32 reads nothing below about
 130 mV: lower voltages read as raw 0. Narrowing the range reads small voltages more
@@ -76,6 +85,8 @@ pins return −1 in a networked program. Use the ADC1 pins (GPIO32–39) there.
 `adc_capture` paces its readings with the microsecond clock, polling the
 ADC, so it holds the program until `out` is full. If the ADC can't keep up,
 the readings come back to back and the call returns the rate it reached.
+On the Pico 2 W the ADC paces itself and DMA collects the readings, so the
+rate holds while other tasks run; below 733 Hz the CPU times them instead.
 `adc_to_mv` turns them into millivolts:
 
 ```goose
@@ -92,12 +103,12 @@ print(hz, " Hz, first ", adc_to_mv(34, wave[0] as i32), " mV");
 | `dac_write(pin: i32, value: i32)` | 0 to 2^`dac_bits()` − 1; `false` on a pin without a DAC |
 | `dac_write_mv(pin: i32, mv: i32)` | the same, in mV |
 | `dac_off(pin: i32)` | stops driving the pin |
-| `dac_bits()` | 8 on the ESP32, 12 on the H7, 0 on the ESP32-S3 |
+| `dac_bits()` | 8 on the ESP32, 12 on the H7, 0 on the ESP32-S3 and the Pico 2 W |
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Pins | none | GPIO25, GPIO26 | PA4, PA5 (pins 4 and 5) |
-| Output | — | 0 to about 3.3 V | about 20 mV to VDDA; most linear from 0.2 V to VDDA − 0.2 V |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | none | GPIO25, GPIO26 | PA4, PA5 (pins 4 and 5) | none |
+| Output | — | 0 to about 3.3 V | about 20 mV to VDDA; most linear from 0.2 V to VDDA − 0.2 V | — |
 
 A DAC pin can be read back with the ADC, without a wire: GPIO25 and 26 are
 ADC2 pins on the ESP32, and PA4 and PA5 are ADC1 pins on the H7.
@@ -118,20 +129,22 @@ pwm_start(4, 50);          // a servo on GPIO4
 pwm_pulse_us(4, 1500);     // to its middle
 ```
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Pins | any output GPIO | any output GPIO | PA0–PA3, PA5–PA8, PA15, PB0, PB1, PB3–PB11, PC6–PC9, PD12–PD15, PE9, PE11, PE13, PE14 |
-| At once | 8 pins, 4 frequencies | 8 pins, 4 frequencies | one frequency per timer (TIM1–TIM4) |
-| Frequencies | 2 Hz to 40 MHz | 1 Hz to 40 MHz | 1 Hz to 100 MHz |
-| Duty steps | 80 MHz / freq, at most 2^14 | 80 MHz / freq, at most 2^20 | 200 MHz / freq |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | any output GPIO | any output GPIO | PA0–PA3, PA5–PA8, PA15, PB0, PB1, PB3–PB11, PC6–PC9, PD12–PD15, PE9, PE11, PE13, PE14 | any header GPIO |
+| At once | 8 pins, 4 frequencies | 8 pins, 4 frequencies | one frequency per timer (TIM1–TIM4) | one frequency per slice (8 slices of two pins) |
+| Frequencies | 2 Hz to 40 MHz | 1 Hz to 40 MHz | 1 Hz to 100 MHz | 9 Hz to 75 MHz |
+| Duty steps | 80 MHz / freq, at most 2^14 | 80 MHz / freq, at most 2^20 | 200 MHz / freq | 150 MHz / freq, at most 65535 |
 
 The returned frequency can differ a little from the one asked for: 998 Hz
 for 1000 on the ESP32. Pins started at the same frequency share a timer. On
 the ESP32s a fifth frequency returns −1 while four run. On the H7 the pins
 of one timer share its frequency, so starting one at another frequency
 returns −1 while the others run. Pins on one timer channel (PA0, PA5 and
-PA15 are all TIM2 channel 1) can't run at once. Calling `pwm_start` on a
-running pin changes its frequency.
+PA15 are all TIM2 channel 1) can't run at once. On the Pico 2 W, GPIO n
+and n + 1 (n even) are one slice's two channels and share its frequency,
+and GPIO n and n + 16 are the same channel, so they can't run at once.
+Calling `pwm_start` on a running pin changes its frequency.
 
 | H7 timer | Pins (channels 1, 2, 3, 4) |
 |---|---|
@@ -166,18 +179,20 @@ while uart_read_line(gps, line, 2000) { print(line); }
 ```
 
 Received bytes wait in a buffer until the program reads them: 1 KB on the
-ESP32s, 256 bytes on the H7. What arrives while the buffer is full is
-lost. Either pin can be −1 for one direction. With the same pin as `tx` and
-`rx`, the port is a one-wire link: the pin is open-drain with its pull-up
-on, and the port hears what it sends. That checks a port with no wiring,
-up to 1 Mbaud: beyond that the chip's pull-up is too weak, and a one-wire
-bus needs a resistor (1 to 4.7 kΩ to 3.3 V).
+ESP32s, 256 bytes on the H7 and the Pico 2 W. What arrives while the buffer
+is full is lost. Either pin can be −1 for one direction. With the same pin
+as `tx` and `rx`, the port is a one-wire link: the pin is open-drain with
+its pull-up on, and the port hears what it sends. That checks a port with
+no wiring, up to 1 Mbaud: beyond that the chip's pull-up is too weak, and a
+one-wire bus needs a resistor (1 to 4.7 kΩ to 3.3 V). The Pico 2 W has no
+one-wire mode: a pin there is a TX or an RX, so the same pin for both
+returns −1.
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Ports | UART1, UART2 (UART0 is the console) | UART1, UART2 | USART1–3, UART4–5, USART6, UART7–8 |
-| Pins | any | any | by port: see below |
-| Baud | 300 to 5 Mbaud | 300 to 5 Mbaud | 1200 to 6.25 Mbaud |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Ports | UART1, UART2 (UART0 is the console) | UART1, UART2 | USART1–3, UART4–5, USART6, UART7–8 | UART0, UART1 (the console is USB) |
+| Pins | any | any | by port: see below | by port: see below |
+| Baud | 300 to 5 Mbaud | 300 to 5 Mbaud | 1200 to 6.25 Mbaud | 144 baud to 9.375 Mbaud |
 
 | H7 port | TX | RX |
 |---|---|---|
@@ -190,8 +205,13 @@ bus needs a resistor (1 to 4.7 kΩ to 3.3 V).
 | UART7 | PA15, PB4, PE8 | PA8, PB3, PE7 |
 | UART8 | PE1 | PE0 |
 
-On the H7 the pins pick the port, so `tx` and `rx` must belong to the same
-one. On the ESP32s any pins work except the ones the chip keeps for its
+| Pico 2 W port | TX | RX |
+|---|---|---|
+| UART0 | GPIO0, 2, 12, 14, 16, 18, 28 | GPIO1, 3, 13, 15, 17, 19 |
+| UART1 | GPIO4, 6, 8, 10, 20, 22, 26 | GPIO5, 7, 9, 11, 21, 27 |
+
+On the H7 and the Pico 2 W the pins pick the port, so `tx` and `rx` must
+belong to the same one. On the ESP32s any pins work except the ones the chip keeps for its
 flash and PSRAM (GPIO6–11 on the ESP32, and 16–17 in MicroGoose's ESP32
 firmware, which supports WROVER modules; GPIO26–32 on the S3, and 33–37
 with octal PSRAM): there, and on a pin another bus holds, every `*_open`
@@ -221,11 +241,14 @@ var id: u8[1] = [0];
 if i2c_write_read(bus, 0x76, reg, id) { print("chip id ", id[0]); }
 ```
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Buses | 2 | 2 | I2C1–I2C4 |
-| Pins | any | any | I2C1: SCL PB6 or PB8, SDA PB7 or PB9; I2C2: PB10, PB11; I2C3: PA8, PC9; I2C4: PD12, PD13 (or PB6–PB9) |
-| Rates | up to 800 kHz | up to 400 kHz, as rated | 15 kHz to 1 MHz |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Buses | 2 | 2 | I2C1–I2C4 | I2C0, I2C1 |
+| Pins | any | any | I2C1: SCL PB6 or PB8, SDA PB7 or PB9; I2C2: PB10, PB11; I2C3: PA8, PC9; I2C4: PD12, PD13 (or PB6–PB9) | SDA on an even GPIO, SCL on an odd one: GPIO 4k and 4k + 1 are I2C0, 4k + 2 and 4k + 3 are I2C1 |
+| Rates | up to 800 kHz | up to 400 kHz, as rated | 15 kHz to 1 MHz | 10 kHz to 1 MHz |
+
+The Pico 2 W's controller can't send an address alone, so `i2c_probe`
+reads one byte from the device there.
 
 ## SPI
 
@@ -248,15 +271,16 @@ var id: u8[3] = [0, 0, 0];
 spi_write_read(flash, 15, cmd, id);
 ```
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Buses | SPI2, SPI3 | SPI2 (HSPI), SPI3 (VSPI) | SPI1–SPI4 |
-| Pins | any | any | SPI1: SCK PA5 or PB3, MISO PA6 or PB4, MOSI PA7, PB5 or PD7; SPI2: SCK PA9, PA12, PB10, PB13 or PD3, MISO PB14 or PC2, MOSI PB15, PC1 or PC3; SPI3: SCK PB3 or PC10, MISO PB4 or PC11, MOSI PB5, PC12 or PD6; SPI4: SCK PE2 or PE12, MISO PE5 or PE13, MOSI PE6 or PE14 |
-| Rates | up to 80 MHz | up to 80 MHz on the bus's own pins (HSPI: SCK 14, MOSI 13, MISO 12; VSPI: 18, 23, 19), up to 26.7 MHz on others | 100 MHz / 2, 4, …, 256: 50 MHz to 391 kHz |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Buses | SPI2, SPI3 | SPI2 (HSPI), SPI3 (VSPI) | SPI1–SPI4 | SPI0, SPI1 |
+| Pins | any | any | SPI1: SCK PA5 or PB3, MISO PA6 or PB4, MOSI PA7, PB5 or PD7; SPI2: SCK PA9, PA12, PB10, PB13 or PD3, MISO PB14 or PC2, MOSI PB15, PC1 or PC3; SPI3: SCK PB3 or PC10, MISO PB4 or PC11, MOSI PB5, PC12 or PD6; SPI4: SCK PE2 or PE12, MISO PE5 or PE13, MOSI PE6 or PE14 | SPI0: SCK GPIO2, 6, 18 or 22, MOSI 3, 7 or 19, MISO 0, 4, 16 or 20; SPI1: SCK GPIO10, 14 or 26, MOSI 11, 15 or 27, MISO 8, 12 or 28 |
+| Rates | up to 80 MHz | up to 80 MHz on the bus's own pins (HSPI: SCK 14, MOSI 13, MISO 12; VSPI: 18, 23, 19), up to 26.7 MHz on others | 100 MHz / 2, 4, …, 256: 50 MHz to 391 kHz | 150 MHz / 2 or more: 75 MHz to 2.3 kHz |
 
-A rate above the chip's limit runs at the limit. On the ESP32s, `miso`
-equal to `mosi` reads back what the bus sends, with no wiring: on the
-classic ESP32 up to 18 MHz. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
+A rate above the chip's limit runs at the limit. On the ESP32s and the Pico
+2 W, `miso` equal to `mosi` reads back what the bus sends, with no wiring:
+on the classic ESP32 up to 18 MHz, on the Pico through the controller's
+loopback at any rate. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
 checks UART and SPI that way and scans the I2C bus.
 
 ## CAN
@@ -329,6 +353,8 @@ wherever `mask` has a 1, and frames of the other kind are dropped.
 `can_filter(bus, 0x120, 0x7F0, 0)` keeps 0x120 to 0x12F. Each bus has one
 filter, and `can_filter(bus, 0, 0, 0)` takes every frame again.
 
+The Pico 2 W has no CAN controller: `can_open` returns −1 there.
+
 | | ESP32-S3 | ESP32 | STM32H7 |
 |---|---|---|---|
 | Buses | one (bus 0) | one (bus 0) | FDCAN1 (bus 0), FDCAN2 (bus 1) |
@@ -396,20 +422,23 @@ event of level −1 (that event always fits), and `pin_count` stops
 growing. Without that stop, a 500 kHz signal reset the S3 through its
 interrupt watchdog, and a 3 MHz one stalled the H7.
 
-| | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|
-| Pins | any GPIO | any GPIO | PA0–PE15, one port per pin number: PA3 and PB3 can't both be watched |
-| Fastest edges | 100 kHz | 100 kHz | 1 MHz |
-| Timers | 4: the chip's general-purpose timers | 4: the chip's general-purpose timers | 4: TIM5, TIM6, TIM7, TIM12 |
-| Timer period | 100 µs to 35 minutes | 100 µs to 35 minutes | 100 µs to 35 minutes; one timer at a time above 21 s (TIM5, the 32-bit one) |
-| Event to a waiting program (measured average) | 10–11 µs | 12–13 µs | under 1 µs |
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | any GPIO | any GPIO | PA0–PE15, one port per pin number: PA3 and PB3 can't both be watched | any header GPIO |
+| Fastest edges | 100 kHz | 100 kHz | 1 MHz | 1 MHz |
+| Timers | 4: the chip's general-purpose timers | 4: the chip's general-purpose timers | 4: TIM5, TIM6, TIM7, TIM12 | 4: alarms on the chip's microsecond timer |
+| Timer period | 100 µs to 35 minutes | 100 µs to 35 minutes | 100 µs to 35 minutes; one timer at a time above 21 s (TIM5, the 32-bit one) | 100 µs to 35 minutes |
+| Event to a waiting program (measured average) | 10–11 µs | 12–13 µs | under 1 µs | 3 µs (a timer's tick) |
 
 On the H7, the event's time comes from the cycle counter, and the timers
 are crystal-exact: a 1 ms timer measured 1000 µs between every tick. On
 the ESP32s each timer is one of the chip's four general-purpose timers,
 and its interrupt stamps the tick: a 1 ms timer measured 1000 µs between
 every tick there too. C code built into a program (`--include`) that
-takes one of those timers leaves three for `timer_every`.
+takes one of those timers leaves three for `timer_every`. On the Pico 2 W
+each timer is an alarm in the Pico SDK's alarm pool, set for the previous
+tick's time plus the period, so it doesn't drift; its interrupt stamps the
+tick 0–2 µs after it's due.
 
 On the ESP32s, an event that comes while a worker computes on the
 program's core waits for the scheduler's tick, up to 1 ms. `event_wait`
@@ -420,13 +449,13 @@ waits for the tick. The measurements are in
 
 ## Sensors and system
 
-| Function | Returns | ESP32-S3 | ESP32 | STM32H7 |
-|---|---|---|---|---|
-| `chip_temp_c()` | `f32` | °C | −273 (no sensor) | °C, from the factory calibration |
-| `hw_random()` | `u32` | hardware RNG | hardware RNG | xorshift (not secure) |
-| `free_heap()` | `i32` | bytes | bytes | bytes |
-| `cpu_mhz()` | `i32` | 240 | 240 | 400 |
-| `core_id()` | `i32` | 0 or 1 | 0 or 1 | 0 |
+| Function | Returns | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|---|
+| `chip_temp_c()` | `f32` | °C | −273 (no sensor) | °C, from the factory calibration | °C, from the datasheet's typical line |
+| `hw_random()` | `u32` | hardware RNG | hardware RNG | xorshift (not secure) | hardware RNG |
+| `free_heap()` | `i32` | bytes | bytes | bytes | bytes |
+| `cpu_mhz()` | `i32` | 240 | 240 | 400 | 150 |
+| `core_id()` | `i32` | 0 or 1 | 0 or 1 | 0 | 0 |
 
 ## Adding a binding
 
