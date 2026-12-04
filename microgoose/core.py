@@ -77,6 +77,10 @@ TARGETS = {
            "about": "STM32H743, FreeRTOS, RTT console over ST-Link, MPU guards",
            "emulator": {"tool": "renode", "platform": "platforms/cpus/stm32h743.repl",
                         "rtt": 0x20000000}},
+    # Early: no threads, WiFi or data-stack guards yet (ports/rp2350/src/mg_rp2350.c).
+    "pico2w": {"project": WS / "ports/rp2350", "env": "pico2w", "console": "usb",
+               "about": "Raspberry Pi Pico 2 W (RP2350), FreeRTOS, USB console: early, "
+                        "no threads or WiFi yet"},
 }
 
 # How to find each emulator: an environment variable, else this name on PATH.
@@ -90,7 +94,8 @@ EMULATORS = {
 FW = TARGETS["s3"]["project"]
 
 # What the workspace is made of (relative to TEMPLATES and WS).
-TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "lib", "examples")
+TEMPLATE_DIRS = ("components/microgoose", "firmware", "ports/stm32h7", "ports/rp2350", "lib",
+                 "examples")
 # Build products inside those directories, never copied over a workspace.
 _GENERATED = re.compile(r"(^|/)(\.pio|include/shared|managed_components)(/|$)"
                         r"|(^|/)sdkconfig\.(?!defaults)|(^|/)dependencies\.lock$"
@@ -328,9 +333,10 @@ def own_qnode(c: str, runtime: bool) -> str:
 
 
 GLOBALS_MARK = "/* microgoose: own-globals applied */\n"
-GLOBALS_ALLOC = "    gs_gl = calloc(1, sizeof(gs_globals_t));\n"
+GLOBALS_CALL = "gs_aligned_calloc(sizeof(gs_globals_t))"
+GLOBALS_ALLOC = f"    gs_gl = {GLOBALS_CALL};\n"
 GLOBALS_DECL = "static GS_TLS void *gs_gl;\n"
-GLOBALS_FREE = "    free(gs_gl);\n    gs_gl = NULL;\n"
+GLOBALS_FREE = "    gs_aligned_free(gs_gl);\n    gs_gl = NULL;\n"
 GLOBALS_GL = "#define GS_GL ((gs_globals_t *)gs_gl)\n"
 GLOBALS_CODE = "/* ---- code ---- */\n"
 GLOBALS_ENTRY = re.compile(r"^static void (gs_tmain_\w+)\(uint8_t \*p\) \{\n", re.M)
@@ -452,20 +458,21 @@ def worker_globals(c: str) -> tuple[dict[str, list[str] | None], str]:
 def own_globals(c: str) -> str:
     """Give each worker a copy of only the globals it uses, from the port.
 
-    A worker's thread entry callocs a copy of every global in the program
-    at each spawn, and fills in the ones its program uses. The suite's 37 KB
+    A worker's thread entry allocates a zeroed copy of every global in the
+    program at each spawn, and fills in the ones its program uses. The suite's 37 KB
     of globals were zeroed for every worker, and none of its workers uses
     one: a third of the WROOM's free RAM for two of them
     (docs/benchmarks/optimizations.md, sections 4 and 9). In a board's
     build the entry now takes the bytes from its first used global to its
     last (worker_globals says which), through mg_globals_alloc
     (mg_compat.c, mg_h7.c), which chooses where a zeroed block comes from;
-    a worker that uses none allocates nothing. The host build keeps calloc.
+    a worker that uses none allocates nothing. The host build keeps the
+    compiler's allocation (gs_aligned_calloc, whole 128-byte lines).
     """
     if GLOBALS_MARK in c[:400]:
         return c
     n = c.count(GLOBALS_ALLOC)
-    if n != len(GLOBALS_ENTRY.findall(c)) or c.count("calloc(1, sizeof(gs_globals_t))") != n:
+    if n != len(GLOBALS_ENTRY.findall(c)) or c.count(GLOBALS_CALL) != n:
         sys.exit("own_globals: a worker's globals were allocated where not expected")
     if not n:
         return GLOBALS_MARK + c
@@ -499,7 +506,7 @@ def own_globals(c: str) -> str:
     c = "".join(out) + c[at:]
     c = c.replace(GLOBALS_DECL, GLOBALS_DECL + GLOBALS_BLOCK)
     c = c.replace(GLOBALS_FREE, "#ifdef MICROGOOSE\n    free(mg_gl_block);\n"
-                  "    mg_gl_block = NULL;\n#else\n    free(gs_gl);\n#endif\n"
+                  "    mg_gl_block = NULL;\n#else\n    gs_aligned_free(gs_gl);\n#endif\n"
                   "    gs_gl = NULL;\n")
     c = c.replace(GLOBALS_GL, GLOBALS_GL + GLOBALS_PART)
     return GLOBALS_MARK + c
@@ -1051,6 +1058,12 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
                          tuple(hp.name for hp in headers), worker_reserve, shown_as, worker_stack,
                          stack_report)
+    missing = missing_hal(c, proj) if proj != FW else []
+    if stack_report and proj != FW and "mg_stack_report_on" not in port_source(proj):
+        sys.exit(f"--stack-report: {target} doesn't measure its stacks yet")
+    if missing:
+        sys.exit(f"{src.name} uses {', '.join(missing)} from `import mcu;`, which {target} doesn't "
+                 "have yet (docs/boards.md says what each board has)")
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))
@@ -1088,6 +1101,21 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
                 f"{reserve // 1024} KB each, a worker's {worker_reserve / 1024:g} KB")
         print(f"[mg] {src.name}: {m} data stacks, {mr} main regions, {wr} per worker; "
               f"{each} -> {(mr * (reserve + 64)) // 1024} KB for main")
+
+
+MCU_EXTERN = re.compile(r'^extern fn (\w+)\(.*?=\s*"(mg_\w+)"', re.M)
+
+
+def missing_hal(c: str, proj: Path) -> list[str]:
+    """The `import mcu;` functions the program calls that a port outside
+    ESP-IDF doesn't define (yet): an early port has only some. The
+    generated C declares only the ones it calls."""
+    names = {cn: gn for gn, cn in MCU_EXTERN.findall((WS / "lib/mcu.goose").read_text(encoding="utf-8"))}
+    used = [cn for cn in names if re.search(rf"\b{cn}\(", c)]
+    if not used:
+        return []
+    port = port_source(proj)
+    return [names[cn] for cn in used if not re.search(rf"\b{cn}\s*\([^;{{]*\)\s*\{{", port)]
 
 
 def _config_newer_than_build(target: str) -> bool:
@@ -1314,6 +1342,135 @@ def find_port() -> str:
     sys.exit("no ESP32 serial port found, and no USB serial port at all. Is the board plugged "
              "in, with a cable that carries data? Its USB chip (CP210x, CH340, CH343) may need "
              "a driver. If the port has an unusual name, give it with --port.")
+
+
+def port_source(proj: Path) -> str:
+    """A port's own C, for what it does and doesn't have yet."""
+    return "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted((proj / "src").glob("*.c"))
+                   if f.name not in ("app.c", "goose_runtime.c", "mg_fs_image.c"))
+
+
+PICO_VID = 0x2E8A        # Raspberry Pi
+PICOTOOL = PIO_HOME / "packages/tool-picotool-rp2040-earlephilhower" / (
+    "picotool.exe" if sys.platform == "win32" else "picotool")
+
+
+def pico_port() -> str | None:
+    """The Pico's USB serial port: --port (MG_PORT), the one Raspberry Pi
+    port here, or None when the board is in BOOTSEL mode (its bootloader,
+    which picotool flashes and starts). Exits when there's neither."""
+    from serial.tools import list_ports
+    if os.environ.get("MG_PORT"):
+        return os.environ["MG_PORT"]
+    found = sorted(p.device for p in list_ports.comports() if p.vid == PICO_VID)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        sys.exit(f"several Raspberry Pi serial ports found ({', '.join(found)}): say which "
+                 f"board with --port, e.g. --port {found[0]}")
+    if pico_in_bootsel():
+        return None
+    sys.exit("no Pico found: no Raspberry Pi serial port, and no board in BOOTSEL mode. Is it "
+             "plugged in, with a cable that carries data? If its program has crashed, hold "
+             "BOOTSEL while plugging it in.")
+
+
+def pico_in_bootsel() -> bool:
+    if not PICOTOOL.exists():          # PlatformIO fetches it with the first build
+        return False
+    try:
+        r = subprocess.run([str(PICOTOOL), "info"], capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
+
+
+PICO_STUCK = ("the Pico at {port} doesn't answer: its program has stopped it. Unplug it, hold "
+              "its BOOTSEL button while you plug it back in, and run the command again.")
+
+
+def pico_to_bootsel(port: str) -> None:
+    """Ask the running program, through the SDK's USB reset interface, to
+    restart in BOOTSEL mode, where picotool flashes it. PlatformIO's own way
+    (a 1200-baud touch of the port) waits forever on a board whose program
+    has stopped its USB; this gives up and says what to do."""
+    try:
+        subprocess.run([str(PICOTOOL), "reboot", "-f", "-u"], capture_output=True, text=True,
+                       timeout=20)
+    except subprocess.TimeoutExpired:
+        sys.exit(PICO_STUCK.format(port=port))
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        if pico_in_bootsel():
+            return
+        time.sleep(0.5)
+    sys.exit(PICO_STUCK.format(port=port))
+
+
+def flash_usb(target: str, capture: bool = False):
+    """Flash the Pico with picotool. The program starts at once, and waits
+    for the monitor (monitor_usb)."""
+    port = pico_port()
+    if port:
+        pico_to_bootsel(port)
+    return pio(target, "-t", "nobuild", "-t", "upload", capture=capture)
+
+
+def monitor_usb(seconds, until_end, echo, reset=True):
+    """The Pico's console over USB. The program waits up to 10 s after boot
+    for the PC to open it (DTR on), so nothing it prints is lost. reset: start
+    the program afresh first (from BOOTSEL mode too). The port comes back
+    when the board restarts, such as after a fault it reports at the next
+    boot (mg_rp2350.c), and the monitor follows it."""
+    import serial
+    from serial.tools import list_ports
+    deadline = time.time() + seconds
+    if reset:
+        before = pico_port()
+        try:
+            r = subprocess.run([str(PICOTOOL), "reboot", *(["-f"] if before else [])],
+                               capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            sys.exit(PICO_STUCK.format(port=before))
+        if r.returncode:
+            sys.exit(f"couldn't restart the Pico: {(r.stdout + r.stderr).strip()}")
+        # Its port goes away while it restarts: don't open the old one.
+        gone_by = time.time() + 8
+        while before and any(p.device == before for p in list_ports.comports()):
+            if time.time() > gone_by:
+                sys.exit(PICO_STUCK.format(port=before))
+            time.sleep(0.05)
+    conn = {"s": None, "shown": False}
+
+    def read() -> bytes:
+        if conn["s"] is None:              # (again) once the program runs
+            ports = [p.device for p in list_ports.comports() if p.vid == PICO_VID]
+            port = os.environ.get("MG_PORT") or (ports[0] if len(ports) == 1 else None)
+            if not port:
+                time.sleep(0.1)
+                return b""
+            try:
+                s = serial.Serial(port, 115200, timeout=0.2)
+                s.dtr = True               # what the program waits for
+            except (serial.SerialException, OSError):
+                time.sleep(0.2)
+                return b""
+            conn["s"] = s
+            if echo and not conn["shown"]:
+                print(f"[mg] monitoring {port} for up to {seconds:.0f}s", flush=True)
+            conn["shown"] = True
+        try:
+            return conn["s"].read(4096)
+        except (serial.SerialException, OSError):   # it restarted
+            conn["s"].close()
+            conn["s"] = None
+            return b""
+
+    try:
+        return _drain(read, deadline - time.time(), until_end, echo)
+    finally:
+        if conn["s"] is not None:
+            conn["s"].close()
 
 
 def _drain(read, seconds, until_end, echo):
@@ -1584,16 +1741,21 @@ def flash(target, start: bool = True):
         # Always name the port: PlatformIO's guess can land on another board.
         pio(target, "-t", "upload", "--upload-port", find_port(),
             env=None if start else {"MG_UPLOAD_AFTER": "no-reset"})
+    elif TARGETS[target]["console"] == "usb":
+        flash_usb(target)
     # h7 flashes inside the same OpenOCD session that reads RTT (see monitor)
 
 
 def monitor(seconds: float, target: str = "s3", until_end: bool = False,
-            echo: bool = True, program: bool = False, emulator: bool = False) -> str:
+            echo: bool = True, program: bool = False, emulator: bool = False,
+            reset: bool = True) -> str:
     sys.stdout.reconfigure(errors="replace")   # Windows consoles choke on U+FFFD
     if emulator:
         return emulate(target, seconds, until_end, echo)
     if TARGETS[target]["console"] == "serial":
         return monitor_serial(seconds, until_end, echo)
+    if TARGETS[target]["console"] == "usb":
+        return monitor_usb(seconds, until_end, echo, reset)
     return openocd_rtt(target, seconds, until_end, echo, program)
 
 

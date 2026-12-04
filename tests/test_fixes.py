@@ -175,14 +175,14 @@ def test_a_workers_globals_are_the_part_it_uses(tmp_path):
     """In a board's build each worker's entry takes, from the port, the part
     of the globals its program uses, after reserving its stacks: the fields
     its entry names, those a function it calls uses included. A worker that
-    uses none allocates nothing. None is left calling calloc, and the
+    uses none allocates nothing. None is left calling the compiler's allocator, and the
     release frees what the entry allocated."""
     pristine = _pristine(tmp_path)
     assert mg.worker_globals(pristine) == (
         {"gs_tmain_a_g": ["N_g"], "gs_tmain_b_g": ["BIG_g", "M_g"], "gs_tmain_c_g": []}, "")
     c = (tmp_path / "g.c").read_text(encoding="utf-8")
     board = re.sub(r"#else\n[^#]*#endif\n", "", c)
-    assert "calloc(1, sizeof(gs_globals_t))" not in board
+    assert "gs_aligned_calloc(sizeof(gs_globals_t))" not in board
     assert "    free(mg_gl_block);\n    mg_gl_block = NULL;\n    gs_gl = NULL;\n" in board
     entries = _worker_entries(c)
     assert "size_t lo = MG_GL_LO(N_g), hi = MG_GL_HI(N_g);\n        mg_gl_part(lo, hi);" \
@@ -194,9 +194,9 @@ def test_a_workers_globals_are_the_part_it_uses(tmp_path):
     for body in entries.values():
         assert body.index("gs_stack_block(") < body.index("#ifdef MICROGOOSE")
         assert 'if (!gs_gl) gs_panic("out of memory copying globals");' in body
-    # The host build is the compiler's: a whole calloc in every entry.
+    # The host build is the compiler's: a whole copy in every entry.
     host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#else\n", "", c)
-    assert host.count("gs_gl = calloc(1, sizeof(gs_globals_t));") == 3
+    assert host.count("gs_gl = gs_aligned_calloc(sizeof(gs_globals_t));") == 3
 
 
 @needs_goose
@@ -238,7 +238,7 @@ def test_a_worker_keeps_a_whole_copy_where_the_c_does_not_agree(tmp_path):
 def test_own_globals_refuses_unknown_compiler_output():
     with pytest.raises(SystemExit):
         mg.own_globals("static void gs_tmain_x(uint8_t *p) {\n    gs_gl = malloc(4);\n}\n"
-                       "void f(void) {\n    gs_gl = calloc(1, sizeof(gs_globals_t));\n}\n")
+                       "void f(void) {\n    gs_gl = gs_aligned_calloc(sizeof(gs_globals_t));\n}\n")
 
 
 @needs_goose
@@ -476,3 +476,26 @@ def test_name_users_files_escapes_only_inside_string_literals():
                    "static const char q = '\"';\n"
                    'static const char gs_file0[] = "D:\\\\work\\\\main.goose";\n'
                    '// D:\\work\\main.goose\n')
+
+
+def test_every_targets_project_ships_in_the_package():
+    import tomllib
+    wheel = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    shipped = wheel["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    for t, v in mg.TARGETS.items():
+        rel = v["project"].relative_to(mg.WS).as_posix()
+        assert rel in mg.TEMPLATE_DIRS, t
+        assert shipped.get(rel) == f"microgoose/templates/{rel}", t
+
+
+def test_missing_hal_names_the_mcu_functions_a_port_lacks(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/port.c").write_text(
+        "int64_t mg_millis(void) { return 0; }\n"
+        "void mg_pin_write(int32_t pin,\n                  int32_t level) { }\n"
+        "void mg_pin_read(int32_t pin);\n", encoding="utf-8")
+    (tmp_path / "src/app.c").write_text("void mg_rgb(int r) { }\n", encoding="utf-8")
+    c = ("gs_i64 mg_millis(void);\nvoid mg_pin_write(gs_i32, gs_i32);\ngs_i32 mg_pin_read(gs_i32);\n"
+         "void mg_rgb(gs_i32, gs_i32, gs_i32);\n")
+    assert mg.missing_hal(c, tmp_path) == ["pin_read", "rgb"]
+    assert mg.missing_hal("int main(void) { return 0; }\n", tmp_path) == []

@@ -46,6 +46,13 @@ int mg_sigaction(int sig, const struct mg_sigaction *act, struct mg_sigaction *o
 #define SIGBUS 10
 #endif
 
+/* A worker thread's native stack is the port's: 16 KB, from
+   CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT on the ESP32s and WORKER_STACK in
+   mg_h7.c. The runtime asks for 8 MB (GS_THREAD_STACK), which a desktop
+   only reserves and a board would have to allocate; 0 keeps the size
+   pthread_attr_init gives. */
+#define GS_THREAD_STACK 0
+
 /* Goose's file functions work on MicroGoose's RAM filesystem (mg_fs.c). */
 #include "mg_fs.h"
 

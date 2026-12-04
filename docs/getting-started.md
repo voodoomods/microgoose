@@ -62,8 +62,8 @@ source ~/.venvs/microgoose/bin/activate
 pip install microgoose
 ```
 
-MicroGoose downloads the Goose compiler v2026.4 from its
-[official release](https://github.com/aardappel/goose/releases/tag/v2026.4)
+MicroGoose downloads the Goose compiler v2026.5 from its
+[official release](https://github.com/aardappel/goose/releases/tag/v2026.5)
 and refuses it unless the SHA-256 matches. To use your own build of Goose
 instead, set `GOOSE` to its path. The compiler and the build workspace live in
 `~/.microgoose`; set `MICROGOOSE_HOME` to move them.
@@ -303,4 +303,5 @@ The measuring costs time: every data stack is filled with a pattern when
 it is reserved and read back when it is released, and a worker's native
 stack is read when the worker ends. Build without the option once the
 sizes are chosen. Without it, `stack_report()` prints the main program's
-native stack alone.
+native stack alone. The Pico 2 W doesn't measure its stacks yet:
+`--stack-report` stops the build there.

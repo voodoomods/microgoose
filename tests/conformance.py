@@ -74,6 +74,11 @@ TARGET_LIMITS = {
         "21_raytrace": "a 192 KB image in one of 7 data stacks; 500 KB of RAM",
         "22_image_filters": "four 192 KB images across 8 data stacks; 500 KB of RAM",
     },
+    "pico2w": {
+        "02_memory": "a 1.2 MB array in one of 10 data stacks; 520 KB of RAM",
+        "21_raytrace": "a 192 KB image in one of 7 data stacks; 520 KB of RAM",
+        "22_image_filters": "four 192 KB images across 8 data stacks; 520 KB of RAM",
+    },
 }
 
 # Smaller data stacks where a sample needs many of them on a small board.
@@ -172,7 +177,15 @@ def main():
             continue
         size = re.search(r"Flash: \[.*?\]\s+[\d.]+% \(used (\d+) bytes", r.stdout)
         rtt = mg.TARGETS[a.target]["console"] == "rtt"
-        if not rtt and not a.emulate:
+        usb = mg.TARGETS[a.target]["console"] == "usb"
+        if usb and not a.emulate:
+            # it starts once flashed, and waits for the monitor
+            r = mg.flash_usb(a.target, capture=True)
+            if r.returncode:
+                rows.append((name, "FLASH FAIL", "", 0))
+                print(r.stdout[-1500:], r.stderr[-1500:])
+                continue
+        elif not rtt and not a.emulate:
             # left in the bootloader: the monitor's reset starts it, once
             r = mg.pio(a.target, "-t", "upload", "--upload-port", mg.find_port(), capture=True,
                        env={"MG_UPLOAD_AFTER": "no-reset"})
@@ -181,7 +194,7 @@ def main():
                 print(r.stdout[-1500:], r.stderr[-1500:])
                 continue
         raw = mg.monitor(a.seconds, a.target, until_end=True, echo=False, program=rtt,
-                         emulator=a.emulate)
+                         emulator=a.emulate, reset=not usb)
         (OUT / f"{name}.board.raw.txt").write_text(raw, encoding="utf-8")
         got, how = board_output(raw)
         (OUT / f"{name}.board.txt").write_text(got, encoding="utf-8")

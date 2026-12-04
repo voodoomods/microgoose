@@ -44,13 +44,15 @@ STM32Cube and FreeRTOS on the STM32H7.
   the data stacks a program needs, and MicroGoose prints the total before
   it builds.
 - **Faults caught by hardware.** Data stack overflows trap on the first
-  store past the end (watchpoints on the ESP32s, MPU regions on the H7). A
+  store past the end (watchpoints on the ESP32s, MPU regions on the H7 and
+  the Pico 2 W). A
   worker's out-of-bounds write ends that worker, not the device.
 - **Correct to the byte.** Every stock Goose sample that fits a board prints
   exactly what it prints on a PC: 24 of 24 on the ESP32-S3, 21 of 21 on the
-  ESP32 WROOM-32, and 22 of 22 on the STM32H743.
+  ESP32 WROOM-32, 22 of 22 on the STM32H743, and 22 of 22 on the Raspberry
+  Pi Pico 2 W.
 - **Peripherals and networking.** GPIO, ADC, DAC, PWM, UART, I2C, SPI, CAN
-  and interrupts on every board; WiFi, HTTPS, MQTT, sockets, signed OTA
+  and interrupts on the ESP32s and the H7 (not yet the Pico 2 W); WiFi, HTTPS, MQTT, sockets, signed OTA
   updates, SSH and SFTP on the ESP32s.
 - **Verified on every change.** CI builds every target and runs the samples
   on emulated chips (QEMU and Renode), diffed against the PC.
@@ -63,7 +65,7 @@ microgoose setup
 ```
 
 Python 3.10 or newer, on Windows, macOS or Linux. `setup` downloads the
-Goose compiler v2026.4 from its official release, checks its SHA-256, and
+Goose compiler v2026.5 from its official release, checks its SHA-256, and
 checks that your shell finds the `microgoose` command.
 
 - **If your shell can't find `microgoose`** (on Windows, `'microgoose' is
@@ -161,6 +163,7 @@ firmware.
 | ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | 21 / 21 | hardware watchpoints | both cores |
 | ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | hardware watchpoints | both cores |
 | STM32H743 | Cortex-M7, 400 MHz, FPU | 22 / 22 | MPU regions | one core, FreeRTOS |
+| Raspberry Pi Pico 2 W (early port) | Cortex-M33, 150 MHz, FPU | 22 / 22 | MPU regions | one core, FreeRTOS |
 
 Any 32-bit MCU with about 64 KB of flash and 64 KB of RAM is a candidate for
 a port. See [Boards](https://microgoose.dev/boards/).

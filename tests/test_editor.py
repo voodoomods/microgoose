@@ -53,7 +53,7 @@ def test_ctrl_shift_b_runs_the_program_on_the_chosen_board(tmp_path, monkeypatch
     task = default_task(tasks)
     assert task["args"][-4:] == ["run", "main.goose", "--target", "h7"]
     assert task["problemMatcher"] == "$goose"
-    assert "--target h7   (or s3, esp32)" in capsys.readouterr().out
+    assert "--target h7   (or s3, esp32, pico2w)" in capsys.readouterr().out
 
 
 def test_an_example_with_a_circuit_builds_for_velxios_board(tmp_path, monkeypatch, capsys):
