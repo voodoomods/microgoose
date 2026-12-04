@@ -62,8 +62,8 @@ source ~/.venvs/microgoose/bin/activate
 pip install microgoose
 ```
 
-MicroGoose downloads the Goose compiler v2026.4 from its
-[official release](https://github.com/aardappel/goose/releases/tag/v2026.4)
+MicroGoose downloads the Goose compiler v2026.5 from its
+[official release](https://github.com/aardappel/goose/releases/tag/v2026.5)
 and refuses it unless the SHA-256 matches. To use your own build of Goose
 instead, set `GOOSE` to its path. The compiler and the build workspace live in
 `~/.microgoose`; set `MICROGOOSE_HOME` to move them.

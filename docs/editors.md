@@ -25,7 +25,7 @@ microgoose new hello
 Besides `hello/main.goose`, it prints the command that installs the Goose
 extension, once. The extension isn't on the Marketplace: it comes with the
 Goose compiler that MicroGoose downloads, as
-`~/.microgoose/goose/goose-v2026.4-<platform>/vscode/goose-language.vsix`.
+`~/.microgoose/goose/goose-v2026.5-<platform>/vscode/goose-language.vsix`.
 Run the command it prints, or in VS Code, run **Extensions: Install from
 VSIX...** and pick that file. If it says to run `microgoose setup` first,
 the compiler isn't downloaded yet: run that, then `microgoose vscode

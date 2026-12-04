@@ -142,7 +142,7 @@ and fixed the correctness defects the benchmarks exposed
 
 ## Supply chain
 
-- **Goose compiler:** a fixed release (v2026.4), downloaded from its
+- **Goose compiler:** a fixed release (v2026.5), downloaded from its
   official GitHub release and refused unless its SHA-256 matches.
 - **Toolchains:** ESP-IDF and arm-none-eabi-gcc come through PlatformIO,
   with platform versions pinned in each `platformio.ini`. ESP-IDF registry

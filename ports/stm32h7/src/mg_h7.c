@@ -210,6 +210,22 @@ int _lseek(int fd, int off, int whence) {
 }
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _getpid(void) { return 1; }
+/* os.random_seed and os.random_bytes ask for the system's entropy (Goose
+   2026.5). The port has none to give yet (the RNG peripheral isn't set up),
+   so it says so: random_bytes returns false and random_seed mixes the
+   clocks, as it did before. newlib declares getentropy but leaves its
+   _getentropy to the system, which a program then failed to link without. */
+int getentropy(void *buf, size_t n) { (void)buf; (void)n; errno = ENOSYS; return -1; }
+/* newlib-nano's aligned_alloc, which the runtime's thread blocks come from
+   (gs_aligned_calloc, Goose 2026.5), is posix_memalign, which nano leaves
+   out; its memalign is there, and free takes back what it gives. */
+int posix_memalign(void **out, size_t align, size_t n) {
+    if (!align || (align & (align - 1)) || align % sizeof(void *)) return EINVAL;
+    void *p = memalign(align, n);
+    if (!p) return ENOMEM;
+    *out = p;
+    return 0;
+}
 int _open(const char *path, int flags, int mode) {
     (void)mode;
     int fd = mgfs_open(path, flags);
