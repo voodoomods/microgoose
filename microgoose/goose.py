@@ -21,15 +21,15 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-GOOSE_VERSION = "v2026.4"
+GOOSE_VERSION = "v2026.5"
 RELEASES = f"https://github.com/aardappel/goose/releases/download/{GOOSE_VERSION}"
 
-# SHA-256 of each official v2026.4 release archive (as published by GitHub).
+# SHA-256 of each official v2026.5 release archive (as published by GitHub).
 ARCHIVES = {
-    "windows-x64": ("zip", "87ceb0ff2394e0ac4154b6c6b865c084cadbf236558cc956b114f37d6e619cdb"),
-    "linux-x64": ("tar.gz", "559ad7572df89fcd1273512d8679528bcdf876c252ec1f31608d3808b24125b3"),
-    "macos-arm64": ("tar.gz", "8ef0b5a864a719bd095b8376bed069d0edc77a0ce8f3cb9d59fdf87291a3a922"),
-    "macos-x64": ("tar.gz", "471beefd5787ff96b68c1a059ac4de0973a86a540efda9f2b084b540b5d73db0"),
+    "windows-x64": ("zip", "2dbf66970368896cd02c2f04c1cd0a722d4a0bd11cc30b178aff2e825c2842aa"),
+    "linux-x64": ("tar.gz", "2a35f7bc94b9c1d43c3afd1c411b72dfa40449a9ae5e1d24d9c89eb21a99f9f6"),
+    "macos-arm64": ("tar.gz", "8da035c6608bec090429b20361308350aa1ca6bb1784928a0c426d78d1e3b3b9"),
+    "macos-x64": ("tar.gz", "ce5710dd07c8d5a707cdf5ebdfee14d72b36242908d173d7a20366ace49f2547"),
 }
 
 _REPO = Path(__file__).resolve().parent.parent

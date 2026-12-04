@@ -952,6 +952,10 @@ int pthread_attr_init(pthread_attr_t *a) { memset(a, 0, sizeof *a); a->is_initia
 int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
 int pthread_attr_setdetachstate(pthread_attr_t *a, int s) { a->detachstate = s; return 0; }
 int pthread_attr_setstacksize(pthread_attr_t *a, size_t s) { a->stacksize = (int)s; return 0; }
+int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *s) {
+    *s = a->stacksize > 0 ? (size_t)a->stacksize : WORKER_STACK;
+    return 0;
+}
 
 /* Mutexes and condition variables: mg_sync.c (shared with the ESP32s),
    which asks the port these two things. */
