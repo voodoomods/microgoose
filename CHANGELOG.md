@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-04)
+
+VS Code and tutorials for getting started, compiler errors that name your
+file, fixes to the emulators and the console, and shorter ESP32 builds.
+
+After upgrading, the first build for each ESP32 board compiles everything
+again, as after any upgrade. A folder made with an earlier release has no
+VS Code setup; `microgoose vscode PROGRAM` adds it.
 
 - VS Code: `microgoose new` sets the folder up for the Goose extension, so
   opening it shows errors as you type, hover and go to definition into
