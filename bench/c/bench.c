@@ -48,6 +48,22 @@
 #define PIN_HZ 997
 #define CLOCK_READS 1000
 
+/* What bench/run.py sets for one run, in bench_local.h: a file of its own
+   beside this one that git ignores. A build without the file is the whole
+   suite as every published table has it.
+     BENCH_ONLY <group>   that group alone (--only; `events` is timers and pins)
+     BENCH_PRIO_UP <n>    the suite's task n priorities above its workers (--prio-up)
+     BENCH_BUSY <n>       n tasks spin beside timer_busy and pin_busy (--busy) */
+#if __has_include("bench_local.h")
+#include "bench_local.h"
+#endif
+#ifndef BENCH_PRIO_UP
+#define BENCH_PRIO_UP 0
+#endif
+#ifndef BENCH_BUSY
+#define BENCH_BUSY 1
+#endif
+
 /* ---- output: no printf, whose int64 support varies by libc ---- */
 
 static char s_line[512];
@@ -457,6 +473,18 @@ static void stamps_run(const char *name, int count, int (*wait)(int64_t *, uint3
     check(name, missed);
 }
 
+/* BENCH_BUSY spinners, started and stopped around a "with a busy worker" run. */
+static thread_t *s_spinners[4];
+static void busy_start(void) {
+    for (int k = 0; k < BENCH_BUSY; k++) s_spinners[k] = spawn(spinner, NULL);
+}
+static void busy_stop(void) {
+    word_t stop = { 0 }, spun;
+    for (int k = 0; k < BENCH_BUSY; k++) put(q_stop, &stop);
+    for (int k = 0; k < BENCH_BUSY; k++) get(q_spun, &spun);
+    for (int k = 0; k < BENCH_BUSY; k++) join(s_spinners[k]);
+}
+
 static void timer_run(const char *name) {
     bp_timer_start(TIMER_US);
     stamps_run(name, TIMER_TICKS, bp_timer_wait);
@@ -466,12 +494,9 @@ static void timer_run(const char *name) {
 static void timers(void) {
     timer_run("timer_idle");
     heap("timer_idle");
-    thread_t *s = spawn(spinner, NULL);
+    busy_start();
     timer_run("timer_busy");
-    word_t stop = { 0 }, spun;
-    put(q_stop, &stop);
-    get(q_spun, &spun);
-    join(s);
+    busy_stop();
     heap("timer_busy");
 }
 
@@ -487,22 +512,14 @@ static void pins(void) {
     if (!bp_pin_wave(PIN_HZ)) return;
     pin_run("pin_idle");
     heap("pin_idle");
-    thread_t *s = spawn(spinner, NULL);
+    busy_start();
     pin_run("pin_busy");
-    word_t stop = { 0 }, spun;
-    put(q_stop, &stop);
-    get(q_spun, &spun);
-    join(s);
+    busy_stop();
     bp_pin_wave(0);
     heap("pin_busy");
 }
 
-/* BENCH_ONLY <group> builds a suite of that group alone: bench/run.py --only
-   writes it to bench_local.h, a file of its own beside this one that git
-   ignores. A build without the file is the whole suite. */
-#if __has_include("bench_local.h")
-#include "bench_local.h"
-#endif
+/* BENCH_ONLY <group> builds a suite of that group alone (bench/run.py --only). */
 #define BENCH_STR2(x) #x
 #define BENCH_STR(x) BENCH_STR2(x)
 #ifdef BENCH_ONLY
@@ -519,18 +536,20 @@ void bench_main(void) {
     q_ping = xQueueCreate(4, sizeof(word_t));
     q_pong = xQueueCreate(4, sizeof(word_t));
     q_part = xQueueCreate(4, sizeof(word_t));
-    q_stop = xQueueCreate(1, sizeof(word_t));
-    q_spun = xQueueCreate(1, sizeof(word_t));
+    q_stop = xQueueCreate(4, sizeof(word_t));
+    q_spun = xQueueCreate(4, sizeof(word_t));
     out_s("@meta impl c"); out_end();
     meta("cpu_mhz", bp_cpu_mhz());
     meta("main_core", bp_core_id());
     meta("hardware_threads", bp_hardware_threads());
     out_s("@meta only "); out_s(k_only); out_end();
+    out_s("@meta prio_up "); out_i(BENCH_PRIO_UP); out_s(" busy "); out_i(BENCH_BUSY); out_end();
+    if (BENCH_PRIO_UP) vTaskPrioritySet(NULL, uxTaskPriorityGet(NULL) + BENCH_PRIO_UP);
     heap("start");
     if (group("compute")) compute();
     if (group("threads")) { queue_tput(); pingpong(); spawn_wait(); }
     if (group("scaling")) scaling();
-    if (group("timers")) timers();
-    if (group("pins")) pins();
+    if (group("timers") || group("events")) timers();
+    if (group("pins") || group("events")) pins();
     out_s("@done"); out_end();
 }
