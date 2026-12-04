@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- Goose v2026.5: MicroGoose now downloads and pins the Goose compiler
+  [v2026.5](https://github.com/aardappel/goose/releases/tag/v2026.5)
+  (released 2026-12-02), checked against its SHA-256 as before. Programs
+  get what it adds, among them `src_file()` and `src_line()`, `_` in number
+  literals (`1_000_000`), the `mat` and `quat` modules, file-local
+  namespace aliases, `copy_from` (the new name of `copy_into`, which still
+  works but is deprecated) and `os.read_file` at an offset; see its release
+  notes for the rest. The first build after upgrading downloads it, and
+  compiles the runtime again.
+- What changed underneath for the boards:
+    - A worker thread keeps the port's 16 KB native stack. v2026.5 asks
+      for 8 MB per worker thread, which a desktop only reserves but a
+      board would have to allocate.
+    - A worker's copy of the globals still comes from the port, now that
+      v2026.5 allocates the desktop's in whole 128-byte cache lines.
+    - `os.random_seed()` and the new `os.random_bytes()` take the
+      hardware random number generator's entropy on the ESP32s. The H7
+      has none to give yet: `random_bytes` returns false there, and
+      `random_seed` mixes the clocks as before.
+- A folder set up for VS Code by an earlier release still points the Goose
+  extension at the old compiler. `microgoose vscode PROGRAM --force` points
+  it at v2026.5. The extension itself is unchanged, so there is nothing to
+  reinstall.
+
 ## 0.2.2 (2026-12-04)
 
 VS Code and tutorials for getting started, compiler errors that name your

@@ -3,10 +3,10 @@ description: Downloads the pinned Goose release and verifies its checksum.
 inputs:
   version:
     description: Goose release tag
-    default: v2026.4
+    default: v2026.5
   sha256:
     description: SHA-256 of goose-<version>-linux-x64.tar.gz
-    default: 559ad7572df89fcd1273512d8679528bcdf876c252ec1f31608d3808b24125b3
+    default: 2a35f7bc94b9c1d43c3afd1c411b72dfa40449a9ae5e1d24d9c89eb21a99f9f6
 runs:
   using: composite
   steps:
