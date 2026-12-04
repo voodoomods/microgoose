@@ -23,8 +23,8 @@ ranked the gaps. Each section gives:
 "Before" is main just before the change, measured again on the same board,
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
-beside the baseline's, and [the report](report.md) sums up all nine
-sections.
+beside the baseline's, and [the report](report.md) sums up the first
+nine sections. Sections 10 and 11 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -3509,3 +3509,360 @@ of one length:
 - **Finished workers' stacks** wait for the idle task: five at once on
   the S3 in a loop of spawns, 82,660 bytes. A spawn that needs the room
   waits up to five ticks for it.
+
+## 10. A worker's native stack, and a stack report
+
+**Cause.** [Section 9](#9-the-wrooms-memory-rules) left two things open:
+a program had no report of what its stacks used, and a worker's native
+stack was 16 KB whatever the worker did. On the WROOM
+`tests/stress/heap_needs.goose` has a waiting worker with no data stack
+hold 16,868 bytes, and `tests/stress/low_heap.goose`, built with
+`--worker-reserve 4K`, 20,932 for each of its workers: 8 fit above the
+floor. Section 9's probe had found the suite's workers using 1.8 KB of
+their native stacks at most.
+
+**Change.** Two commits, on every board unless said, and two more to the
+report itself (`6ffe495`, `6aa1273`), which the first bullet's account
+includes:
+
+- **`--worker-stack`, `--stack-report` and `stack_report()`** (`1bc11cb`).
+    - **`--worker-stack SIZE`** is the native stack of each `thread_spawn`
+      worker: `worker_native_stack` in `microgoose/core.py`, a patch to
+      the runtime's thread start, which sets the size on the thread's
+      attributes where the program's C names one. At least 2K, in
+      multiples of 16 bytes. Without it nothing changes: 16 KB.
+    - **`--stack-report`** has the port fill each data stack with a
+      pattern when it is reserved and read back how far it was written
+      when it is released. A worker's native stack is read as the worker
+      ends, by the fill FreeRTOS gives every new stack: on the ESP32s the
+      worker's thread starts in the port and comes back to it when the
+      worker's function returns. The report is
+      printed when the program ends and at `stack_report()`, a new call
+      in `mcu`. Built without the option, a program pays for none of
+      this, and `stack_report()` prints the main program's native stack
+      alone.
+    - **A native stack that overflows says so, on the ESP32s.** A worker
+      with a 2 KB stack that wrote a file crashed as an
+      `IllegalInstruction` with a corrupted backtrace: its calls had run
+      down into its own data stack, and the file's text was written over
+      their return addresses. FreeRTOS checks a stack's last bytes when
+      the task is switched out, and the crash came first. When the board
+      crashes, the port now looks at the task running on each core: with
+      fewer than 256 bytes of its stack still holding FreeRTOS's fill, it
+      prints `native call stack overflow, most likely`, and names
+      `--worker-stack` when the task is a worker. That worker had 128
+      such bytes on the S3 and none on the WROOM: a call's frame doesn't
+      write every byte it takes, so the lowest bytes alone don't tell.
+      The H7's port already guards each native stack with the MPU and
+      ends the program with `native call stack overflow`.
+- **A worker's data stack in a block the next one can take** (`0a78d44`,
+  the ESP32s). This one is a correctness fix the first made necessary.
+    - **The defect.** With `--worker-reserve 4K --worker-stack 4K`,
+      `low_heap` held 19 workers of 8,644 bytes. When all 19 ended and
+      were taken again at once, three of the new ones were refused their
+      data stacks, which ends the program, with over 29 KB free. A build
+      that prints the heap at a refusal showed 29,712 bytes free and a
+      largest free block of 4,096, and a 4 KB data stack takes 4,160.
+      With 6 KB and 8 KB native stacks it ended the same way: 16 and 13
+      workers, 14,532 and 19,956 bytes free, the largest block 4,096 each
+      time.
+    - **Why.** A data stack was an aligned allocation. For one, ESP-IDF's
+      heap (TLSF) takes a block of the size plus the alignment and a
+      block header, then gives the extra back, so the hole a freed data
+      stack leaves is the size alone, and the same call doesn't fit it.
+      And the heap looks for a free block in the size class at or above
+      the request's: 32 classes to each power of two. While old workers'
+      native stacks were still waiting to be freed, the new workers'
+      native stacks took what was free, and the data stacks' own holes
+      were all that was left for the data stacks.
+    - **Not the wait.** A refused data stack already waits five ticks for
+      finished workers' memory. Waiting a tick more for every task there
+      is (25 to 31 ticks) changed nothing: the memory came back, in
+      blocks of that size. That experiment's logs are with the others.
+    - **The fix.** A worker's data stack is a plain block, with the stack
+      placed at a 64-byte boundary inside it and the block's own address
+      kept in the word below the stack. The heap gives a plain block its
+      class's size, and finds it again for the next request of that
+      size. The main program's stacks last as long as it does and leave
+      no hole to fill, so they are allocated as before.
+
+**What a stack holds.** `tests/stress/stack_use.goose` (new) runs five
+kinds of worker one after another and asks for the report after each. On
+the boards, built with `--stack-report`:
+
+| bytes used | S3 | WROOM | H7, in Renode |
+|---|---|---|---|
+| the main program's native stack | 1,512 of 24,576 | 1,092 of 24,576 | 648 of 121,824 |
+| the main program's five data stacks | 66, 19, 21, 0, 0 of 16,384 | the same | 68, 19, 21, 0, 0 |
+| a worker that does nothing: its native stack | 916 | 692 | 376 |
+| one that builds a 670-byte text and prints it | 1,284 | 1,076 | 488 |
+| one that writes a file and reads it back | 3,284 | 3,060 | 2,464 |
+| one that faults and is contained, and one that calls itself 40 deep | no more | no more | no more |
+| a worker's data stack, at most | 670 of 16,384 | 670 | 670 |
+
+With `--worker-stack 4K` the program passes on all three (3,292, 3,060
+and 2,464 of 4,096 used). With 2K it ends at the worker that writes a
+file, on all three, each with the report above.
+
+**What a worker holds, on the WROOM.**
+
+| | as built | `--worker-stack 8K` | `6K` | `4K` |
+|---|---|---|---|---|
+| a waiting worker with no data stack (`heap_needs`), bytes | 16,868 | | | 4,580 |
+| a worker of `low_heap`, with `--worker-reserve 4K`, bytes | 21,124 | 12,932 | 10,884 | 8,836 |
+| workers `low_heap` holds above the floor | 8 | 13 | 15 | 19 |
+| all of them ended and taken again at once, 20 times | passes | passes | passes | passes |
+| the same before the second commit | passes (8 of 20,932) | ends: a data stack refused | ends | ends |
+
+- **A worker's data stack takes more:** 192 bytes at 4 KB (8,836 against
+  8,644, and 21,124 against 20,932), which is its class's size, 4,352,
+  against the 4,160 the aligned call kept. At 16 KB the class's size is
+  448 more. That one wasn't measured on its own.
+
+**Before and after.** The whole suite, 5 boots each, medians. Before is
+main with the pin benchmarks (`8388422`), measured the same day.
+
+- **S3.** Before:
+  [20261204T225518Z-s3-goose-8388422-pins-tip](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261204T225518Z-s3-goose-8388422-pins-tip).
+  After:
+  [20261204T213708Z-s3-goose-0a78d44-worker-stack-branch](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261204T213708Z-s3-goose-0a78d44-worker-stack-branch).
+- **WROOM,** built with `--worker-reserve 4K`, which is how it runs the
+  whole suite. Before:
+  [20261204T230054Z-esp32-goose-8388422-pins-tip-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261204T230054Z-esp32-goose-8388422-pins-tip-worker-reserve-4k).
+  After:
+  [20261204T215356Z-esp32-goose-0a78d44-worker-reserve-4k-branch](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261204T215356Z-esp32-goose-0a78d44-worker-reserve-4k-branch),
+  and with `--worker-stack 4K` beside it:
+  [20261204T214509Z-esp32-goose-0a78d44-worker-reserve-4k-worker-stack-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261204T214509Z-esp32-goose-0a78d44-worker-reserve-4k-worker-stack-4k).
+- **`section 11`** in both tables is the suite at the code of
+  [section 11](#11-events-ahead-of-the-workers), `5b709e0`, in
+  `bench/results/dev/` too.
+- **The H7** wasn't run: its debug probe had stopped answering.
+- These runs aren't in [Results](results.md), whose tables are the runs
+  [the report](report.md) was written from.
+
+| S3, medians | before (µs) | after (µs) | section 11 (µs) | after ÷ before | section 11 ÷ before |
+|---|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 855 | 1.000 | 1.000 |
+| `crc32` | 3,567 | 3,567 | 3,567 | 1.000 | 1.000 |
+| `heapsort` | 4,659 | 4,659 | 4,659 | 1.000 | 1.000 |
+| `mandel_f64` | 166,167 | 166,167 | 166,167 | 1.000 | 1.000 |
+| `mandel_f32` | 7,452 | 7,452 | 7,452 | 1.000 | 1.000 |
+| `matmul_f32` | 1,688 | 1,688 | 1,688 | 1.000 | 1.000 |
+| `queue_2000` | 2,805 | 2,810 | 2,820 | 1.002 | 1.005 |
+| `pingpong` | 25 | 25 | 25 | 1.000 | 1.000 |
+| `spawn_wait` | 162 | 122 | 125 | 0.753 | 0.772 |
+| `scale_main` | 630,266 | 630,266 | 630,228 | 1.000 | 1.000 |
+| `scale_1w` | 626,828 | 626,797 | 626,750 | 1.000 | 1.000 |
+| `scale_2w` | 322,816 | 322,753 | 322,717 | 1.000 | 1.000 |
+| `scale_4w` | 323,444 | 323,359 | 323,304 | 1.000 | 1.000 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.000 |
+| `timer_idle_wake` | 10 | 10 | 10 | 1.000 | 1.000 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1,000 | 1.000 | 1.000 |
+| `timer_busy_wake` | 10 | 10 | 10 | 1.000 | 1.000 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1,003 | 1.000 | 1.000 |
+| `pin_idle_wake` | 10 | 10 | 10 | 1.000 | 1.000 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1,003 | 1.000 | 1.000 |
+| `pin_busy_wake` | 11 | 11 | 11 | 1.000 | 1.000 |
+| `fault_contained` | 357 | 361.5 | 326 | 1.013 | 0.913 |
+
+| WROOM, `--worker-reserve 4K`, medians | before (µs) | after (µs) | section 11 (µs) | after, 4 KB native (µs) | after ÷ before | section 11 ÷ before | after, 4 KB native ÷ before |
+|---|---|---|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 584 | 584 | 1.000 | 1.000 | 1.000 |
+| `crc32` | 3,702 | 3,702 | 3,702 | 3,702 | 1.000 | 1.000 | 1.000 |
+| `heapsort` | 5,544 | 5,541 | 5,544 | 5,541 | 0.999 | 1.000 | 0.999 |
+| `mandel_f64` | 171,317 | 171,316 | 171,316 | 171,316 | 1.000 | 1.000 | 1.000 |
+| `mandel_f32` | 8,425 | 8,425 | 8,425 | 8,425 | 1.000 | 1.000 | 1.000 |
+| `matmul_f32` | 1,961 | 1,961 | 1,961 | 1,961 | 1.000 | 1.000 | 1.000 |
+| `queue_2000` | 2,959 | 2,985 | 3,019 | 2,790 | 1.009 | 1.020 | 0.943 |
+| `pingpong` | 25 | 25 | 25 | 25 | 1.000 | 1.000 | 1.000 |
+| `spawn_wait` | 207 | 182 | 172.5 | 161 | 0.879 | 0.833 | 0.778 |
+| `scale_main` | 648,505 | 648,505 | 647,585 | 648,505 | 1.000 | 0.999 | 1.000 |
+| `scale_1w` | 653,063 | 653,025 | 653,010 | 653,006 | 1.000 | 1.000 | 1.000 |
+| `scale_2w` | 355,286 | 355,239 | 355,230 | 355,436 | 1.000 | 1.000 | 1.000 |
+| `scale_4w` | 355,795 | 355,342 | 355,696 | 355,551 | 0.999 | 1.000 | 0.999 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1,000 | 1,000 | 1.000 | 1.000 | 1.000 |
+| `timer_idle_wake` | 12 | 11 | 12 | 11 | 0.917 | 1.000 | 0.917 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1,000 | 1,000 | 1.000 | 1.000 | 1.000 |
+| `timer_busy_wake` | 12 | 12 | 12 | 12 | 1.000 | 1.000 | 1.000 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1,002 | 1,002 | 1.000 | 1.000 | 1.000 |
+| `pin_idle_wake` | 12 | 12 | 12 | 12 | 1.000 | 1.000 | 1.000 |
+| `pin_busy_gap` | 1,002 | 1,001 | 1,002 | 1,002 | 0.999 | 1.000 | 1.000 |
+| `pin_busy_wake` | 12 | 12 | 12 | 12 | 1.000 | 1.000 | 1.000 |
+| `fault_contained` | 327 | 293 | 309 | 275 | 0.896 | 0.945 | 0.841 |
+
+What moved:
+
+- **A spawn is faster:** `spawn_wait` takes 0.75 of its time on the S3
+  (122 µs against 162) and 0.88 on the WROOM (182 against 207). Before
+  each aligned allocation the port asked the heap for its largest free
+  block, which walks the heap, and for a worker's plain block it
+  doesn't. That step wasn't timed on its own. With 4 KB native stacks a spawn on the WROOM takes
+  161 µs.
+- **`fault_contained`** moved both ways between builds: 357, 361.5 and
+  326 µs on the S3, and 327, 293 and 309 on the WROOM. It holds a spawn,
+  which accounts for part of the WROOM's first step. The rest isn't
+  explained: its boots agree within 3% in every run, so it is the build
+  that decides, as with the 30 µs
+  [section 9](#9-the-wrooms-memory-rules) left unexplained.
+- **`queue_2000`** stays within what its boots differ by: 2,779 to 2,826
+  µs before on the S3 and 2,791 to 2,830 after, and 2,698 to 3,022 before
+  on the WROOM and 2,771 to 3,176 after.
+- **Everything else** is within 0.2% of before, or 1 µs.
+- **The free heap when the suite starts on the WROOM** was 1,168 bytes
+  lower at `0a78d44` (128,416 against 129,584). 896 of them were a copy
+  of the table of data stacks that the report kept for itself. A later
+  commit (`6ffe495`) reads the table in place: at the final code
+  (`6aa1273`) the suite starts with 129,256 bytes there, 328 fewer than
+  before, and 320 fewer on the S3.
+- **One boot of five waited for finished workers' stacks,** in the
+  WROOM's run at `5b709e0`: every fifth spawn of `spawn_wait` took 2 to 3
+  ms, nine in all (`9 stacks waited for finished workers to be freed`).
+  That is section 9's wait doing its work. No other boot of these runs
+  waited, before or after, and what set that boot apart isn't known.
+
+**Checks.**
+
+- **Results:** every benchmark's result matches C's, in every boot.
+- **`stack_use`** passes on the S3 and the WROOM, as built and with
+  `--worker-stack 4K`, with and without `--stack-report`, and on the H7
+  in Renode. With 2K it ends with the overflow report on all three.
+- **`low_heap`** passes on the WROOM with `--worker-reserve 4K` alone and
+  with 8K, 6K and 4K native stacks beside it. The logs of the same runs
+  before the second commit are in `before-the-blocks/`.
+- **`heap_needs`, `worker_globals`, `spawn_reclaim` and `abort_records`**
+  pass on both ESP32s, and `region_shrink` ends there as on main, at its
+  last spawn.
+- **Conformance:** 24 of 24 samples on the S3 in QEMU and 22 of 22 on the
+  H7 in Renode, at the code of [section 11](#11-events-ahead-of-the-workers).
+  In Renode `10_sudoku` needed 400 seconds allowed, not 60, while other
+  builds were running on the PC.
+- **The unit tests** hold `--worker-stack`'s path from the command line
+  to the runtime's patch, and its floor.
+- **Logs:**
+  [`bench/results/probes/20261204-worker-stacks/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261204-worker-stacks).
+
+**What it leaves.**
+
+- **16 KB is still what a worker gets.** A smaller default would break a
+  worker with a deep call chain, and what a worker needs can't be told
+  from its source. A program has to be given `--worker-stack`.
+- **The report is what one run used.** Another run can take a path that
+  uses more. It is a number to size by with room to spare, not a bound.
+- **An overflow on the ESP32s is found after the fact,** and only if the
+  board crashes with that task running. A worker that runs a little past
+  its stack and gets away with it isn't reported.
+- **The H7 on the board.** Its debug probe stopped answering on
+  2026-12-04, so the H7's part of this section ran in Renode only.
+- **The H7's data stacks** are still aligned allocations from newlib's
+  `malloc`. Whether a nearly full heap refuses them there the same way
+  wasn't looked at.
+- **Main's stacks are still one size.** The report now shows what each
+  holds: 66 bytes at most in `stack_use`, of 16,384 each.
+
+## 11. Events ahead of the workers
+
+**Cause.** [Section 8](#8-timer-wake-ups-on-the-esp32s) left one case as
+it was: with a worker computing on each core of an ESP32, an event waits
+for the scheduler's tick, up to a millisecond, "as in C". In C the answer
+is a line of code: the task that waits for the event runs at a higher
+priority than the tasks that compute. A Goose program couldn't say that.
+Every thread of a program runs at one priority, 5 on the ESP32s. Section
+8 tried raising the waiting thread inside `event_wait` and lowering it
+again before the program's code ran: it got the tick at once and the core
+late, 660 to 950 µs after the tick beside two workers.
+
+**Change.** One commit (`ddd7b35`): `task_priority(up)`, a new call in
+`mcu`, on every board.
+
+- **What it does.** It sets the calling thread's priority `up` steps
+  above the one threads start at and returns the level it set: 0 to 3 on
+  the ESP32s, under the tasks ESP-IDF runs its own work in, and 0 or 1
+  on the H7, whose kernel has four priorities. `task_priority(0)` puts
+  the thread back. The thread stays where it was put while it runs the
+  program's code, which is what section 8's attempt couldn't do.
+- **On the ESP32s** nothing else changes. The interrupt that queues an
+  event wakes the waiting thread, FreeRTOS sees a task of a higher
+  priority than the one running on that core, and switches to it as the
+  interrupt returns. The hand-over of section 8 has nothing to do then:
+  the interrupt found no task in the way.
+- **On the H7** a waiting thread is already raised for as long as it
+  waits, and the port now raises it from its own level and returns it
+  there. A thread one step up keeps the chip from the workers until it
+  next waits. At 0 it shares the chip with them again at the next tick.
+- **The cost is the program's to choose.** While a raised thread runs, a
+  worker on its core doesn't. The port doesn't raise any thread by
+  itself.
+
+A second commit (`5b709e0`) gives the benchmark harness two options for
+measuring this, in Goose and C: `--prio-up N` runs the suite's main
+program N priorities above its workers, and `--busy N` spins N workers
+beside `timer_busy` and `pin_busy`. `--only events` is the timers and the
+pins together. Runs with either option aren't part of the published
+tables, which keep priority 0 and one busy worker: they are in
+`bench/results/priority/`.
+
+**Before and after.** The suite's timers and pins, 3 boots of 1,000
+events each, at the change's code: the waiting program at its workers'
+priority and one step up, beside one busy worker and two. Medians in µs,
+with the slowest of the 3,000 after the comma. C is the same suite with
+its main task raised the same way (`vTaskPrioritySet`), which is what a C
+programmer would write.
+
+| ESP32-S3: median, slowest (µs) | Goose at 0 | Goose one step up | C at 0 | C one step up |
+|---|---|---|---|---|
+| `timer_busy_wake`, one busy worker | 10, 10 | 10, 10 | 1,365.5, 1,865 | 9, 9 |
+| `pin_busy_wake`, one busy worker | 11, 18 | 11, 15 | 469.5, 1,989 | 9, 13 |
+| `timer_busy_wake`, two busy workers | 1,075.5, 1,564 | 10, 10 | 1,365, 1,864 | 8, 9 |
+| `pin_busy_wake`, two busy workers | 1,000, 2,008 | 11, 15 | 1,000, 2,000 | 9, 13 |
+| `timer_idle_wake`, nothing else running | 10, 10 | 10, 10 | 8, 8 | 9, 9 |
+| `pin_idle_wake`, nothing else running | 10, 15 | 10, 15 | 8, 13 | 8, 13 |
+
+| ESP32 WROOM-32: median, slowest (µs) | Goose at 0 | Goose one step up | C at 0 | C one step up |
+|---|---|---|---|---|
+| `timer_busy_wake`, one busy worker | 12, 12 | 11, 12 | 1,344.5, 1,844 | 10, 11 |
+| `pin_busy_wake`, one busy worker | 12, 216 | 12, 17 | 422, 1,986 | 10, 14 |
+| `timer_busy_wake`, two busy workers | 759.5, 1,248 | 12, 12 | 1,351.5, 1,851 | 10, 10 |
+| `pin_busy_wake`, two busy workers | 998, 2,009 | 12, 17 | 997, 2,005 | 10, 14 |
+| `timer_idle_wake`, nothing else running | 12, 12 | 12, 12 | 10, 10 | 10, 10 |
+| `pin_idle_wake`, nothing else running | 12, 17 | 12, 17 | 10, 14 | 10, 14 |
+
+**Checks.**
+
+- **`tests/stress/event_prio.goose`** (new) takes 1,000 ticks of a
+  1,003 µs timer with 0, 1 and 2 workers spinning, at priority 0 and one
+  step up, and passes if no wake one step up took 100 µs or more:
+
+    | median, p99, slowest (µs); wakes of 100 µs or more in 1,000 | S3 at 0 | S3 one step up | WROOM at 0 | WROOM one step up |
+    |---|---|---|---|---|
+    | no worker | 10, 13, 14; 0 | 10, 13, 14; 0 | 11, 14, 15; 0 | 12, 14, 16; 0 |
+    | one busy worker | 10, 13, 17; 0 | 10, 13, 14; 0 | 12, 14, 556; 1 | 11, 13, 16; 0 |
+    | two busy workers | 999, 1,975, 2,001; 948 | 10, 13, 15; 0 | 1,007, 1,977, 2,007; 947 | 12, 14, 17; 0 |
+
+- **The published configuration didn't move.** The whole suite at priority
+  0 with one busy worker, 5 boots on each ESP32 at the final code
+  (`6aa1273`, the runs named `tip` in `bench/results/dev/`): the timer and
+  pin wakes are what they were before [section
+  10](#10-a-workers-native-stack-and-a-stack-report), 10 and 11 µs on the
+  S3 and 12 on the WROOM, no benchmark is slower than before, and no event
+  was missed in any run here. `spawn_wait` is at 0.79 and 0.90 of before
+  and `fault_contained` at 0.82 and 0.97, which is section 10's doing.
+- **Results:** every benchmark's result matches C's, in every boot.
+- **Conformance:** 24 of 24 samples on the S3 in QEMU and 22 of 22 on the
+  H7 in Renode, at `5b709e0`.
+- **Logs:** [`bench/results/probes/20261204-priority/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261204-priority)
+  and the run folders in
+  [`bench/results/priority/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/priority).
+
+**What it leaves.**
+
+- **A program has to ask.** At priority 0 nothing changes: with both
+  cores busy an event still waits for the tick.
+- **Goose is 1 to 2 µs behind C here too,** as in the idle wakes.
+- **Priority and locks.** A raised thread that waits for a lock a worker
+  holds, a queue's or the console's, waits for that worker. The runtime's
+  locks don't lend a priority. No test here looks for an inversion.
+- **The H7 on the board.** Its debug probe stopped answering on
+  2026-12-04, so `event_prio` and these runs weren't made there. The H7's
+  part of the change built and ran in Renode, whose clock is too coarse
+  to time a wake.
+- **Rust, TinyGo and MicroPython** weren't run with a raised waiter.

@@ -404,6 +404,41 @@ wrong way. What is still true now:
    back.
 7. The idle timer wake on the ESP32s: 2 µs behind C's.
 
+## Since the report
+
+Three additions were made on 2026-12-04. The sections above stand as they
+were written, but for the pin rows in their tables and
+[Pin edges](#pin-edges).
+
+- **Pin edges are measured,** in Goose and C ([Pin edges](#pin-edges)).
+- **A program can see what its stacks use, and size a worker's native
+  stack** ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)).
+  `--stack-report` prints how far each data stack was written and how
+  much of each native stack was used, which was the fifth limit above.
+  `--worker-stack` sets a worker's native stack, 16 KB until now: on the
+  WROOM a waiting worker with 4 KB data stacks holds 8.8 KB with
+  `--worker-stack 4K` against 21 KB, and 19 fit where 8 did. A worker's
+  data stack takes 192 bytes more than it did at 4 KB, so that the heap
+  can give its memory to the next one.
+- **A thread can run ahead of the workers**
+  ([section 11](optimizations.md#11-events-ahead-of-the-workers)).
+  The last limit above was that with a worker computing on each core an
+  event waits for the scheduler's tick, as in C. `task_priority(1)` in
+  the thread that waits is what a C programmer does about it, and a Goose
+  program can now do it too: a tick or an edge then reaches the program
+  in 10 to 12 µs on the ESP32s with both cores busy, 17 at the slowest,
+  against a median of 0.8 to 1.1 ms. C with its task raised the same way
+  takes 8 to 10 µs.
+- **The suite was run again** on both ESP32s before and after these
+  two, at priority 0 as in the tables above. Nothing is slower. A spawn
+  takes 0.79 of its time on the S3 and 0.90 on the WROOM, because a
+  worker's data stack no longer has the heap walked for it. Those runs
+  are in `bench/results/before/` and `bench/results/dev/`, not in the
+  tables here.
+- **The H7** has none of this measured on the board but the pin edges in
+  Goose: its debug probe stopped answering on 2026-12-04. Sections 10
+  and 11 ran there in the emulator.
+
 ## What this report doesn't cover
 
 - **One board of each kind,** and one toolchain version for each

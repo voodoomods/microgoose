@@ -64,9 +64,10 @@ STM32H7.
 
 The compiler counts the data stacks a program needs, and MicroGoose prints
 the total before it builds. Each stack is `--reserve` bytes (16 KB by
-default). Each `thread_spawn` worker adds a 16 KB native stack, its own
-data stacks (`--worker-reserve` sets their size) and a copy of the globals
-it uses. In flash, the benchmark suite's image is 39 KB larger than C's
+default). Each `thread_spawn` worker adds a native stack (16 KB, or what
+`--worker-stack` gives it), its own data stacks (`--worker-reserve` sets
+their size) and a copy of the globals it uses. A program built with
+`--stack-report` prints how much of each stack it used. In flash, the benchmark suite's image is 39 KB larger than C's
 on the STM32H7 and 70 to 75 KB larger on the ESP32s. See
 [Sizing data stacks](getting-started.md#sizing-data-stacks).
 

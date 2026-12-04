@@ -339,9 +339,9 @@ were made on, the two ESP32 boards' GPIO4 pins are connected. The WROOM's
 first Goose run of the `pins` group
 (`20261204T194119Z-esp32-goose-4746101-pins`) was made while the S3,
 which had just finished the same group, still held its pin low: some
-edges came as little as 6 to 29 µs after the one before. The run in the tables was
-made with the S3's pin left as an input, and its edges are 1,000 to
-1,006 µs apart. Both runs are in `bench/results/`, and their wake times
+edges came as little as 6 to 29 µs after the one before. The run in the
+tables was made with the S3's pin left as an input, and its edges are
+1,000 to 1,006 µs apart. Both runs are in `bench/results/`, and their wake times
 agree: a median of 12 µs and a slowest of 19 or 20.
 
 ## Measurement
@@ -434,15 +434,21 @@ needs an ST-Link. To check a published number without a board:
 Saved files show the home directory as `~`. Nothing else in a console
 capture is changed.
 
-Three options narrow a run:
+These options narrow or vary a run:
 
-- `--only compute|threads|scaling|timers|pins|faults` runs one group of
+- `--only compute|threads|scaling|timers|pins|events|faults` runs one group of
   the Goose or C suite on fresh boots. A Goose run keeps the program it
   ran as `bench.goose`, and a C run the `bench_local.h` that named its
   group to `bench.c`.
   The report marks a group run's numbers with †. The `pins` group was
   added after every implementation's full run, so its numbers come from
   runs of that group alone.
+- `--prio-up N` runs the suite's main program N priorities above its
+  workers, and `--busy N` spins N workers beside `timer_busy` and
+  `pin_busy`, in Goose and C. `--only events` is the timers and the pins
+  together. A run with `--prio-up` or `--busy` needs a `--dir`: every
+  table here is priority 0 with one busy worker
+  ([Optimizations, section 11](optimizations.md#11-events-ahead-of-the-workers)).
 - `--label` names the run.
 - `--dir` saves the run in a subfolder of `bench/results/`, which the
   report doesn't read. The correctness investigation keeps its runs in

@@ -106,7 +106,9 @@ in your browser.
 
 `--reserve 32K` changes the size of each data stack (the default is 16K),
 and `--worker-reserve 4K` gives the data stacks of `thread_spawn` workers
-a size of their own.
+a size of their own. `--worker-stack 4K` does the same for a worker's
+native stack, and `--stack-report` prints how much of each stack a run
+used.
 `--data data/` gives the program files to `read_file`, and `--stdin
 input.txt` gives `read_line` its input. `--port COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same

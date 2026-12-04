@@ -19,6 +19,7 @@ holds the tables, generated from `results/`.
 | `results/` | every published run: raw console, samples, build log, configuration |
 | `results/dev/` | runs of earlier versions of the suite, made while writing it; not in the report |
 | `results/before/` | runs of main just before an [optimization](../docs/benchmarks/optimizations.md), where it had changed since the last published run; not in the report |
+| `results/priority/` | runs with `--prio-up` or `--busy`: the suite's main program above its workers' priority, or two busy workers ([Optimizations, section 11](../docs/benchmarks/optimizations.md#11-events-ahead-of-the-workers)); not in the report |
 | `results/correctness/` | runs for the [correctness issues](../docs/benchmarks/findings.md#correctness-issues-found-while-measuring) (`--dir correctness`); not in the report |
 
 ```bash

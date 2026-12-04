@@ -248,3 +248,59 @@ size is a multiple of 4K on the ESP32s and of 32 bytes on the H7. On a
 board with no PSRAM this is what decides how many workers fit: on the
 WROOM-32, four workers with 16 KB data stacks take 130 KB, and with 4 KB
 ones 82 KB.
+
+### A worker's native stack
+
+Beside its data stacks, each worker has a native stack: where the
+compiled code keeps its calls. It is 16 KB unless `--worker-stack` gives
+another size, at least 2K:
+
+```bash
+microgoose run main.goose --worker-reserve 4K --worker-stack 4K
+```
+
+On the WROOM-32 a waiting worker with 4 KB data stacks holds 21 KB as
+built and 8.8 KB with `--worker-stack 4K`, so 19 fit where 8 did.
+
+How much a worker needs depends on what it calls, not on its data. On the
+ESP32s a worker that does nothing used 0.7 to 0.9 KB of it, one that
+builds a text and prints it 1.1 to 1.3 KB, and one that writes a file and
+reads it back 3.1 to 3.3 KB.
+[Measure it](#measuring-stacks) before you choose, and leave room: a
+worker that runs past its native stack overwrites whatever lies below it.
+On the STM32H7 that faults at once, with `native call stack overflow`. On
+the ESP32s the board usually crashes on what was overwritten, and
+MicroGoose then says what it found:
+
+```text
+goose runtime error: native call stack overflow, most likely (a worker had 128 bytes of its native stack untouched when the board crashed; raise --worker-stack)
+```
+
+### Measuring stacks
+
+`--stack-report` builds a program that measures its own stacks. It prints
+the report when the program ends, and wherever the program calls
+`stack_report()`, which is how a program that never ends gets one:
+
+```text
+[microgoose] stack report: bytes used, of bytes reserved
+[microgoose]   main: native stack 1512 of 24576; data stacks 66 19 21 0 0 of 16384 each
+[microgoose]   workers: 5 started; in those that ended, native stack at most 3284 of 16384, a data stack at most 670 of 16384
+```
+
+- **main** is the main program: its native stack, and each of its data
+  stacks in the order the compiler numbered them.
+- **workers** has the fullest native stack and the fullest data stack
+  among the workers that have ended. A worker still running isn't counted
+  yet.
+
+Read `--reserve` off the largest of main's data stacks,
+`--worker-reserve` off the workers' data stack and `--worker-stack` off
+their native stack, each with room to spare: the report is what one run
+used, and another run can take a path that uses more.
+
+The measuring costs time: every data stack is filled with a pattern when
+it is reserved and read back when it is released, and a worker's native
+stack is read when the worker ends. Build without the option once the
+sizes are chosen. Without it, `stack_report()` prints the main program's
+native stack alone.

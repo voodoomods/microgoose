@@ -32,8 +32,10 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 - **WROOM-32:** no PSRAM and about 295 KB of free heap when a program
   starts. A program with many data stacks may need `--reserve 8K`. Goose's
   03_strings, with 16 stacks, does.
-  A program with several workers may need `--worker-reserve 4K`: each
-  worker takes a 16 KB native stack and its own data stacks. A data stack
+  A program with several workers may need `--worker-reserve 4K`, and
+  `--worker-stack 4K` where the workers' calls fit in it: each worker
+  takes a native stack, 16 KB as built, and its own data stacks
+  ([Sizing data stacks](getting-started.md#a-workers-native-stack)). A data stack
   is given while it leaves 8 KB free, or 64 KB in a networked program,
   where WiFi allocates as it runs.
 - **Three error lines at every WROOM-32 boot** are expected. The `esp32`
