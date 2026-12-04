@@ -1337,3 +1337,4 @@ uint32_t mg_random(void) { return esp_random(); }
 int32_t mg_free_heap(void) { return (int32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT); }
 int32_t mg_cpu_mhz(void) { return CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ; }
 int32_t mg_core_id(void) { return esp_cpu_get_core_id(); }
+void mg_stack_report(void) { mg_stack_report_print(); }

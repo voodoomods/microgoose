@@ -215,3 +215,6 @@ extern fn hw_random() -> u32 = "mg_random";
 extern fn free_heap() -> i32 = "mg_free_heap";
 extern fn cpu_mhz() -> i32 = "mg_cpu_mhz";
 extern fn core_id() -> i32 = "mg_core_id";
+// Prints how much of each stack the program has used so far. Data stacks
+// are measured only in a build with --stack-report.
+extern fn stack_report() = "mg_stack_report";

@@ -14,6 +14,9 @@ extern "C" {
 int mg_check_guards(void);
 /* Data stacks that waited for ESP-IDF to free finished workers (mg_alloc). */
 unsigned mg_stack_waits(void);
+void mg_stack_report_main(void *task);         /* the main program's task, for the stack report */
+void mg_stack_report_print(void);              /* mg_compat.c: each stack's use */
+extern const unsigned char mg_stack_report_on; /* the program's C: built with --stack-report */
 size_t mg_stack_bytes_reserved(void);
 void mg_stack_pool_reserve(size_t bytes);       /* before WiFi; see mg_compat.c */
 int mg_guard_for_watchpoint(int core, int wp, void **base, size_t *usable);
@@ -99,6 +102,7 @@ uint32_t mg_random(void);                       /* hardware RNG */
 int32_t mg_free_heap(void);
 int32_t mg_cpu_mhz(void);
 int32_t mg_core_id(void);
+void mg_stack_report(void);                    /* prints each stack's use (see --stack-report) */
 
 #ifdef __cplusplus
 }

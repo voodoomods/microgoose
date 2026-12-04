@@ -246,7 +246,11 @@ static void report_end(const char *how, int code) {
     s_ended = 1;
 }
 
+extern const unsigned char mg_stack_report_on;     /* the program's C: --stack-report */
+void mg_stack_report(void);
 void _exit(int code) {
+    if (mg_stack_report_on && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING && __get_IPSR() == 0)
+        mg_stack_report();
     report_end("exited", code);
     for (;;) __WFI();
 }
@@ -376,9 +380,35 @@ int nanosleep(const struct timespec *req, struct timespec *rem) {
 /* The first 14 data stacks get an MPU no-access region over their guard (the
    first stray store faults); any more get a canary, checked every 100 ms and
    at exit, as on the ESP32-S3. */
-typedef struct { uint8_t *base; uint8_t *guard; size_t usable; int region; } guard_t;
+typedef struct { uint8_t *base; uint8_t *guard; size_t usable; int region; void *owner; } guard_t;
 static guard_t s_guards[MAX_GUARDS];
 static int s_nguards;
+
+/* ---- the stack report (microgoose --stack-report) ---------------------------
+   The program's C says whether it was built with the option. With it, every
+   data stack is filled with a pattern when it is reserved, and how far each
+   was written is read back: when a worker ends, when the program ends, and
+   at stack_report(). Native stacks need no fill: FreeRTOS fills each task's
+   stack when it creates it (configUSE_TRACE_FACILITY). A worker's is read
+   as it ends, which the option turns on too; without it the report has the
+   main program's native stack alone. */
+#define STACK_FILL 0xC3u
+#define NATIVE_FILL 0xA5u           /* tasks.c's tskSTACK_FILL_BYTE */
+extern const unsigned char mg_stack_report_on;
+static void *s_main_task;
+static uint32_t s_wrk_started, s_wrk_data_max, s_wrk_data_size, s_wrk_native_max, s_wrk_native_size;
+
+/* A data stack grows up from its base; a native stack down to its lowest byte. */
+static uint32_t data_written(const uint8_t *base, size_t usable) {
+    size_t n = usable;
+    while (n && base[n - 1] == STACK_FILL) n--;
+    return (uint32_t)n;
+}
+static uint32_t native_used(const uint8_t *lo, size_t bytes) {
+    size_t n = 0;
+    while (n < bytes && lo[n] == NATIVE_FILL) n++;
+    return (uint32_t)(bytes - n);
+}
 
 static void mpu_set(uint32_t region, uint32_t addr, int enable) {
     MPU->RNR = region;
@@ -409,9 +439,10 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     if (!(flags & MAP_ANONYMOUS) || (flags & MAP_FIXED)) { errno = ENOTSUP; return MAP_FAILED; }
     uint8_t *p = memalign(GUARD_BYTES, len);   /* len = usable + GS_STACK_GAP (32) */
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    if (mg_stack_report_on) memset(p, STACK_FILL, len);
     uint32_t k = crit_enter();
     if (s_nguards < MAX_GUARDS)
-        s_guards[s_nguards++] = (guard_t){ p, NULL, len, -1 };
+        s_guards[s_nguards++] = (guard_t){ p, NULL, len, -1, xTaskGetCurrentTaskHandle() };
     crit_exit(k);
     return p;
 }
@@ -442,15 +473,24 @@ int mprotect(void *addr, size_t len, int prot) {
 
 int munmap(void *addr, size_t len) {
     (void)len;
+    guard_t gone = {0};
     uint32_t k = crit_enter();
     for (int i = 0; i < s_nguards; i++) {
         if (s_guards[i].base == addr) {
             if (s_guards[i].region >= 0) mpu_set((uint32_t)s_guards[i].region, 0, 0);
+            gone = s_guards[i];
             s_guards[i] = s_guards[--s_nguards];
             break;
         }
     }
     crit_exit(k);
+    if (mg_stack_report_on && gone.base && gone.owner != s_main_task) {    /* a worker's, as it ends */
+        uint32_t w = data_written(gone.base, gone.usable);
+        k = crit_enter();
+        if (w > s_wrk_data_max) s_wrk_data_max = w;
+        if (gone.usable > s_wrk_data_size) s_wrk_data_size = (uint32_t)gone.usable;
+        crit_exit(k);
+    }
     free(addr);
     return 0;
 }
@@ -878,6 +918,7 @@ typedef struct worker {
     TaskHandle_t task;
     StaticTask_t tcb;
     StackType_t *stack;
+    size_t bytes;               /* of native stack */
     void *(*fn)(void *);
     void *arg;
     volatile int done;
@@ -912,6 +953,14 @@ static void reap_workers(void) {
 static void worker_main(void *p) {
     worker_t *w = p;
     w->fn(w->arg);
+    if (mg_stack_report_on) {
+        /* its lowest GUARD_BYTES may be an MPU guard: a read there faults */
+        uint32_t used = native_used((const uint8_t *)w->stack + GUARD_BYTES, w->bytes - GUARD_BYTES);
+        taskENTER_CRITICAL();
+        if (used > s_wrk_native_max) s_wrk_native_max = used;
+        if (w->bytes > s_wrk_native_size) s_wrk_native_size = (uint32_t)w->bytes;
+        taskEXIT_CRITICAL();
+    }
     emutls_free();
     native_guard_drop(w);
     __atomic_sub_fetch(&s_workers, 1, __ATOMIC_SEQ_CST);
@@ -930,6 +979,8 @@ int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), v
     worker_t *w = calloc(1, sizeof *w);
     StackType_t *stack = memalign(GUARD_BYTES, bytes);
     if (!w || !stack) { free(w); free(stack); return EAGAIN; }
+    s_wrk_started++;
+    w->bytes = bytes;
     w->stack = stack;
     w->fn = fn;
     w->arg = arg;
@@ -2380,6 +2431,46 @@ int32_t mg_free_heap(void) {
 int32_t mg_cpu_mhz(void) { return (int32_t)(SystemCoreClock / 1000000u); }
 int32_t mg_core_id(void) { return 0; }
 
+void mg_stack_report(void) {
+    /* The main program's data stacks last as long as it does, so they are
+       read outside the critical section. A worker's are counted as it ends. */
+    static guard_t snap[MAX_GUARDS];
+    int n = 0;
+    uint32_t k = crit_enter();
+    for (int i = 0; i < s_nguards; i++)
+        if (s_guards[i].owner == s_main_task) snap[n++] = s_guards[i];
+    uint32_t started = s_wrk_started, native = s_wrk_native_max, nsize = s_wrk_native_size;
+    uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
+    crit_exit(k);
+    printf("[microgoose] stack report: bytes used, of bytes reserved\n");
+    printf("[microgoose]   main: native stack %u of %u",
+           (unsigned)native_used((const uint8_t *)PSP_STACK_LO, PSP_STACK_HI - PSP_STACK_LO),
+           (unsigned)(PSP_STACK_HI - PSP_STACK_LO));
+    if (mg_stack_report_on) {
+        uint32_t size = 0;
+        printf("; data stacks");
+        for (int i = 0; i < n; i++) {
+            printf(" %u", (unsigned)data_written(snap[i].base, snap[i].usable));
+            if (snap[i].usable > size) size = (uint32_t)snap[i].usable;
+        }
+        printf(" of %u each", (unsigned)size);
+    }
+    printf("\n");
+    if (started) {
+        printf("[microgoose]   workers: %u started", (unsigned)started);
+        if (nsize) {
+            printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
+                   (unsigned)nsize);
+            if (mg_stack_report_on && dsize)
+                printf(", a data stack at most %u of %u", (unsigned)data, (unsigned)dsize);
+        }
+        printf("\n");
+    }
+    if (!mg_stack_report_on)
+        printf("[microgoose]   workers and data stacks aren't measured: build with --stack-report\n");
+    fflush(stdout);
+}
+
 /* ======================================================================
    Boot
    ====================================================================== */
@@ -2418,7 +2509,9 @@ static int clock_400mhz(void) {
 static void goose_task(void *arg) {
     (void)arg;
     static char *argv[] = { "goose", NULL };
+    s_main_task = xTaskGetCurrentTaskHandle();
     int code = goose_main(1, argv);
+    if (mg_stack_report_on) mg_stack_report();      /* a main() that returns; _exit has its own */
     report_end("exited", code);
     for (;;) __WFI();
 }

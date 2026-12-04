@@ -21,6 +21,7 @@ examples:
   microgoose vscode main.goose --target h7   VS Code tasks and settings for its folder
   microgoose build main.goose --reserve 64K  bigger data stacks
   microgoose build main.goose --worker-reserve 4K  smaller ones for its workers
+  microgoose build main.goose --worker-stack 4K    a smaller native stack for each worker
   microgoose run main.goose --data data      files the program can read_file
   microgoose wifi MyNetwork                  save the WiFi network for `import net;`
   microgoose run main.goose --ota            send it over WiFi to a networked board
@@ -135,6 +136,11 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--worker-reserve", default=None, metavar="SIZE",
                            help="bytes per data stack of a thread_spawn worker "
                                 "(default: as --reserve)")
+            p.add_argument("--worker-stack", default=None, metavar="SIZE",
+                           help="bytes of native stack for a thread_spawn worker (default 16K)")
+            p.add_argument("--stack-report", action="store_true",
+                           help="measure each stack's use and print it when the program ends "
+                                "(and at stack_report())")
             p.add_argument("--debug", action="store_true", help="Goose range and overflow checks on")
             p.add_argument("--data", action="append", default=[], metavar="PATH",
                            help="a file or folder for the board's file tree (repeatable); "
@@ -271,7 +277,9 @@ def main(argv=None) -> None:
         core.emit(a.src.resolve(), core.parse_size(a.reserve), a.debug, a.target,
                   data=a.data, stdin=a.stdin, includes=a.include, net=a.net, name=a.name,
                   over_wifi=a.ota,
-                  worker_reserve=core.parse_size(a.worker_reserve) if a.worker_reserve else 0)
+                  worker_reserve=core.parse_size(a.worker_reserve) if a.worker_reserve else 0,
+                  worker_stack=core.parse_size(a.worker_stack) if a.worker_stack else 0,
+                  stack_report=a.stack_report)
         core.pio(a.target)
     if a.cmd == "build":
         return

@@ -15,6 +15,10 @@
        the first write past the end of a data stack traps immediately;
      - mg_check_guards() re-verifies every canary (called periodically and
        when a program ends), catching overflows the watchpoints didn't cover.
+
+   A program built with --stack-report has each data stack filled with a
+   pattern when it is reserved, so how far it was written can be read back:
+   mg_stack_report_print() prints that, and each native stack's fullest.
 */
 #include <errno.h>
 #include <pthread.h>
@@ -45,6 +49,7 @@ typedef struct {
     size_t usable;
     int wp;            /* watchpoint number, or -1 */
     int core;
+    TaskHandle_t owner;    /* the task that reserved it: the main program's, or a worker's */
 } mg_guard_t;
 
 static mg_guard_t s_guards[MG_MAX_GUARDS];
@@ -101,6 +106,89 @@ void mg_stack_pool_reserve(size_t bytes) {
 
 static int in_pool(const void *p) {
     return s_pool && (const uint8_t *)p >= s_pool && (const uint8_t *)p < s_pool + s_pool_size;
+}
+
+/* ---- the stack report (microgoose --stack-report) ---------------------------
+   The program's C says whether it was built with the option. With it, a
+   data stack costs a fill when it is reserved and a read when it is
+   released, and a worker's native stack a read when the worker ends (as
+   long as the part it never used: about 250 us for 16 KB), so it is off
+   unless asked for. Native stacks need no fill: FreeRTOS fills each task's
+   stack when it creates it. Without the option the report has the main
+   program's native stack alone. */
+#define MG_FILL 0xC3u
+extern const unsigned char mg_stack_report_on;
+extern const unsigned long long mg_worker_stack;      /* --worker-stack, or 0 */
+static TaskHandle_t s_main_task;
+static uint32_t s_wrk_started;
+static uint32_t s_wrk_data_max, s_wrk_data_size, s_wrk_native_max;
+
+void mg_stack_report_main(void *task) { s_main_task = (TaskHandle_t)task; }
+
+static uint32_t mg_native_size(int worker) {
+    if (!worker) return CONFIG_MICROGOOSE_TASK_STACK;
+    return mg_worker_stack ? (uint32_t)mg_worker_stack : CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT;
+}
+
+/* How far a data stack was written: it grows up from its base. */
+static uint32_t mg_data_written(const uint8_t *base, size_t usable) {
+    size_t n = usable;
+    while (n && base[n - 1] == MG_FILL) n--;
+    return (uint32_t)n;
+}
+
+/* A worker's stack as it is released, on the worker's own thread. */
+static void mg_report_release(const mg_guard_t *g) {
+    if (!mg_stack_report_on || g->owner == s_main_task) return;
+    uint32_t written = mg_data_written(g->base, g->usable);
+    uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+    uint32_t size = mg_native_size(1), used = left < size ? size - left : size;
+    taskENTER_CRITICAL(&s_lock);
+    if (written > s_wrk_data_max) s_wrk_data_max = written;
+    if (g->usable > s_wrk_data_size) s_wrk_data_size = (uint32_t)g->usable;
+    if (used > s_wrk_native_max) s_wrk_native_max = used;
+    taskEXIT_CRITICAL(&s_lock);
+}
+
+void mg_stack_report_print(void) {
+    if (!s_main_task) return;
+    uint32_t msize = mg_native_size(0), mleft = (uint32_t)uxTaskGetStackHighWaterMark(s_main_task);
+    printf("[microgoose] stack report: bytes used, of bytes reserved\n");
+    printf("[microgoose]   main: native stack %u of %u", (unsigned)(msize - mleft), (unsigned)msize);
+    /* The main program's data stacks last as long as it does, so they are
+       read outside the lock. A worker's are counted when it releases them. */
+    static mg_guard_t snap[MG_MAX_GUARDS];
+    int n = 0;
+    taskENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_nguards; i++)
+        if (s_guards[i].owner == s_main_task) snap[n++] = s_guards[i];
+    uint32_t started = s_wrk_started, native = s_wrk_native_max;
+    uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
+    taskEXIT_CRITICAL(&s_lock);
+    if (mg_stack_report_on) {
+        uint32_t size = 0;
+        printf("; data stacks");
+        for (int i = 0; i < n; i++) {
+            printf(" %u", (unsigned)mg_data_written(snap[i].base, snap[i].usable));
+            if (snap[i].usable > size) size = (uint32_t)snap[i].usable;
+        }
+        printf(" of %u each\n", (unsigned)size);
+    } else {
+        printf("\n");
+    }
+    if (started) {
+        printf("[microgoose]   workers: %u started", (unsigned)started);
+        if (native) {
+            printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
+                   (unsigned)mg_native_size(1));
+            if (mg_stack_report_on && dsize)
+                printf(", a data stack at most %u of %u", (unsigned)data, (unsigned)dsize);
+        }
+        printf("\n");
+    }
+    if (!mg_stack_report_on)
+        printf("[microgoose]   workers and data stacks aren't measured: build with --stack-report\n");
+    fflush(stdout);
 }
 
 static uint8_t *mg_alloc_internal(size_t want) {
@@ -188,6 +276,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
             r = __real_pthread_create(t, attr, fn, arg);
         }
     }
+    if (!r && s_main_task) s_wrk_started++;     /* for the stack report; the program's threads only */
     return r;
 }
 
@@ -202,10 +291,12 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     size_t want = len;
     uint8_t *p = mg_alloc(want);
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    if (mg_stack_report_on) memset(p, MG_FILL, want);
     taskENTER_CRITICAL(&s_lock);
     if (s_nguards < MG_MAX_GUARDS) {
         mg_guard_t *g = &s_guards[s_nguards++];
         g->base = p; g->guard = NULL; g->usable = len; g->wp = -1; g->core = -1;
+        g->owner = xTaskGetCurrentTaskHandle();
     }
     s_bytes_reserved += want;
     taskEXIT_CRITICAL(&s_lock);
@@ -273,6 +364,7 @@ int munmap(void *addr, size_t len) {
         esp_cpu_clear_watchpoint(copy.wp);
         s_wp_used[copy.core][copy.wp] = 0;
     }
+    if (copy.base) mg_report_release(&copy);
     if (!in_pool(addr)) heap_caps_free(addr);   /* pool regions live as long as the program */
     return 0;
 }

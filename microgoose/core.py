@@ -108,6 +108,13 @@ def run(cmd, **kw):
     return r
 
 
+# A worker's native stack: what both ports give it (sdkconfig.defaults'
+# CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT, mg_h7.c's WORKER_STACK), and the
+# least --worker-stack takes.
+WORKER_STACK = 16 * 1024
+WORKER_STACK_MIN = 2 * 1024
+
+
 def parse_size(s: str) -> int:
     m = re.fullmatch(r"(\d+)([KkMm]?)", s)
     if not m:
@@ -540,6 +547,37 @@ def worker_stacks(c: str) -> str:
     return WORKER_MARK + c
 
 
+NATIVE_MARK = "/* microgoose: worker-stack applied */\n"
+NATIVE_AT = "            if (!failed) failed = pthread_create(&handle, &attr, gs_thread_main, t);\n"
+NATIVE_SIZE = ("#ifdef MICROGOOSE\n"
+               "            if (!failed) {\n"
+               "                /* A worker's native stack, or 0 for the board's own size: the\n"
+               "                   program's C defines it (microgoose --worker-stack). */\n"
+               "                extern const unsigned long long mg_worker_stack;\n"
+               "                if (mg_worker_stack)\n"
+               "                    failed = pthread_attr_setstacksize(&attr, (size_t)mg_worker_stack);\n"
+               "            }\n"
+               "#endif\n")
+
+
+def worker_native_stack(c: str) -> str:
+    """Let a worker's native stack have a size the program's build names.
+
+    The runtime starts every worker with pthread's default attributes, and a
+    board gives that 16 KB: what a deep call chain in any worker has to fit.
+    The benchmark suite's workers used 1.8 KB of it at most
+    (docs/benchmarks/optimizations.md, section 9). Where a program is built
+    with --worker-stack, each worker is started with that size instead. Both
+    ports' pthread_create take the attribute; neither checks the size beyond
+    its own minimum, so emit() does. Only a board's build sees it.
+    """
+    if NATIVE_MARK in c[:800]:
+        return c
+    if c.count(NATIVE_AT) != 1:
+        sys.exit("worker_native_stack: the runtime's thread start was not where expected")
+    return NATIVE_MARK + c.replace(NATIVE_AT, NATIVE_SIZE + NATIVE_AT)
+
+
 SUMS_MARK = "/* microgoose: plain-sums applied */\n"
 SUMS_BLOCK = re.compile(
     r"^( *)/\* loop shape: sum terms in blocks of (\d+) \*/\n\1while \((.+)\) \{$", re.M)
@@ -614,12 +652,16 @@ def name_users_files(c: str, shown_as: dict[str, str]) -> str:
 
 def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
                      includes: tuple[str, ...] = (), worker_reserve: int = 0,
-                     shown_as: dict[str, str] | None = None) -> str:
+                     shown_as: dict[str, str] | None = None, worker_stack: int = 0,
+                     stack_report: bool = False) -> str:
     """Compile a staged Goose program to C with MicroGoose's fixes; returns the
     C as the compiler wrote it (before the fixes), for reporting. `includes`
     are C headers (beside the program) that the generated C #includes, for
     the C functions its `extern fn`s bind. `worker_reserve` is what each data
-    stack of a worker reserves, 0 for `reserve` (worker_stacks). `shown_as`
+    stack of a worker reserves, 0 for `reserve` (worker_stacks), and
+    `worker_stack` a worker's native stack, 0 for the board's size
+    (worker_native_stack). `stack_report`: the port measures each data
+    stack's use (mg_stack_report). `shown_as`
     maps staged files' paths to the names the compiler's errors and warnings
     should give them: the user's own files, not the copies in build/stage."""
     flags = ["--debug"] if debug else ["-O2"]
@@ -648,7 +690,11 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     define = f"#define GS_STACK_RESERVE {reserve}ull\n"
     text = text.replace(define, define + "#ifdef MICROGOOSE\n"
                         f"const unsigned long long mg_worker_reserve = {worker_reserve}ull;"
-                        "   /* --worker-reserve; 0: as above */\n#endif\n", 1)
+                        "   /* --worker-reserve; 0: as above */\n"
+                        f"const unsigned long long mg_worker_stack = {worker_stack}ull;"
+                        "   /* --worker-stack; 0: the board's size */\n"
+                        f"const unsigned char mg_stack_report_on = {int(stack_report)};"
+                        "   /* --stack-report */\n#endif\n", 1)
     out.write_text(text, encoding="utf-8")
     return c
 
@@ -657,13 +703,14 @@ def generate_runtime(dst: Path, version: str | None = None) -> None:
     """Write the fixed runtime to dst, unless it is already there for `version`."""
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
     if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK,
-                                                                QNODE_MARK, WORKER_MARK)):
+                                                                QNODE_MARK, WORKER_MARK,
+                                                                NATIVE_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
     c = dst.read_text(encoding="utf-8")
-    dst.write_text(worker_stacks(own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True)),
-                   encoding="utf-8")
+    dst.write_text(worker_native_stack(worker_stacks(
+        own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True))), encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
@@ -952,11 +999,14 @@ def main_stack_bytes(c: str, reserve: int) -> int:
 
 def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
          stdin: Path | None = None, includes=(), net: bool = False,
-         name: str | None = None, over_wifi: bool = False, worker_reserve: int = 0) -> None:
+         name: str | None = None, over_wifi: bool = False, worker_reserve: int = 0,
+         worker_stack: int = 0, stack_report: bool = False) -> None:
     """Write the target's C for `src`. `over_wifi`: the image will be sent
     to the board over WiFi (--ota), so it carries no WiFi settings.
     `worker_reserve`: what each data stack of a worker reserves, 0 for
-    `reserve`."""
+    `reserve`. `worker_stack`: a worker's native stack, 0 for the board's
+    size (WORKER_STACK). `stack_report`: the build measures each data
+    stack's use, for the report at the program's end and at stack_report()."""
     if not src.is_file():
         sys.exit(f"no such Goose program: {src}")
     # A region is whole pages of the runtime's: 4 KB where the system names
@@ -966,6 +1016,9 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
         sys.exit(f"--worker-reserve: {target} takes data stacks in multiples of "
                  f"{page // 1024}K" if page >= 1024 else
                  f"--worker-reserve: {target} takes data stacks in multiples of {page} bytes")
+    if worker_stack and (worker_stack < WORKER_STACK_MIN or worker_stack % 16):
+        sys.exit(f"--worker-stack: at least {WORKER_STACK_MIN // 1024}K, in multiples of 16 bytes "
+                 f"(without it a worker's native stack is {WORKER_STACK // 1024}K)")
     sync_workspace()
     proj = TARGETS[target]["project"]
     headers = []
@@ -996,7 +1049,8 @@ def emit(src: Path, reserve: int, debug: bool, target: str = "s3", data=(),
         for staged_name in (str(STAGE / f.name), (STAGE / f.name).as_posix()):
             shown_as[staged_name] = shown_path(f)
     c = generate_program(staged, proj / "src/app.c", reserve, debug,
-                         tuple(hp.name for hp in headers), worker_reserve, shown_as)
+                         tuple(hp.name for hp in headers), worker_reserve, shown_as, worker_stack,
+                         stack_report)
     if proj == FW:
         write_config(proj / "src/mg_config.c", networked, hostname, src.name, over_wifi,
                      main_stack_bytes(c, reserve))

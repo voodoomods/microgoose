@@ -141,6 +141,8 @@ LEDs and a button, then a knob, a dimmer and a servo.
 | `--port COM7` | the ESP32 board's serial port, when MicroGoose finds none or several (see [Choosing the serial port](#choosing-the-serial-port)) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
 | `--worker-reserve 4K` | bytes per data stack of a `thread_spawn` worker; without it, a worker's take `--reserve` too (see [Sizing data stacks](#sizing-data-stacks)) |
+| `--worker-stack 4K` | bytes of native stack for a `thread_spawn` worker; without it, 16 KB (see [A worker's native stack](#a-workers-native-stack)) |
+| `--stack-report` | measure how much of each stack the program uses, and print it when the program ends and at `stack_report()` (see [Measuring stacks](#measuring-stacks)) |
 | `--debug` | Goose's own range and overflow checks on |
 | `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
