@@ -394,12 +394,19 @@ static void reporter_task(void *arg) {
     for (;;) __wfi();
 }
 
+/* The watchdog's scratch[4] as watchdog_enable left it (main). A restart
+   asked for over USB (picotool reboot, through the SDK's reset interface)
+   is watchdog_reboot, which changes it and sets a short countdown: from
+   then on the tick leaves the watchdog alone, or each tick would load the
+   countdown again and the board would never restart. */
+static uint32_t s_wd_mine;
+
 /* The canaries, every 100 ms: the program is interrupted here, so its stacks
    hold still for the check. */
 void vApplicationTickHook(void) {
     /* The watchdog (main): fed while ticks come, which they don't while the
        CPU is stuck in a handler, or locked up. */
-    watchdog_update();
+    if (watchdog_hw->scratch[4] == s_wd_mine) watchdog_update();
     BaseType_t woken = pdFALSE;
     if (s_overflow_seen && s_reporter) {        /* vApplicationStackOverflowHook */
         s_overflow_seen = 0;
@@ -711,6 +718,7 @@ int main(void) {
     xTaskCreate(reporter_task, "fault", 512, NULL, configMAX_PRIORITIES - 1, &s_reporter);
     /* Restarts the board if no tick feeds it for 2 s (vApplicationTickHook). */
     watchdog_enable(2000, true);
+    s_wd_mine = watchdog_hw->scratch[4];
     vTaskStartScheduler();
     return 0;
 }
