@@ -24,6 +24,7 @@
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/i2c.h"
+#include "hardware/pio.h"
 #include "hardware/irq.h"
 #include "hardware/pwm.h"
 #include "hardware/spi.h"
@@ -193,10 +194,233 @@ static void pin_release(int32_t pin) {
     if (pin >= 0) mg_pin_input(pin, 0);
 }
 
-/* No WS2812 on this board. The green LED is on the WiFi chip, which this
-   port doesn't drive yet. */
-void mg_rgb_init(int32_t pin) { (void)pin; }
-void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
+/* ---- LED strips (WS2812 and the like) via PIO ----------------------------
+   A state machine per strip, running four instructions assembled here with
+   the strip's delays:
+       0: out x, 1     side 0 [T3-1]   low: the end of the bit before
+       1: jmp !x, 3    side 1 [T1-1]   high: every bit
+       2: jmp 0        side 1 [T2-1]   a 1 stays high
+       3: nop          side 0 [T2-1]   a 0 goes low
+   so a 0 is high for T1 cycles and a 1 for T1 + T2, and a bit takes
+   T1 + T2 + T3. With no data, `out` stalls with the pin low. The clock
+   divider and T1..T3 (1 to 16 cycles each) are the closest fit to the asked
+   times. DMA feeds it bytes: a byte written to the FIFO arrives four times
+   over, and the state machine shifts out the top 8 bits, MSB first. */
+#define LEDS_MAX 4
+typedef struct {
+    PIO pio; uint sm, offset;
+    pio_program_t prog;
+    uint16_t code[4];
+    uint32_t div256;                /* the clock divider, 16.8 */
+    uint8_t *buf;
+    int32_t count, pin, reset_us, bit_ns;
+    uint64_t ready_us;              /* the reset time is over */
+} strip_t;
+static strip_t s_strip[LEDS_MAX];
+static int s_rgb = -1;
+
+static int leds_times_ok(int32_t t0h, int32_t t1h, int32_t bit, int32_t reset_us) {
+    return t0h >= 100 && t1h - t0h >= 100 && bit - t1h >= 100 && bit <= 1000000
+        && reset_us >= 0 && reset_us <= 1000000;
+}
+static int64_t abs64(int64_t v) { return v < 0 ? -v : v; }
+
+/* The best cycle count per bit (3 to 48) for the asked times: its program
+   and divider in `s`. False when none comes within 10% of each time. */
+static int leds_fit(strip_t *s, int32_t t0h, int32_t t1h, int32_t bit) {
+    uint64_t sys = clock_get_hz(clk_sys);
+    int64_t best = -1;
+    uint32_t t1b = 0, t2b = 0, t3b = 0, divb = 0;
+    for (uint64_t n = 3; n <= 48; n++) {
+        uint64_t div256 = ((uint64_t)bit * sys * 256 + n * 500000000u) / (n * 1000000000u);
+        if (div256 < 256 || div256 > 0xFFFFFFu) continue;
+        uint64_t c = div256 * 1000000000u * 256 / sys;     /* ns x 65536 per cycle */
+        int64_t a = (int64_t)(((uint64_t)t0h * 65536 + c / 2) / c);
+        int64_t ab = (int64_t)(((uint64_t)t1h * 65536 + c / 2) / c);
+        int64_t t1 = a, t2 = ab - a, t3 = (int64_t)n - ab;
+        if (t1 < 1 || t2 < 1 || t3 < 1 || t1 > 16 || t2 > 16 || t3 > 16) continue;
+        /* the worst error, in parts per million of its time */
+        int64_t e0 = abs64(a * (int64_t)c - (int64_t)t0h * 65536) * 1000000 / ((int64_t)t0h * 65536);
+        int64_t e1 = abs64(ab * (int64_t)c - (int64_t)t1h * 65536) * 1000000 / ((int64_t)t1h * 65536);
+        int64_t eb = abs64((int64_t)(n * c) - (int64_t)bit * 65536) * 1000000 / ((int64_t)bit * 65536);
+        int64_t e = e0 > e1 ? e0 : e1;
+        if (eb > e) e = eb;
+        if (best < 0 || e < best) {
+            best = e;
+            t1b = (uint32_t)t1; t2b = (uint32_t)t2; t3b = (uint32_t)t3; divb = (uint32_t)div256;
+        }
+    }
+    if (best < 0 || best > 100000) return 0;
+    s->code[0] = (uint16_t)(pio_encode_out(pio_x, 1) | pio_encode_sideset(1, 0) | pio_encode_delay(t3b - 1));
+    s->code[1] = (uint16_t)(pio_encode_jmp_not_x(3) | pio_encode_sideset(1, 1) | pio_encode_delay(t1b - 1));
+    s->code[2] = (uint16_t)(pio_encode_jmp(0) | pio_encode_sideset(1, 1) | pio_encode_delay(t2b - 1));
+    s->code[3] = (uint16_t)(pio_encode_nop() | pio_encode_sideset(1, 0) | pio_encode_delay(t2b - 1));
+    s->div256 = divb;
+    s->bit_ns = bit;
+    return 1;
+}
+
+/* (Re)starts the state machine on the program at s->offset. */
+static void leds_sm_start(strip_t *s) {
+    pio_sm_set_enabled(s->pio, s->sm, false);
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, s->offset, s->offset + 3);
+    sm_config_set_sideset(&c, 1, false, false);
+    sm_config_set_sideset_pins(&c, (uint)s->pin);
+    sm_config_set_out_shift(&c, false, true, 8);            /* MSB first, a byte per pull */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv_int_frac8(&c, s->div256 >> 8, (uint8_t)(s->div256 & 0xFF));
+    pio_sm_init(s->pio, s->sm, s->offset, &c);
+    pio_sm_set_enabled(s->pio, s->sm, true);
+}
+
+static strip_t *strip_at(int32_t n) {
+    return n >= 0 && n < LEDS_MAX && s_strip[n].buf ? &s_strip[n] : NULL;
+}
+
+static void strip_free(strip_t *s) {
+    pio_sm_set_enabled(s->pio, s->sm, false);
+    pio_remove_program_and_unclaim_sm(&s->prog, s->pio, s->sm, s->offset);
+    free(s->buf);
+    int32_t pin = s->pin;
+    *s = (strip_t){ 0 };
+    mg_pin_write(pin, 0);
+    mg_pin_output(pin);
+}
+
+int32_t mg_leds_open(int32_t pin, int32_t count) {
+    HAL_GUARD();
+    if (!pin_ok(pin) || count < 1 || count > 65535) return -1;
+    for (int n = 0; n < LEDS_MAX; n++)                  /* the same pin again: open it anew */
+        if (s_strip[n].buf && s_strip[n].pin == pin) { strip_free(&s_strip[n]); if (s_rgb == n) s_rgb = -1; }
+    for (int n = 0; n < LEDS_MAX; n++) {
+        strip_t *s = &s_strip[n];
+        if (s->buf) continue;
+        s->pin = pin;
+        if (!leds_fit(s, 350, 700, 1250)) return -1;
+        s->prog = (pio_program_t){ .instructions = s->code, .length = 4, .origin = -1 };
+        uint8_t *buf = calloc((size_t)count, 3);
+        if (!buf) return -1;
+        if (!pio_claim_free_sm_and_add_program_for_gpio_range(&s->prog, &s->pio, &s->sm, &s->offset,
+                                                              (uint)pin, 1, true)) {
+            free(buf);
+            *s = (strip_t){ 0 };
+            return -1;
+        }
+        s->buf = buf;
+        s->count = count;
+        s->reset_us = 300;
+        s->ready_us = 0;
+        pio_sm_set_pins_with_mask(s->pio, s->sm, 0, 1u << pin);
+        pio_sm_set_consecutive_pindirs(s->pio, s->sm, (uint)pin, 1, true);
+        pio_gpio_init(s->pio, (uint)pin);
+        leds_sm_start(s);
+        return n;
+    }
+    return -1;
+}
+
+static uint8_t byte_of(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+uint8_t mg_leds_set(int32_t strip, int32_t i, int32_t r, int32_t g, int32_t b) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s || i < 0 || i >= s->count) return 0;
+    uint8_t *p = s->buf + 3 * i;
+    p[0] = byte_of(g); p[1] = byte_of(r); p[2] = byte_of(b);
+    return 1;
+}
+
+static uint8_t leds_send(strip_t *s, const uint8_t *data, uint32_t len) {
+    pause_until(s->ready_us);
+    uint64_t bits_us = ((uint64_t)len * 8 + 16) * (uint64_t)s->bit_ns / 1000u;
+    uint64_t limit = time_us_64() + 2 * bits_us + 100000;
+    uint32_t stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + s->sm);
+    int ok = 1;
+    if (len) {
+        int dch = dma_claim_unused_channel(false);
+        if (dch < 0) return 0;
+        dma_channel_config c = dma_channel_get_default_config((uint)dch);
+        channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
+        channel_config_set_read_increment(&c, true);
+        channel_config_set_write_increment(&c, false);
+        channel_config_set_dreq(&c, pio_get_dreq(s->pio, s->sm, true));
+        dma_channel_configure((uint)dch, &c, &s->pio->txf[s->sm], data, len, true);
+        while (dma_channel_is_busy((uint)dch)) {
+            uint64_t now = time_us_64();
+            if (now > limit) { ok = 0; break; }
+            if (bits_us > 4000) pause_until(now + 1000);
+        }
+        if (!ok) dma_channel_abort((uint)dch);
+        dma_channel_unclaim((uint)dch);
+        /* All of it is in the FIFO now: the state machine stalls at `out`
+           once the last bit is out, and sets TXSTALL for as long as it
+           stalls, so clearing the flag here can't lose it. */
+        s->pio->fdebug = stall;
+        while (ok && !(s->pio->fdebug & stall)) {
+            uint64_t now = time_us_64();
+            if (now > limit) ok = 0;
+            else if ((uint64_t)s->bit_ns * 72 > 4000000u) pause_until(now + 1000);
+        }
+        if (!ok) {                                  /* drop what's left: the pin goes low */
+            pio_sm_clear_fifos(s->pio, s->sm);
+            leds_sm_start(s);
+        }
+    }
+    s->ready_us = time_us_64() + (uint64_t)s->reset_us;
+    return (uint8_t)ok;
+}
+
+uint8_t mg_leds_show(int32_t strip) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    return s ? leds_send(s, s->buf, 3u * (uint32_t)s->count) : 0;
+}
+
+uint8_t mg_leds_write(int32_t strip, mg_sl_u8 data) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s || data.len < 0 || data.len > 0x0FFFFFFF) return 0;
+    return leds_send(s, data.data, (uint32_t)data.len);
+}
+
+uint8_t mg_leds_timing(int32_t strip, int32_t t0h_ns, int32_t t1h_ns, int32_t bit_ns, int32_t reset_us) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s || !leds_times_ok(t0h_ns, t1h_ns, bit_ns, reset_us)) return 0;
+    strip_t try = *s;
+    if (!leds_fit(&try, t0h_ns, t1h_ns, bit_ns)) return 0;
+    pio_sm_set_enabled(s->pio, s->sm, false);
+    for (int k = 0; k < 4; k++) {                   /* jumps are to the program's own offset */
+        uint16_t op = try.code[k];
+        s->code[k] = op;
+        s->pio->instr_mem[s->offset + k] = (op & 0xE000u) == 0 ? op + s->offset : op;
+    }
+    s->div256 = try.div256;
+    s->bit_ns = try.bit_ns;
+    s->reset_us = reset_us;
+    leds_sm_start(s);
+    return 1;
+}
+
+void mg_leds_close(int32_t strip) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s) return;
+    strip_free(s);
+    if (s_rgb == strip) s_rgb = -1;
+}
+
+void mg_rgb_init(int32_t pin) {
+    if (s_rgb >= 0) mg_leds_close(s_rgb);
+    s_rgb = mg_leds_open(pin, 1);
+}
+
+void mg_rgb(int32_t r, int32_t g, int32_t b) {
+    if (s_rgb < 0) return;
+    mg_leds_set(s_rgb, 0, r, g, b);
+    mg_leds_show(s_rgb);
+}
 
 /* ======================================================================
    ADC: GPIO26-28 (channels 0-2), 12 bits, against the 3.3 V supply
