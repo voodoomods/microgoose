@@ -56,7 +56,7 @@ STM32Cube and FreeRTOS on the STM32H7.
   (which the RP2350 lacks) on the Pico 2 W; WiFi, HTTPS, MQTT, sockets,
   signed OTA updates, SSH and SFTP on the ESP32s.
 - **Verified on every change.** CI builds every target and runs the samples
-  on emulated chips (QEMU and Renode), diffed against the PC.
+  on emulated chips (QEMU, Renode and picoem), diffed against the PC.
 
 ## Install
 
@@ -116,7 +116,8 @@ used.
 input.txt` gives `read_line` its input. `--port COM5` picks the serial
 port when there is more than one. With no board, `--emulate` runs the same
 firmware in an emulator of the chip, which you install: Espressif's QEMU
-for the ESP32s, [Renode](https://renode.io) for the H7
+for the ESP32s, [Renode](https://renode.io) for the H7, picoem, built from
+source, for the Pico 2 W
 ([what each can run](https://microgoose.dev/boards/#no-board-emulators)). To watch the pins as well,
 `microgoose velxio` builds for [Velxio](https://velxio.dev), which runs an
 ESP32 in the browser wired to LEDs, buttons, knobs and servos.
