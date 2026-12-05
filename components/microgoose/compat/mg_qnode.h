@@ -19,7 +19,7 @@ void mg_qnode_free(void *p);
 typedef struct mg_qnode_stats {
     uint32_t chunks;       /* chunks taken from the heap, never given back */
     uint32_t max_chunks;   /* MG_QNODE_CHUNKS */
-    uint32_t chunk_bytes;  /* MG_QNODE_CHUNK */
+    uint32_t bytes;        /* the chunks' bytes, all together */
     uint32_t cached;       /* nodes that came from the cache */
     uint32_t fallbacks;    /* nodes that came from malloc: the cache was full */
     uint32_t large;        /* nodes that came from malloc: over MG_QNODE_MAX bytes */

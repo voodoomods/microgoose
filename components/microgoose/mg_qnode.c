@@ -4,11 +4,12 @@
 
    Each queue message is a node that qput mallocs and the receiver frees
    once it has copied the value out. A malloc and free of a 32-byte node
-   cost about 6.2 µs together on the S3, 9.9 µs on the WROOM and 0.95 µs on
-   the H7 (tests/stress/alloc_costs.goose), most of it ESP-IDF's search for
-   a heap and the locks around it. Here, nodes up to MG_QNODE_MAX bytes,
-   header included, come from chunks the cache keeps, one size class for
-   each 16 bytes:
+   cost about 6.2 µs together on the S3, 9.9 µs on the WROOM, 0.95 µs on
+   the H7 and 3.7 to 4.0 µs on the Pico 2 W (tests/stress/alloc_costs.goose):
+   ESP-IDF's search for a heap and the locks around it, and on the Pico
+   newlib's lock, which suspends the scheduler. Here, nodes up to
+   MG_QNODE_MAX bytes, header included, come from chunks the cache keeps,
+   one size class for each 16 bytes:
 
    - A free pushes the node onto its class's shared list with one
      compare-and-swap, from any task on any core.
@@ -17,28 +18,51 @@
      empty it takes the whole shared list in one compare-and-swap.
      Nothing takes a single node off the shared list, which is what lets
      a lock-free list hand back a node that's in use (the ABA problem).
-   - When both are empty, it mallocs a chunk of MG_QNODE_CHUNK bytes and
-     cuts it into nodes, up to MG_QNODE_CHUNKS chunks in all. Past that,
-     nodes come from malloc as before. Chunks are kept until reset.
+   - When both are empty, it mallocs a chunk and cuts it into nodes. A
+     class's first chunk is MG_QNODE_FIRST bytes and each next one twice
+     the one before, up to MG_QNODE_BIG: a program that sends a few
+     messages of a size keeps 512 bytes for them, and a burst gets chunks
+     in proportion to how many of its messages wait at once.
+   - It takes no chunk that would make the chunks hold more than
+     1/MG_QNODE_SHARE of the memory that would be free without them:
+     internal RAM on ESP-IDF, where stacks come from, and mg_free_heap()
+     elsewhere. Nor more than MG_QNODE_CHUNKS chunks. Past either, nodes
+     come from malloc as before. Chunks are kept until reset, so the share
+     is what a burst can leave taken.
+
+   Why it grows: on one core a worker that sends keeps the CPU while the
+   receiver waits at the same priority, so most of a burst waits at once.
+   In queue_2000 on the Pico 2 W, more than 1,280 nodes did, and when the
+   cache held only 128 of them, each of the others cost about 3.6 µs more
+   (bench/results/probes/20261205-pico-crc-queue).
 
    A free recognizes the cache's nodes by address: the runtime and the
    program free with mg_qnode_free (mg_qnode.h), and anything outside the
    chunks goes on to the C library's free. ESP-IDF builds this in the
-   component; the H7 gets a copy (core.py). */
+   component; the other ports get a copy (core.py). */
 #define MG_QNODE_IMPL
 #include "mg_qnode.h"
 
 #include <stdint.h>
 #include <stdlib.h>
 
-#ifndef MG_QNODE_CHUNK
-#define MG_QNODE_CHUNK  512           /* bytes */
+#ifndef MG_QNODE_FIRST
+#define MG_QNODE_FIRST  512           /* bytes: a class's first chunk */
+#endif
+#ifndef MG_QNODE_BIG
+#define MG_QNODE_BIG    8192          /* bytes: the largest chunk */
 #endif
 #ifndef MG_QNODE_CHUNKS
-#define MG_QNODE_CHUNKS 8             /* 4 KB in all */
+#define MG_QNODE_CHUNKS 32            /* chunks in all */
+#endif
+#ifndef MG_QNODE_SHARE
+#define MG_QNODE_SHARE  4             /* at most a quarter of what would be free */
 #endif
 #define MG_QNODE_MAX    128           /* bytes: a 16-byte header and the value */
 #define CLASSES         (MG_QNODE_MAX / 16)
+/* Once the share has stopped the cache, the nodes that come from malloc
+   before it looks at the heap again: the look costs a lock on newlib. */
+#define RECHECK         64
 
 _Static_assert(sizeof(void *) == 4, "pointers go through a 32-bit compare-and-swap");
 
@@ -46,10 +70,12 @@ _Static_assert(sizeof(void *) == 4, "pointers go through a 32-bit compare-and-sw
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_cpu.h"
+#include "esp_heap_caps.h"
 #include "soc/soc.h"
 #include "xt_utils.h"
 
 #define CORES portNUM_PROCESSORS
+#define heap_free() heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 #define core() ((unsigned)esp_cpu_get_core_id())
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define LOCK()   portENTER_CRITICAL(&s_mux)
@@ -71,9 +97,15 @@ static inline int cas(volatile uint32_t *p, uint32_t old, uint32_t new_) {
     return ok;
 }
 
-#else  /* the H7: one core */
+#else  /* the H7 and the Pico 2 W: one core */
 #include "FreeRTOS.h"
 #include "task.h"
+
+int32_t mg_free_heap(void);                 /* the port's (mg_h7.c, mg_hal.c) */
+static size_t heap_free(void) {
+    int32_t f = mg_free_heap();
+    return f > 0 ? (size_t)f : 0;
+}
 
 #define CORES 1
 #define core() 0u
@@ -96,10 +128,19 @@ static uint32_t s_hits[CORES], s_full[CORES];   /* likewise */
    them all: s_lo only goes down and s_hi only up, so a free that reads
    one before a new chunk's update and the other after still sees a range
    that holds every chunk its node could be from. */
-static struct { uintptr_t lo; uint32_t cls; } s_chunk[MG_QNODE_CHUNKS];
+static struct { uintptr_t lo; uint32_t size, cls; } s_chunk[MG_QNODE_CHUNKS];
 static volatile uint32_t s_nchunks;
 static volatile uintptr_t s_lo = UINTPTR_MAX, s_hi;
 static volatile uint32_t s_fallbacks, s_large;
+static uint32_t s_bytes;                     /* the chunks' bytes, under LOCK */
+static uint8_t s_grown[CLASSES];             /* each class's chunks, under LOCK */
+/* Fallbacks left before the share is looked at again (RECHECK). Read and
+   counted down without a lock: a lost update only moves the next look. */
+static volatile uint32_t s_skip;
+/* The chunk a free last found its node in, looked at first: a burst's
+   nodes come back in the order they went out, mostly from one chunk.
+   Only ever an index below s_nchunks, so a stale one only costs a look. */
+static volatile uint32_t s_hint;
 
 static inline int cas_ptr(blk *volatile *p, blk *old, blk *new_) {
     return cas((volatile uint32_t *)p, (uint32_t)(uintptr_t)old, (uint32_t)(uintptr_t)new_);
@@ -119,19 +160,36 @@ static blk *take_all(blk *volatile *top) {
 }
 
 /* A new chunk for class c: one node for the caller, the rest for this
-   core's list. NULL when the cache has all the chunks it may take. */
+   core's list. NULL when the cache may take no more (the share or the
+   table), or the heap has no room for the chunk. */
 static void *grow(unsigned c) {
     if (s_nchunks >= MG_QNODE_CHUNKS) return NULL;
-    uint8_t *m = (uint8_t *)malloc(MG_QNODE_CHUNK);
-    if (!m) return NULL;
+    uint32_t bytes = MG_QNODE_FIRST;
+    for (uint32_t g = s_grown[c]; g && bytes < MG_QNODE_BIG; g--) bytes *= 2;
+    if (bytes > MG_QNODE_BIG) bytes = MG_QNODE_BIG;
+    /* Read without the lock: two tasks growing at once can go past the
+       share by a chunk. */
+    size_t held = s_bytes;
+    if ((held + bytes) * MG_QNODE_SHARE > heap_free() + held) {
+        s_skip = RECHECK;
+        return NULL;
+    }
+    uint8_t *m = (uint8_t *)malloc(bytes);
+    if (!m) {
+        s_skip = RECHECK;
+        return NULL;
+    }
     int ok = 0;
     LOCK();
     uint32_t i = s_nchunks;
     if (i < MG_QNODE_CHUNKS) {
         s_chunk[i].lo = (uintptr_t)m;
+        s_chunk[i].size = bytes;
         s_chunk[i].cls = c;
         if ((uintptr_t)m < s_lo) s_lo = (uintptr_t)m;
-        if ((uintptr_t)m + MG_QNODE_CHUNK > s_hi) s_hi = (uintptr_t)m + MG_QNODE_CHUNK;
+        if ((uintptr_t)m + bytes > s_hi) s_hi = (uintptr_t)m + bytes;
+        s_bytes += bytes;
+        if (s_grown[c] < 255) s_grown[c]++;
         fence();
         s_nchunks = i + 1;
         ok = 1;
@@ -143,7 +201,7 @@ static void *grow(unsigned c) {
     }
     /* Nodes 8-aligned, as the C library's malloc gives them. */
     uintptr_t size = (uintptr_t)(c + 1) * 16;
-    uintptr_t at = ((uintptr_t)m + 7) & ~(uintptr_t)7, end = (uintptr_t)m + MG_QNODE_CHUNK;
+    uintptr_t at = ((uintptr_t)m + 7) & ~(uintptr_t)7, end = (uintptr_t)m + bytes;
     blk *first = (blk *)at, *head = NULL, *tail = NULL;
     for (uintptr_t p = at + size; p + size <= end; p += size) {
         blk *b = (blk *)p;
@@ -177,7 +235,8 @@ void *mg_qnode_alloc(size_t n) {
     if (b) {
         s_mine[k][c] = b->next;
         s_hits[k]++;
-    } else if (s_nchunks >= MG_QNODE_CHUNKS) {
+    } else if (s_nchunks >= MG_QNODE_CHUNKS || s_skip) {
+        if (s_skip) s_skip--;
         s_full[k]++;             /* counted here, where it costs nothing */
         full = 1;
     }
@@ -197,15 +256,20 @@ void mg_qnode_free(void *p) {
         free(p);
         return;
     }
-    uint32_t n = s_nchunks;
-    for (uint32_t i = 0; i < n; i++)
-        if (a - s_chunk[i].lo < MG_QNODE_CHUNK) {
-            blk *b = (blk *)p, *h;
-            blk *volatile *top = &s_shared[s_chunk[i].cls];
-            do { h = *top; b->next = h; } while (!cas_ptr(top, h, b));
+    uint32_t n = s_nchunks, i = s_hint;
+    if (i >= n || a - s_chunk[i].lo >= s_chunk[i].size) {
+        /* Newest first: the newest chunks are the largest. */
+        for (i = n; i-- > 0;)
+            if (a - s_chunk[i].lo < s_chunk[i].size) break;
+        if (i >= n) {                        /* between the chunks */
+            free(p);
             return;
         }
-    free(p);
+        s_hint = i;
+    }
+    blk *b = (blk *)p, *h;
+    blk *volatile *top = &s_shared[s_chunk[i].cls];
+    do { h = *top; b->next = h; } while (!cas_ptr(top, h, b));
 }
 
 void mg_qnode_get_stats(mg_qnode_stats *s) {
@@ -216,7 +280,7 @@ void mg_qnode_get_stats(mg_qnode_stats *s) {
     }
     s->chunks = s_nchunks;
     s->max_chunks = MG_QNODE_CHUNKS;
-    s->chunk_bytes = MG_QNODE_CHUNK;
+    s->bytes = s_bytes;
     s->cached = hits + s_nchunks;            /* a new chunk's first node too */
     s->fallbacks = s_fallbacks + full;
     s->large = s_large;

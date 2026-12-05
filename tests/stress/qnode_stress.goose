@@ -8,9 +8,10 @@
 //      limited to 32 messages, so some qputs find the queue full and free
 //      their node again. Every message arrives once, intact, and each
 //      producer's in the order it sent them.
-//   2. bursts: main sends itself BURST messages before taking any, more
-//      than the cache holds, twice: the rest come from malloc, and every
-//      message comes back intact and in order.
+//   2. bursts: main sends itself messages before taking any, until the
+//      cache takes no more chunks (its share of the heap) and then OVER
+//      more, twice: the rest come from malloc, and every message comes back
+//      intact and in order.
 //   3. foreign frees: blocks the cache never gave out, some of a node's
 //      size, through the cache's free while it holds nodes.
 //   4. what the cache did, and on the ESP32s a check of the whole heap.
@@ -25,7 +26,8 @@ extern fn qn_foreign(rounds: i64) -> i64;
 let PRODUCERS = 2;
 let MSGS = 3000;          // of each type, from each producer
 let LIMIT = 32;
-let BURST = 1000;
+let OVER = 100;          // messages sent past the first from malloc
+let BURST_MAX = 50000;   // a cache that never stops fails here
 
 // 16 bytes of value: a 32-byte node.
 struct Small { from: i64, seq: i64 }
@@ -190,15 +192,18 @@ fn sizes() -> i64 {
 
 fn burst(round: i64) -> i64 {
     let fell0 = qn_stats(4);
-    for s in BURST { qput(Burst { seq: s, c: chk(round, s, 0) }); }
+    var n = 0;
+    while qn_stats(4) == fell0 && n < BURST_MAX { qput(Burst { seq: n, c: chk(round, n, 0) }); n++; }
+    for k in OVER { qput(Burst { seq: n, c: chk(round, n, 0) }); n++; }
     var bad = 0;
-    for s in BURST {
+    for s in n {
         let b = qget<Burst>();
         if b.seq != s || b.c != chk(round, s, 0) { bad++; }
     }
     let fell = qn_stats(4) - fell0;
-    print("@qnode burst ", round, " messages ", BURST, " from_malloc ", fell, " bad ", bad);
-    if bad == 0 && fell > 0 && fell < BURST { return 0; }
+    print("@qnode burst ", round, " messages ", n, " from_malloc ", fell, " bad ", bad,
+          " cache_bytes ", qn_stats(2), " free_heap ", free_heap());
+    if bad == 0 && fell > 0 && fell < n && n < BURST_MAX + OVER { return 0; }
     return 1;
 }
 
@@ -220,7 +225,7 @@ fn main() {
     let chunks = qn_stats(0);
     let cached = qn_stats(3);
     let large = qn_stats(5);
-    print("@qnode cache chunks ", chunks, " of ", qn_stats(1), " bytes_each ", qn_stats(2),
+    print("@qnode cache chunks ", chunks, " of ", qn_stats(1), " bytes ", qn_stats(2),
           " nodes_cached ", cached, " from_malloc_full ", qn_stats(4), " from_malloc_large ", large);
     if chunks < 1 || chunks > qn_stats(1) || cached < PRODUCERS * MSGS || large < PRODUCERS * MSGS {
         failed++;
