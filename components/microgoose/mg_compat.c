@@ -546,6 +546,14 @@ typedef struct { void *(*fn)(void *); void *arg; size_t stack; } mg_job_t;
 static void *mg_pool_thread(void *p) {
     mg_job_t job = *(mg_job_t *)p;
     free(p);
+    /* Read once, here: pthread_self() takes pthread's own lock, a mutex, and
+       newlib aborts a mutex take inside a critical section that finds it
+       held ("Tried to block on mutex from ISR"). Read as the thread parked,
+       under s_park_lock, it aborted whenever another task held that lock
+       (creating, joining or ending a pthread) at that moment: in every run
+       of tests/stress/spawn_costs.goose on the WROVER-E once the reaper
+       (above) changed when those happen. */
+    pthread_t self = pthread_self();
     for (;;) {
         job.fn(job.arg);
         vTaskPrioritySet(NULL, CONFIG_PTHREAD_TASK_PRIO_DEFAULT);
@@ -557,7 +565,7 @@ static void *mg_pool_thread(void *p) {
             if (!s_park[i].task) k = &s_park[i];
         if (k) {
             k->task = xTaskGetCurrentTaskHandle();
-            k->self = pthread_self();
+            k->self = self;
             k->stack = job.stack;
             k->given = k->retire = 0;
         }
