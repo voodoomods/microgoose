@@ -40,23 +40,25 @@ side.
 
 ## Boards
 
-| | ESP32-S3 | ESP32 (WROOM-32) | STM32H743 | Raspberry Pi Pico 2 W |
-|---|---|---|---|---|
-| Board | N16R8 module, CH343 USB-UART | WROOM-32 module, CP210x USB-UART | DevEBox H743VITX, ST-Link | Pico 2 W (RP2350A), its own USB |
-| Core | 2 × Xtensa LX7, 240 MHz | 2 × Xtensa LX6, 240 MHz | Cortex-M7, 400 MHz from HSI | 2 × Cortex-M33, 150 MHz; the suite runs on one |
-| FPU | single precision | single precision | double precision (see below) | single precision; `f64` through the Pico SDK's routines on the chip's double coprocessor |
-| RAM | 512 KB + 8 MB octal PSRAM | 520 KB, no PSRAM | 1 MB, with 128 KB DTCM | 520 KB, no PSRAM |
-| RTOS | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | FreeRTOS 10.3.1 from STM32Cube | FreeRTOS 11.3.3 (Raspberry Pi's RP2350 port), Pico SDK 2.3.1 |
-| Compiler | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 7.2.1 (arm-none-eabi) | GCC 14.2.1 (Arm GNU Toolchain 14.2.Rel1) |
-| Console | UART at 115200 | UART at 115200 | SEGGER RTT over ST-Link | USB serial, the Pico SDK's |
+| | ESP32-S3 | ESP32 (WROOM-32) | ESP32 (WROVER-E) | STM32H743 | Raspberry Pi Pico 2 W |
+|---|---|---|---|---|---|
+| Board | N16R8 module, CH343 USB-UART | WROOM-32 module, CP210x USB-UART | WROVER-E module (ESP32-D0WD-V3, 4 MB flash), CH340 USB-UART | DevEBox H743VITX, ST-Link | Pico 2 W (RP2350A), its own USB |
+| Core | 2 × Xtensa LX7, 240 MHz | 2 × Xtensa LX6, 240 MHz | 2 × Xtensa LX6, 240 MHz | Cortex-M7, 400 MHz from HSI | 2 × Cortex-M33, 150 MHz; the suite runs on one |
+| FPU | single precision | single precision | single precision | double precision (see below) | single precision; `f64` through the Pico SDK's routines on the chip's double coprocessor |
+| RAM | 512 KB + 8 MB octal PSRAM | 520 KB, no PSRAM | 520 KB + 8 MB quad PSRAM, 4 MB of it mapped | 1 MB, with 128 KB DTCM | 520 KB, no PSRAM |
+| RTOS | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | FreeRTOS 10.3.1 from STM32Cube | FreeRTOS 11.3.3 (Raspberry Pi's RP2350 port), Pico SDK 2.3.1 |
+| Compiler | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 7.2.1 (arm-none-eabi) | GCC 14.2.1 (Arm GNU Toolchain 14.2.Rel1) |
+| Console | UART at 115200 | UART at 115200 | UART at 115200 | SEGGER RTT over ST-Link | USB serial, the Pico SDK's |
 
 Each run's `env.json` records the compiler strings found in the ELF, the
 version of every PlatformIO package, the build log and the build
 configuration. The configuration includes the generated `sdkconfig` on the
 ESP32s and `FreeRTOSConfig.h` on the H7 and the Pico 2 W.
 
-The Pico 2 W joined after the optimizations. It has runs of MicroGoose
-and C only: no baseline and no other language.
+The Pico 2 W and the WROVER-E joined after the optimizations. They have
+runs of MicroGoose and C only: no baseline and no other language. The
+WROVER-E runs the WROOM-32's images. C's ESP32 image has MicroGoose's
+PSRAM settings, so on the WROVER-E both add its PSRAM to the heap.
 
 ## Implementations
 
@@ -95,12 +97,15 @@ One does: the WROOM's `worker-reserve-4k` run is built with
 `--worker-reserve 4K`, which gives each worker's data stack 4 KB. As
 built, that board has no room for `scale_4w`'s four workers
 ([Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules)).
-The S3's results are the same either way.
+The S3's results are the same either way. The WROVER-E's
+`wrover-worker-reserve-4k` run is built the same way, and stops at
+`scale_4w` as its run as built does: there it is a worker's task that
+can't be created, and the data stacks' size doesn't change that.
 
 ### C (`bench/c/`)
 
-`bench.c` holds the workloads. It runs on FreeRTOS tasks and queues on all
-four boards. `esp/`, `h7/` and `rp2350/` are its PlatformIO projects:
+`bench.c` holds the workloads. It runs on FreeRTOS tasks and queues on every
+board. `esp/`, `h7/` and `rp2350/` are its PlatformIO projects:
 
 - `esp/` is an ESP-IDF project with the settings from MicroGoose's
   `firmware/sdkconfig.defaults` that change how code runs. These include the
@@ -120,7 +125,7 @@ The C reference differs from Goose in these ways:
 | | Goose | C |
 |---|---|---|
 | Main program | task pinned to core 1, priority 5, 24 KB stack (ESP32s); priority 1 on the DTCM stack (H7); priority 1, 16 KB stack (Pico 2 W) | the same |
-| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7 and Pico 2 W). Beside that stack, one data stack of 16 KB (4 KB in the WROOM's `worker-reserve-4k` run), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
+| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7 and Pico 2 W). Beside that stack, one data stack of 16 KB (4 KB in the WROOM-32's and WROVER-E's `worker-reserve-4k` runs), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
 | Ending a worker | `thread_wait` | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
 | Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt; Pico 2 W: a repeating alarm in the Pico SDK's alarm pool) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority; Pico 2 W: the same repeating alarm |
@@ -432,8 +437,10 @@ python bench/run.py --target s3 --impl c --boots 5
 python bench/report.py
 ```
 
-Set `MG_PORT` to the board's serial port when several are attached. The H7
-needs an ST-Link. The Pico 2 W is flashed over its own USB, with
+Set `MG_PORT` to the board's serial port when several are attached. The
+WROVER-E is `--target esp32` with `--label wrover`, or `wrover-` and a
+name for a variant: that label is how the report tells its runs from the
+WROOM-32's. The H7 needs an ST-Link. The Pico 2 W is flashed over its own USB, with
 `picotool`, and restarted with it for each boot. To check a published number without a board:
 
 1. Open the run's `samples.json`, or its `boot<N>.txt` files, which hold

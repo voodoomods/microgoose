@@ -28,8 +28,12 @@ TREE = "https://github.com/voodoomods/microgoose/tree/main/bench/results"
 
 BOARDS = {"s3": "ESP32-S3 (N16R8, 240 MHz, 2 cores)",
           "esp32": "ESP32 WROOM-32 (240 MHz, 2 cores, no PSRAM)",
+          "wrover": "ESP32 WROVER-E (240 MHz, 2 cores, 8 MB PSRAM)",
           "h7": "STM32H743 DevEBox (400 MHz, 1 core)",
           "pico2w": "Raspberry Pi Pico 2 W (RP2350, 150 MHz, 1 of its 2 cores)"}
+# The WROVER-E runs the WROOM's image (`--target esp32`). Its runs are told
+# apart by their label: `--label wrover`, or `wrover-<variant>`.
+WROVER = "wrover"
 # Where a run's tail is the point, the table shows p99 and max too.
 TAILS = {"pingpong", "spawn_wait", "timer_idle_gap", "timer_idle_wake", "timer_busy_gap",
          "timer_busy_wake", "pin_idle_gap", "pin_idle_wake", "pin_busy_gap", "pin_busy_wake",
@@ -66,6 +70,22 @@ def runs() -> list[dict]:
     return out
 
 
+def label(r) -> str:
+    """What `--label` added to the run's folder name, or ""."""
+    e = r["env"]
+    prefix = f"{e['utc']}-{e['target']}-{e['impl']}-{e['source']['rev'][:7]}"
+    return r["dir"][len(prefix) + 1:] if r["dir"].startswith(prefix) else ""
+
+
+def board(r) -> str:
+    """The board a run was made on: its target, or the WROVER-E for an
+    `esp32` run labelled `wrover` or `wrover-<variant>`."""
+    lab = label(r)
+    if r["env"]["target"] == "esp32" and (lab == WROVER or lab.startswith(WROVER + "-")):
+        return WROVER
+    return r["env"]["target"]
+
+
 def key(r) -> str:
     """One column per implementation and variant (label) on a board. A run
     of one group (--only) belongs to its implementation's column. Goose runs
@@ -74,8 +94,9 @@ def key(r) -> str:
     impl = BASELINE if e["impl"] == "goose" and e["source"]["rev"].startswith(BASELINE_REV) else e["impl"]
     if e.get("only"):
         return impl
-    prefix = f"{e['utc']}-{e['target']}-{e['impl']}-{e['source']['rev'][:7]}"
-    lab = r["dir"][len(prefix) + 1:] if r["dir"].startswith(prefix) else ""
+    lab = label(r)
+    if board(r) == WROVER:
+        lab = lab[len(WROVER):].lstrip("-")
     return impl + (f" ({lab})" if lab else "")
 
 
@@ -236,9 +257,9 @@ def render() -> str:
     lines = ["---",
              "description: >-",
              "  Benchmark results for MicroGoose against C, Rust (Embassy), TinyGo and",
-             "  MicroPython on ESP32-S3, ESP32 WROOM-32, STM32H743 and Raspberry Pi",
-             "  Pico 2 W: medians, p99, maxima, image sizes and free heap, with every",
-             "  run's raw data.",
+             "  MicroPython on ESP32-S3, ESP32 WROOM-32 and WROVER-E, STM32H743 and",
+             "  Raspberry Pi Pico 2 W: medians, p99, maxima, image sizes and free heap,",
+             "  with every run's raw data.",
              'seo_title: "Benchmark results: Goose vs C, Rust, TinyGo, MicroPython"',
              "---",
              "",
@@ -256,7 +277,7 @@ def render() -> str:
              '<figure class="mg-chart" markdown="0">',
              '--8<-- "docs/benchmarks/charts/languages-s3.svg"', "</figure>", ""]
     for t in BOARDS:
-        tr = [r for r in rs if r["env"]["target"] == t]
+        tr = [r for r in rs if board(r) == t]
         if tr:
             lines += board_table(t, tr)
     return "\n".join(lines).rstrip() + "\n"
