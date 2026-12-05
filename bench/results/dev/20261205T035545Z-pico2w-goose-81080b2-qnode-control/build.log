@@ -1,0 +1,39 @@
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/raspberrypi/rpipico2w.html
+PLATFORM: Raspberry Pi RP2040 (1.20.0+sha.caa384a) > Pico 2W
+HARDWARE: RP2350 150MHz, 512KB RAM, 4MB Flash
+DEBUG: Current (blackmagic) External (blackmagic, cmsis-dap, jlink, picoprobe, raspberrypi-swd)
+PACKAGES: 
+ - framework-picosdk @ 1.20301.0+sha.287a9540 
+ - framework-picosdk-freertos @ 11.3.3+sha.c807b6919 
+ - tool-picotool-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - tool-pioasm-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - toolchain-gccarmnoneeabi @ 1.140201.0 (14.2.1)
+Using known Pico-SDK board header for rpipico2w: pico2_w.h
+No stdio implementation defined, defaulting to USB.
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Compiling .pio\build\pico2w\src\app.o
+Compiling .pio\build\pico2w\src\mg_qnode.o
+Linking .pio\build\pico2w\firmware.elf
+Generating UF2 image
+picotool uf2 convert -t elf ".pio\build\pico2w\firmware.elf" ".pio\build\pico2w\firmware.uf2" --abs-block
+RP2350-E9: Adding absolute block to UF2 targeting 0x10ffff00
+Retrieving maximum program size .pio\build\pico2w\firmware.elf
+Checking size .pio\build\pico2w\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]  11.2% (used 58544 bytes from 524288 bytes)
+Flash: [          ]   2.0% (used 85164 bytes from 4190208 bytes)
+Building .pio\build\pico2w\firmware.bin
+========================= [SUCCESS] Took 5.75 seconds =========================

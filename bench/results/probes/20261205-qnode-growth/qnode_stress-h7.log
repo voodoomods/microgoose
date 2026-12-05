@@ -1,0 +1,43 @@
+$ python -m microgoose run qnode_stress.goose --target h7 --include qnode_stress.h --seconds 300
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include qnode_stress.h ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\build\stage\qnode_stress.goose
+[mg] qnode_stress.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\src\app.o
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   3.3% (used 17404 bytes from 524288 bytes)
+Flash: [          ]   2.4% (used 51144 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 3.98 seconds =========================
+[mg] RTT console via ST-Link for up to 300s
+
+[microgoose] starting Goose program on STM32H743 at 400 MHz (heap 486 KB free)
+@qnode sizes small count 6000 want 6000 sum 8997000 want 8997000 bad 0 out_of_order 0
+@qnode sizes mid+edge+huge count 18000 want 18000 sum 26991000 want 26991000 bad 0 out_of_order 0
+@qnode burst 1 messages 3157 from_malloc 101 bad 0 cache_bytes 109568 free_heap 355044
+@qnode burst 2 messages 3157 from_malloc 101 bad 0 cache_bytes 109568 free_heap 355044
+@qnode foreign rounds 200 bad_bytes 0
+@qnode cache chunks 23 of 32 bytes 109568 nodes_cached 24324 from_malloc_full 202 from_malloc_large 6125
+@qnode heap free_at_start 464796 free_now 355044 check -1
+@pass
+
+[microgoose] program exited with code 0 (heap in use 143644)

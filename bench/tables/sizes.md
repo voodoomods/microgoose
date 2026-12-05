@@ -3,13 +3,13 @@
 |  | ESP32-S3 | ESP32 WROOM-32 | STM32H743 | Pico 2 W |
 |---|---|---|---|---|
 | image (flash), MicroGoose at the baseline | 251,243 | 231,518 | 60,292 | — |
-| image (flash), MicroGoose now | 282,879 | 266,230 | 63,296 | 85,148 |
+| image (flash), MicroGoose now | 283,027 | 266,366 | 63,536 | 85,340 |
 | image (flash), C | 186,919 | 172,678 | 18,492 | 48,972 |
 | image (flash), Rust | 102,397 | 87,685 | 46,308 | — |
 | image (flash), TinyGo | 82,876 | 85,400 | 83,400 | — |
 | image (flash), MicroPython | 1,727,627 | 1,735,567 | 320,708 | — |
 | static RAM, MicroGoose at the baseline | 59,792 | 57,220 | 53,572 | — |
-| static RAM, MicroGoose now | 62,736 | 59,884 | 54,244 | 58,544 |
+| static RAM, MicroGoose now | 62,784 | 59,932 | 54,584 | 58,884 |
 | static RAM, C | 77,616 | 75,284 | 63,216 | 70,008 |
 | free heap when the suite starts, at the baseline | 8,605,447 | 130,212 | 362,900 | — |
-| free heap when the suite starts, now | 8,602,023 | 129,160 | 362,044 | 341,716 |
+| free heap when the suite starts, now | 8,601,975 | 129,100 | 361,792 | 341,340 |

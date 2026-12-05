@@ -25,9 +25,10 @@
 - Benchmarks on the Pico 2 W: MicroGoose and C, 5 boots each, are on the
   [results](https://microgoose.dev/benchmarks/results/) page, in the chart
   of MicroGoose against C and in the README's table. Every result matches
-  C's. MicroGoose takes 1.02 to 1.52 times C's time on the compute
-  benchmarks there, and wakes for a timer or a pin beside a busy worker in
-  12 and 13 µs, where C at equal priorities waits for the time slice.
+  C's. MicroGoose takes 1.02 to 1.52 times C's time on five of the six
+  compute benchmarks there and 0.87 on the queue's (below), and wakes for
+  a timer or a pin beside a busy worker in 12 and 13 µs, where C at equal
+  priorities waits for the time slice.
   `bench/c/rp2350/` is the C reference, set up as the port sets up the
   chip, and `bench/run.py --target pico2w` runs either suite.
 - `--emulate` for the Pico 2 W, in
@@ -104,6 +105,15 @@
   13 to 19 workers that ended and were started again at once were refused
   their data stacks with 14 to 29 KB free. Each worker's data stack takes
   192 bytes more at 4 KB and 448 more at 16 KB.
+- STM32H7 and Pico 2 W: a queue's backlog no longer takes most of its
+  message nodes from `malloc`. With one core, a worker that sends keeps
+  the CPU, so most of its messages wait at once. The node cache there now
+  grows in chunks that double, from 512 bytes to 8 KB, while they hold
+  under a quarter of the free heap, and keeps them until reset. The
+  benchmark suite's `queue_2000` takes 0.59 of its time on the H7 and 0.65
+  on the Pico 2 W: 1.35 and 0.87 times C's, against 2.28 and 1.33. The
+  ESP32s keep their 4 KB cache, where a bigger one gained 1.4% at most
+  ([Optimizations, section 13](https://microgoose.dev/benchmarks/optimizations/#13-queues-nodes-for-a-backlog)).
 - Benchmarks: pin-edge latency, in Goose and C. With nothing else running
   an edge reaches a waiting program in 10 µs on the ESP32-S3, 12 on the
   WROOM-32 and 1 on the STM32H7, against C's 8 and 10 on the ESP32s. See

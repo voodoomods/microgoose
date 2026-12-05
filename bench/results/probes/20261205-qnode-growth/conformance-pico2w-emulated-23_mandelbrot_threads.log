@@ -1,0 +1,6 @@
+$ python tests/conformance.py 23_mandelbrot_threads --target pico2w --emulate --seconds 600
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\ports\rp2350\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\build\stage\23_mandelbrot_threads.goose
+[mg] 23_mandelbrot_threads.goose: 8 data stacks, 9 main regions, 2 per worker; 16 KB each -> 144 KB for main
+23_mandelbrot_threads PASS  exit 0                                   differing lines:   0  app 64 KB  (224s)
+
+summary: 23_mandelbrot_threads=PASS

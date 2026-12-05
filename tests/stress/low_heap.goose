@@ -125,8 +125,8 @@ fn main() {
     let end = free_heap();
     print("@end free ", end, " lost ", start - end);
     // but for what the runtime's pools keep: the queue's node cache (mg_qnode.c:
-    // 4 KB at most) and a 96-byte semaphore for each wait going on at once
-    // (mg_sync.c)
+    // 4 KB at most on the ESP32s) and a 96-byte semaphore for each wait going
+    // on at once (mg_sync.c)
     check(start - end >= 0 && start - end <= 4200, "the free heap back where it started");
     print("@done workers ", n, " fails ", FAILS);
 }

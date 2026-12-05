@@ -1,0 +1,136 @@
+$ python -m microgoose run worker_globals.goose --target s3 --emulate --seconds 300
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\build\stage\worker_globals.goose
+[mg] worker_globals.goose: 2 data stacks, 3 main regions, 1 per worker; 16 KB each -> 48 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\firmware -e esp32s3
+Processing esp32s3 (platform: espressif32@8.0.0; board: esp32-s3-devkitc-1; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-s3-devkitc-1.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 8MB Flash
+DEBUG: Current (esp-builtin) On-board (esp-builtin) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-riscv32-esp @ 15.2.0+20251204 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\esp32s3\src\app.c.o
+Linking .pio\build\esp32s3\firmware.elf
+Retrieving maximum program size .pio\build\esp32s3\firmware.elf
+Checking size .pio\build\esp32s3\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]   9.5% (used 31040 bytes from 327680 bytes)
+Flash: [=         ]  11.9% (used 241159 bytes from 2031616 bytes)
+Building .pio\build\esp32s3\firmware.bin
+esptool v5.4.0
+Creating ESP32-S3 image...
+Merged 3 ELF sections.
+Successfully created ESP32-S3 image.
+========================= [SUCCESS] Took 17.30 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32s3        SUCCESS   00:00:17.304
+========================= 1 succeeded in 00:00:17.304 =========================
+[mg] console from qemu for up to 300s
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x14f0
+load:0x403c8700,len:0xde4
+load:0x403cb700,len:0x2fa0
+entry 0x403c88fc
+I (47) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (51) boot: compile time Dec  5 2026 00:46:28
+I (54) boot: Multicore bootloader
+I (58) boot: chip revision: v0.0
+I (61) boot: efuse block revision: v1.0
+I (63) boot.esp32s3: Boot SPI Speed : 80MHz
+I (66) boot.esp32s3: SPI Mode       : SLOW READ
+I (71) boot.esp32s3: SPI Flash Size : 16MB
+I (78) boot: Enabling RNG early entropy source...
+I (86) boot: Partition Table:
+I (89) boot: ## Label            Usage          Type ST Offset   Length
+I (97) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (103) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (107) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (111) boot:  3 ota_0            OTA app          00 10 00010000 001f0000
+I (115) boot:  4 ota_1            OTA app          00 11 00200000 001f0000
+I (120) boot:  5 storage          Unknown data     01 83 003f0000 00c10000
+I (127) boot: End of partition table
+I (131) boot: No factory image, trying OTA 0
+I (136) esp_image: segment 0: paddr=00010020 vaddr=3c020020 size=0c1b8h ( 49592) map
+I (145) esp_image: segment 1: paddr=0001c1e0 vaddr=3fc90c00 size=035c0h ( 13760) load
+I (155) esp_image: segment 2: paddr=0001f7a8 vaddr=40374000 size=00870h (  2160) load
+I (166) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1ec98h (126104) map
+I (183) esp_image: segment 4: paddr=0003ecc0 vaddr=40374870 size=0c2c0h ( 49856) load
+I (195) esp_image: segment 5: paddr=0004af88 vaddr=50000000 size=00024h (    36) load
+I (210) boot: Loaded app from partition at offset 0x10000
+I (216) boot: Set actual ota_seq=1 in otadata[0]
+I (222) boot: Disabling RNG early entropy source...
+I (232) octal_psram: vendor id    : 0x0d (AP)
+I (237) octal_psram: dev id       : 0x02 (generation 3)
+I (242) octal_psram: density      : 0x03 (64 Mbit)
+I (247) octal_psram: good-die     : 0x01 (Pass)
+I (252) octal_psram: Latency      : 0x01 (Fixed)
+I (256) octal_psram: VCC          : 0x00 (1.8V)
+I (259) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (263) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (268) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (273) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (278) octal_psram: DriveStrength: 0x00 (1/1)
+I (283) esp_psram: Found 8MB PSRAM device
+I (287) esp_psram: Speed: 40MHz
+I (290) cpu_start: Multicore app
+I (298) esp_psram: SPI SRAM memory test OK
+I (311) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+I (313) cpu_start: Pro cpu start user code
+I (314) cpu_start: cpu freq: 240000000 Hz
+I (315) app_init: Application information:
+I (316) app_init: Project name:     microgoose_app
+I (317) app_init: App version:      v0.2.2-56-gc47a0bd
+I (318) app_init: Compile time:     Dec  5 2026 01:18:13
+I (319) app_init: ELF file SHA256:  652f3bbec...
+I (321) app_init: ESP-IDF:          6.1.0
+I (327) efuse_init: Min chip rev:     v0.0
+I (329) efuse_init: Max chip rev:     v0.99 
+I (332) efuse_init: Chip rev:         v0.0
+I (333) heap_init: Initializing. RAM available for dynamic allocation:
+I (335) heap_init: At 3FC98540 len 000511D0 (324 KiB): RAM
+I (336) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (338) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+I (340) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM
+I (342) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (346) spi_flash: detected chip: issi
+I (347) spi_flash: flash io: dio
+I (348) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (350) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (355) main_task: Started on CPU0
+I (368) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (392) main_task: Calling app_main()
+[microgoose] flash/ is new: 12352 KB for files that survive a reset
+
+[microgoose] starting Goose program (free heap 8755883, internal 369971, psram 8385912)
+I (456) main_task: Returned from app_main()
+@start free 8684959
+@end free 8684443 lost 516
+@done rounds 100 fails 0
+
+[microgoose] program exited with code 0 (free heap 8684443)

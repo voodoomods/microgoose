@@ -1,0 +1,13 @@
+diff --git a/components/microgoose/mg_qnode.c b/components/microgoose/mg_qnode.c
+index 6fc7ea8..fda39a6 100644
+--- a/components/microgoose/mg_qnode.c
++++ b/components/microgoose/mg_qnode.c
+@@ -32,7 +32,7 @@
+ #include <stdlib.h>
+ 
+ #ifndef MG_QNODE_CHUNK
+-#define MG_QNODE_CHUNK  512           /* bytes */
++#define MG_QNODE_CHUNK  8192          /* experiment: bytes */
+ #endif
+ #ifndef MG_QNODE_CHUNKS
+ #define MG_QNODE_CHUNKS 8             /* 4 KB in all */

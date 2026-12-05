@@ -16,7 +16,7 @@ static int64_t qn_stats(int64_t what) {
     switch (what) {
     case 0: return s.chunks;
     case 1: return s.max_chunks;
-    case 2: return s.chunk_bytes;
+    case 2: return s.bytes;
     case 3: return s.cached;
     case 4: return s.fallbacks;
     default: return s.large;

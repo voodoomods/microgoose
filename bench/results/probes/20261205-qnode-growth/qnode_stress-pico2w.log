@@ -1,0 +1,281 @@
+$ python -m microgoose run qnode_stress.goose --target pico2w --seconds 300 --include qnode_stress.h
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350\src\app.c --stack-reserve 64K -O2 --include qnode_stress.h ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\build\stage\qnode_stress.goose
+[mg] qnode_stress.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350 -e pico2w
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/raspberrypi/rpipico2w.html
+PLATFORM: Raspberry Pi RP2040 (1.20.0+sha.caa384a) > Pico 2W
+HARDWARE: RP2350 150MHz, 512KB RAM, 4MB Flash
+DEBUG: Current (blackmagic) External (blackmagic, cmsis-dap, jlink, picoprobe, raspberrypi-swd)
+PACKAGES: 
+ - framework-picosdk @ 1.20301.0+sha.287a9540 
+ - framework-picosdk-freertos @ 11.3.3+sha.c807b6919 
+ - tool-picotool-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - tool-pioasm-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - toolchain-gccarmnoneeabi @ 1.140201.0 (14.2.1)
+Using known Pico-SDK board header for rpipico2w: pico2_w.h
+No stdio implementation defined, defaulting to USB.
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\audio\audio_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\cdc\cdc_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\cdc\cdc_host.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\dfu\dfu_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\dfu\dfu_rt_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\hid\hid_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\hid\hid_host.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\midi\midi_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\msc\msc_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\msc\msc_host.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\net\ecm_rndis_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\net\ncm_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\usbtmc\usbtmc_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\vendor\vendor_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\vendor\vendor_host.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\class\video\video_device.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\common\tusb_fifo.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\device\usbd.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\device\usbd_control.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\host\hub.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\host\usbh.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\portable\raspberrypi\pio_usb\hcd_pio_usb.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\portable\raspberrypi\rp2040\dcd_rp2040.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\portable\raspberrypi\rp2040\rp2040_usb.o
+Compiling .pio\build\pico2w\PicoSDKTinyUSB\src\tusb.o
+Compiling .pio\build\pico2w\PicoSDKPicoFix\rp2040_usb_device_enumeration\rp2040_usb_device_enumeration.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\croutine.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\event_groups.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\list.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\portable\MemMang\heap_3.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\queue.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\stream_buffer.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\tasks.o
+Compiling .pio\build\pico2w\FreeRTOSKernel\timers.o
+Compiling .pio\build\pico2w\FreeRTOSPort\non_secure\port.o
+Compiling .pio\build\pico2w\FreeRTOSPort\non_secure\portasm.o
+Compiling .pio\build\pico2w\PicoSDKCyw43Arch\cyw43_arch.o
+Compiling .pio\build\pico2w\PicoSDKCyw43Arch\cyw43_arch_threadsafe_background.o
+Building .pio\build\pico2w\generated\cyw43_bus_pio_spi.pio.h
+Compiling .pio\build\pico2w\PicoSDKPicoCYW43Driver\cyw43_driver.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_bthci_uart.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_ctrl.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_ll.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_lwip.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_sdio.o
+Compiling .pio\build\pico2w\PicoSDKPicoCYW43Driver\cyw43_bus_pio_spi.o
+Compiling .pio\build\pico2w\Cyw43Driver\cyw43_stats.o
+Compiling .pio\build\pico2w\PicoSDKAsyncContext\async_context_base.o
+Compiling .pio\build\pico2w\PicoSDKAsyncContext\async_context_freertos.o
+Compiling .pio\build\pico2w\PicoSDKAsyncContext\async_context_threadsafe_background.o
+Compiling .pio\build\pico2w\PicoSDKPlatform\platform.o
+Compiling .pio\build\pico2w\PicoSDKhardware_adc\adc.o
+Compiling .pio\build\pico2w\PicoSDKhardware_boot_lock\boot_lock.o
+Compiling .pio\build\pico2w\PicoSDKhardware_clocks\clocks.o
+Compiling .pio\build\pico2w\PicoSDKhardware_dma\dma.o
+Compiling .pio\build\pico2w\PicoSDKhardware_flash\flash.o
+Compiling .pio\build\pico2w\PicoSDKhardware_gpio\gpio.o
+Compiling .pio\build\pico2w\PicoSDKhardware_i2c\i2c.o
+Compiling .pio\build\pico2w\PicoSDKhardware_interp\interp.o
+Compiling .pio\build\pico2w\PicoSDKhardware_irq\irq.o
+Compiling .pio\build\pico2w\PicoSDKhardware_irq\irq_handler_chain.o
+Compiling .pio\build\pico2w\PicoSDKhardware_pio\pio.o
+Compiling .pio\build\pico2w\PicoSDKhardware_pll\pll.o
+Compiling .pio\build\pico2w\PicoSDKhardware_spi\spi.o
+Compiling .pio\build\pico2w\PicoSDKhardware_sync_spin_lock\sync_spin_lock.o
+Compiling .pio\build\pico2w\PicoSDKhardware_sync\sync.o
+Compiling .pio\build\pico2w\PicoSDKhardware_ticks\ticks.o
+Compiling .pio\build\pico2w\PicoSDKhardware_timer\timer.o
+Compiling .pio\build\pico2w\PicoSDKhardware_uart\uart.o
+Compiling .pio\build\pico2w\PicoSDKhardware_vreg\vreg.o
+Compiling .pio\build\pico2w\PicoSDKhardware_watchdog\watchdog.o
+Compiling .pio\build\pico2w\PicoSDKhardware_xip_cache\xip_cache.o
+Compiling .pio\build\pico2w\PicoSDKhardware_xosc\xosc.o
+Compiling .pio\build\pico2w\PicoSDKpico_aon_timer\aon_timer.o
+Compiling .pio\build\pico2w\PicoSDKpico_atomic\atomic.o
+Compiling .pio\build\pico2w\PicoSDKpico_bootrom\bootrom.o
+Compiling .pio\build\pico2w\PicoSDKpico_bootrom\bootrom_lock.o
+Compiling .pio\build\pico2w\PicoSDKpico_bootsel_via_double_reset\pico_bootsel_via_double_reset.o
+Compiling .pio\build\pico2w\PicoSDKpico_clib_interface\cxa_guard.o
+Compiling .pio\build\pico2w\PicoSDKpico_clib_interface\newlib_interface.o
+Compiling .pio\build\pico2w\PicoSDKpico_flash\flash.o
+Compiling .pio\build\pico2w\PicoSDKpico_i2c_slave\i2c_slave.o
+Compiling .pio\build\pico2w\PicoSDKpico_multicore\multicore.o
+Compiling .pio\build\pico2w\PicoSDKpico_platform_panic\custom_panic_function.o
+Compiling .pio\build\pico2w\PicoSDKpico_platform_panic\panic.o
+Compiling .pio\build\pico2w\PicoSDKpico_rand\rand.o
+Compiling .pio\build\pico2w\PicoSDKpico_runtime_init\runtime_init.o
+Compiling .pio\build\pico2w\PicoSDKpico_runtime_init\runtime_init_clocks.o
+Compiling .pio\build\pico2w\PicoSDKpico_runtime_init\runtime_init_stack_guard.o
+Compiling .pio\build\pico2w\PicoSDKpico_runtime\runtime.o
+Building .pio\build\pico2w\generated\ws2812.pio.h
+Compiling .pio\build\pico2w\PicoSDKpico_stdio\stdio.o
+Compiling .pio\build\pico2w\PicoSDKpico_stdlib\stdlib.o
+Compiling .pio\build\pico2w\PicoSDKpico_standard_binary_info\standard_binary_info.o
+Compiling .pio\build\pico2w\PicoSDKpico_status_led\status_led.o
+Compiling .pio\build\pico2w\PicoSDKpico_unique_id\unique_id.o
+Compiling .pio\build\pico2w\PicoSDKpico_malloc\malloc.o
+Compiling .pio\build\pico2w\PicoSDKpico_float\float_common_m33.o
+Compiling .pio\build\pico2w\PicoSDKpico_float\float_conv32_vfp.o
+Compiling .pio\build\pico2w\PicoSDKpico_float\float_math.o
+Compiling .pio\build\pico2w\PicoSDKpico_float\float_sci_m33_vfp.o
+Compiling .pio\build\pico2w\PicoSDKpico_double\double_aeabi_dcp.o
+Compiling .pio\build\pico2w\PicoSDKpico_double\double_conv_m33.o
+Compiling .pio\build\pico2w\PicoSDKpico_double\double_fma_dcp.o
+Compiling .pio\build\pico2w\PicoSDKpico_double\double_math.o
+Compiling .pio\build\pico2w\PicoSDKpico_double\double_sci_m33.o
+Compiling .pio\build\pico2w\PicoSDKpico_divider\divider_compiler.o
+Compiling .pio\build\pico2w\PicoSDKpico_bit_ops\bit_ops_aeabi.o
+Compiling .pio\build\pico2w\PicoSDKpico_cxx_options\new_delete.o
+Compiling .pio\build\pico2w\PicoSDKpico_platform_common\common.o
+Compiling .pio\build\pico2w\PicoSDKhardware_rosc\rosc.o
+Compiling .pio\build\pico2w\PicoSDKpico_low_power\low_power.o
+Compiling .pio\build\pico2w\PicoSDKhardware_exception\exception.o
+Compiling .pio\build\pico2w\PicoSDKhardware_psram\psram.o
+Compiling .pio\build\pico2w\PicoSDKpico_printf\printf.o
+Compiling .pio\build\pico2w\PicoSDKpico_thread_local\thread_local.o
+Compiling .pio\build\pico2w\PicoSDKpico_stdio_usb\stdio_usb.o
+Compiling .pio\build\pico2w\PicoSDKpico_stdio_usb\stdio_usb_descriptors.o
+Compiling .pio\build\pico2w\PicoSDKpico_usb_reset\usb_reset.o
+Compiling .pio\build\pico2w\PicoSDKhardware_powman\powman.o
+Compiling .pio\build\pico2w\PicoSDKhardware_sha256\sha256.o
+Compiling .pio\build\pico2w\PicoSDKpico_sha256\sha256.o
+Compiling .pio\build\pico2w\PicoSDKCRT0\crt0.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_time\time.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_time\timeout_helper.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_util\datetime.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_util\fixed_bitset.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_util\pheap.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_util\queue.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_sync\critical_section.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_sync\lock_core.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_sync\mutex.o
+Compiling .pio\build\pico2w\PicoSDKCommonpico_sync\sem.o
+Compiling .pio\build\pico2w\PicoSDKCommonhardware_claim\claim.o
+Compiling .pio\build\pico2w\PicoSDKProgramInfo\pio_program_info.o
+Compiling .pio\build\pico2w\src\app.o
+Compiling .pio\build\pico2w\src\goose_runtime.o
+Compiling .pio\build\pico2w\src\mg_fs.o
+Compiling .pio\build\pico2w\src\mg_fs_image.o
+Compiling .pio\build\pico2w\src\mg_hal.o
+Compiling .pio\build\pico2w\src\mg_qnode.o
+Compiling .pio\build\pico2w\src\mg_rp2350.o
+Compiling .pio\build\pico2w\src\mg_sync.o
+Generating boot2 ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350\.pio\build\pico2w/boot2.S
+Linking .pio\build\pico2w\firmware.elf
+Generating UF2 image
+picotool uf2 convert -t elf ".pio\build\pico2w\firmware.elf" ".pio\build\pico2w\firmware.uf2" --abs-block
+RP2350-E9: Adding absolute block to UF2 targeting 0x10ffff00
+Retrieving maximum program size .pio\build\pico2w\firmware.elf
+Checking size .pio\build\pico2w\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   2.9% (used 15040 bytes from 524288 bytes)
+Flash: [          ]   1.7% (used 71852 bytes from 4190208 bytes)
+Building .pio\build\pico2w\firmware.bin
+========================= [SUCCESS] Took 45.69 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+pico2w         SUCCESS   00:00:45.685
+========================= 1 succeeded in 00:00:45.685 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350 -e pico2w -t nobuild -t upload
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Configuring upload protocol...
+AVAILABLE: blackmagic, cmsis-dap, jlink, picoprobe, picotool, raspberrypi-swd
+CURRENT: upload_protocol = picotool
+Looking for upload port...
+Already found 1 device(s) RPxxxx device in BOOTSEL mode, not trying to do 1200bps reset.
+Uploading .pio\build\pico2w\firmware.elf
+Family id 'rp2350-arm-s' can be downloaded in absolute space:
+  00000000->02000000
+Loading into Flash: [                              ]  0%
+Loading into Flash: [=                             ]  5%
+Loading into Flash: [===                           ]  11%
+Loading into Flash: [=====                         ]  17%
+Loading into Flash: [======                        ]  22%
+Loading into Flash: [========                      ]  28%
+Loading into Flash: [==========                    ]  34%
+Loading into Flash: [===========                   ]  39%
+Loading into Flash: [=============                 ]  45%
+Loading into Flash: [===============               ]  51%
+Loading into Flash: [================              ]  56%
+Loading into Flash: [==================            ]  62%
+Loading into Flash: [====================          ]  68%
+Loading into Flash: [======================        ]  74%
+Loading into Flash: [=======================       ]  79%
+Loading into Flash: [=========================     ]  85%
+Loading into Flash: [===========================   ]  91%
+Loading into Flash: [============================  ]  96%
+Loading into Flash: [==============================]  100%
+
+Verifying Flash:    [                              ]  0%
+Verifying Flash:    [=                             ]  5%
+Verifying Flash:    [===                           ]  11%
+Verifying Flash:    [=====                         ]  17%
+Verifying Flash:    [======                        ]  22%
+Verifying Flash:    [========                      ]  28%
+Verifying Flash:    [==========                    ]  34%
+Verifying Flash:    [===========                   ]  39%
+Verifying Flash:    [=============                 ]  45%
+Verifying Flash:    [===============               ]  51%
+Verifying Flash:    [================              ]  56%
+Verifying Flash:    [==================            ]  62%
+Verifying Flash:    [====================          ]  68%
+Verifying Flash:    [======================        ]  74%
+Verifying Flash:    [=======================       ]  79%
+Verifying Flash:    [=========================     ]  85%
+Verifying Flash:    [===========================   ]  91%
+Verifying Flash:    [============================  ]  96%
+Verifying Flash:    [==============================]  100%
+
+  OK
+
+The device was rebooted to start the application.
+========================= [SUCCESS] Took 4.94 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+pico2w         SUCCESS   00:00:04.936
+========================= 1 succeeded in 00:00:04.936 =========================
+[mg] monitoring COM9 for up to 300s
+
+
+[microgoose] starting Goose program on RP2350 at 150 MHz
+
+@qnode sizes small count 6000 want 6000 sum 8997000 want 8997000 bad 0 out_of_order 0
+
+@qnode sizes mid+edge+huge count 18000 want 18000 sum 26991000 want 26991000 bad 0 out_of_order 0
+
+@qnode burst 1 messages 3157 from_malloc 101 bad 0 cache_bytes 109568 free_heap 341308
+
+@qnode burst 2 messages 3157 from_malloc 101 bad 0 cache_bytes 109568 free_heap 341308
+
+@qnode foreign rounds 200 bad_bytes 0
+
+@qnode cache chunks 23 of 32 bytes 109568 nodes_cached 24287 from_malloc_full 202 from_malloc_large 6249
+
+@qnode heap free_at_start 451060 free_now 341308 check -1
+
+@pass
+
+
+
+[microgoose] program exited with code 0 (heap in use 167636)
+
