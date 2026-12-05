@@ -104,10 +104,8 @@ jobs:
               echo "skip $ex: it uses WiFi, which the STM32H743 does not have"
               continue
             fi
-            # The early Pico 2 W port has no pins, peripherals or WiFi yet.
-            if [ "${{ matrix.target }}" = pico2w ] &&
-               ! [[ " hello boots overflow sieve threads " == *" $(basename "$ex" .goose) "* ]]; then
-              echo "skip $ex: the Pico 2 W port has no pins or WiFi yet"
+            if [ "${{ matrix.target }}" = pico2w ] && grep -Eq '^\s*import\s+net\s*;' "$ex"; then
+              echo "skip $ex: the Pico 2 W port has no WiFi yet"
               continue
             fi
             echo "::group::$ex"

@@ -43,7 +43,7 @@ docs: https://microgoose.dev
 
 STARTER = """\
 // A MicroGoose program: plain Goose, plus hardware through `import mcu;`.
-// Run it:  microgoose run {path} --target s3   (or esp32, h7)
+// Run it:  microgoose run {path} --target s3   (or esp32, h7, pico2w)
 import mcu;
 
 fn main() {{
