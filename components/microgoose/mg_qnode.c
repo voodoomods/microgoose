@@ -135,7 +135,8 @@ static volatile uint32_t s_fallbacks, s_large;
 static uint32_t s_bytes;                     /* the chunks' bytes, under LOCK */
 static uint8_t s_grown[CLASSES];             /* each class's chunks, under LOCK */
 /* Fallbacks left before the share is looked at again (RECHECK). Read and
-   counted down without a lock: a lost update only moves the next look. */
+   counted down without a lock: a lost update only moves the next look,
+   by at most RECHECK fallbacks. */
 static volatile uint32_t s_skip;
 /* The chunk a free last found its node in, looked at first: a burst's
    nodes come back in the order they went out, mostly from one chunk.
@@ -235,10 +236,15 @@ void *mg_qnode_alloc(size_t n) {
     if (b) {
         s_mine[k][c] = b->next;
         s_hits[k]++;
-    } else if (s_nchunks >= MG_QNODE_CHUNKS || s_skip) {
-        if (s_skip) s_skip--;
-        s_full[k]++;             /* counted here, where it costs nothing */
-        full = 1;
+    } else {
+        /* Read once: read twice, the other core could take it to 0 in
+           between, and this core's count down would wrap it. */
+        uint32_t skip = s_skip;
+        if (s_nchunks >= MG_QNODE_CHUNKS || skip) {
+            if (skip) s_skip = skip - 1;
+            s_full[k]++;         /* counted here, where it costs nothing */
+            full = 1;
+        }
     }
     portCLEAR_INTERRUPT_MASK_FROM_ISR(s);
     if (b) return b;
