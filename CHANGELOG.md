@@ -200,6 +200,13 @@ old compiler; `microgoose vscode PROGRAM --force` points it at v2026.5.
   H7 and the Pico 2 W, which ignored them before.
   `tests/stress/leds_frames.goose` checks them on a board with no strip.
   See [LED strips](https://microgoose.dev/hardware-api/#led-strips-ws2812-neopixel).
+- STM32H7: the first build in a new workspace could stop with `ar:
+  unable to rename` or `Permission denied`, and leave the framework's
+  startup archive holding FreeRTOS's objects, so every build after it
+  failed to link (`undefined reference to SystemCoreClock`) until its
+  `.pio` folder was deleted. On Windows the H7's toolchain can't write
+  two archives in one folder at once, and the build now writes them one
+  at a time. The image is the same, byte for byte.
 
 ## 0.2.2 (2026-12-04)
 
