@@ -1,2 +1,4 @@
 # Benchmark results are kept byte for byte: raw console captures included.
 bench/results/** -text
+# git apply needs it as made: LF, like the picoem source it patches.
+ports/rp2350/picoem/picoem.patch -text

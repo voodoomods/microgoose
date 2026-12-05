@@ -169,7 +169,7 @@ def main():
                 data=[SAMPLES / d for d in need.get("data", [])],
                 stdin=SAMPLES / need["stdin"] if "stdin" in need else None,
                 includes=need.get("include", []))
-        r = mg.pio(a.target, capture=True)
+        r = mg.pio(a.target, capture=True, emulate=a.emulate)
         if r.returncode:
             (OUT / f"{name}.build.txt").write_text(r.stdout + r.stderr, encoding="utf-8")
             rows.append((name, "BUILD FAIL", "", 0))
