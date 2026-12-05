@@ -334,12 +334,12 @@ def test_worker_stack_has_a_floor(tmp_path):
 
 @needs_goose
 def test_sums_run_one_term_at_a_time(tmp_path):
-    """Goose's in-order sums keep only their one-at-a-time copy on a board,
-    where they have one: the blocked copy's condition is false, the rest of
-    the loop is as Goose wrote it, and other loop shapes are left alone. A
-    sum the compiler wrote as blocks alone, because its count is a whole
-    number of them, is left running: since Goose v2026.5 that is `for k in
-    64`, and turning its only loop off made the sum 0."""
+    """Goose's in-order sums run one term at a time on a board. Where the
+    compiler wrote a one-at-a-time copy after the blocks, the blocked copy's
+    condition is false. Where it wrote the blocks alone, because the count is
+    a whole number of them (`for k in 64` since Goose v2026.5), the blocked
+    loop becomes that copy: `for (; k < N; k++)` with the term added straight
+    to the sum. Other loop shapes are left alone."""
     src = tmp_path / "s.goose"
     src.write_text("var A: f32[64] = [0.5; 64];\n"
                    "var B: f32[64] = [0.25; 64];\n"
@@ -366,19 +366,82 @@ def test_sums_run_one_term_at_a_time(tmp_path):
         if has_rest:
             assert f"while (0 && ({cond})) {{" in c
         else:                                   # the blocked loop is the whole sum
-            assert f"while ({cond}) {{" in c and f"while (0 && ({cond}))" not in c
+            n, k = re.fullmatch(r"(.+) - (\w+) >= \d+", cond).groups()
+            assert f"for (; {k} < {n}; {k}++) {{" in c
+    assert "sum terms in blocks of" not in re.sub(r".*run one at a time by microgoose.*", "", c)
     assert mg.plain_sums(c) == c
 
 
-def test_plain_sums_never_turns_off_a_sums_only_loop():
-    """Whatever the compiler does, a blocked loop with no one-at-a-time copy
-    after it stays as it is."""
+SUM_ALONE = """\
+            k_g = 0;
+            /* loop shape: sum terms in blocks of 8 */
+            while (t6 - k_g >= 8) {
+                gs_f32 t10[8];
+                for (int64_t t9 = 0; t9 < 8; t9++, k_g++) {
+                    t11 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(i_g), 32, gs_file0, 9)), k_g, gs_file0, 9);
+                    t12 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(k_g), 32, gs_file0, 9)), j_g, gs_file0, 9);
+                    t10[t9] = ((gs_f32)((gs_f32)(GS_GL->MA_g.e[t11])) * (gs_f32)(GS_GL->MB_g.e[t12]));
+                }
+                for (int64_t t13 = 0; t13 < 8; t13++) s_g = s_g + t10[t13];
+            }
+            GS_GL->MC_g.e[t14] = s_g;
+"""
+
+
+MATMUL_TERM = "((gs_f32)((gs_f32)(GS_GL->MA_g.e[t11])) * (gs_f32)(GS_GL->MB_g.e[t12]))"
+
+
+def test_a_sum_in_blocks_alone_runs_one_term_at_a_time():
+    """matmul_f32's inner sum as Goose v2026.5 writes it, and as microgoose
+    rewrites it: the loop v2026.4 wrote for the terms after the blocks, with
+    the term's own lines first, each term added to the sum as it is made."""
+    assert mg.plain_sums(SUM_ALONE) == mg.SUMS_MARK + """\
+            k_g = 0;
+            /* loop shape: sum terms in blocks of 8, run one at a time by microgoose */
+            for (; k_g < t6; k_g++) {
+                t11 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(i_g), 32, gs_file0, 9)), k_g, gs_file0, 9);
+                t12 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(k_g), 32, gs_file0, 9)), j_g, gs_file0, 9);
+""" + f"                s_g = (s_g + (gs_f32)({MATMUL_TERM}));\n" + """\
+            }
+            GS_GL->MC_g.e[t14] = s_g;
+"""
+
+
+def test_a_wider_block_keeps_its_conversion():
+    """mat_check's sum: f32 values into an f64 sum through an f64 block.
+    Each term is converted to the block's type, as storing it there did."""
+    widen = ("            int64_t t216 = 0;\n"
+             "            /* loop shape: sum terms in blocks of 8 */\n"
+             "            while ((1024) - t216 >= 8) {\n"
+             "                gs_f64 t220[8];\n"
+             "                for (int64_t t219 = 0; t219 < 8; t219++, t216++) {\n"
+             "                    v_g = GS_GL->MC_g.e[t216];\n"
+             "                    t220[t219] = v_g;\n"
+             "                }\n"
+             "                for (int64_t t221 = 0; t221 < 8; t221++) s_g_6 = s_g_6 + t220[t221];\n"
+             "            }\n")
+    assert mg.plain_sums(widen) == mg.SUMS_MARK + (
+        "            int64_t t216 = 0;\n"
+        "            /* loop shape: sum terms in blocks of 8, run one at a time by microgoose */\n"
+        "            for (; t216 < (1024); t216++) {\n"
+        "                v_g = GS_GL->MC_g.e[t216];\n"
+        "                s_g_6 = (s_g_6 + (gs_f64)(v_g));\n"
+        "            }\n")
+
+
+def test_a_sum_in_blocks_of_another_shape_keeps_running():
+    """A blocks-only loop microgoose doesn't recognise is never turned off:
+    it runs as the compiler wrote it. So is one whose term reads the block's
+    own counter, which the one-at-a-time loop wouldn't have."""
     alone = ("    /* loop shape: sum terms in blocks of 8 */\n    while (n - k >= 8) {\n"
              "        s = s + t[k];\n    }\n    r = s;\n")
     both = ("    /* loop shape: sum terms in blocks of 8 */\n    while (n - k >= 8) {\n"
             "        s = s + t[k];\n    }\n    for (; k < n; k++) {\n        s = s + a[k];\n    }\n")
     assert mg.plain_sums(alone) == mg.SUMS_MARK + alone
     assert "while (0 && (n - k >= 8)) {" in mg.plain_sums(both)
+    own = SUM_ALONE.replace("* (gs_f32)(GS_GL->MB_g.e[t12]))", "* (gs_f32)(t9))")
+    assert own != SUM_ALONE
+    assert mg.plain_sums(own) == mg.SUMS_MARK + own
 
 
 def test_plain_sums_leaves_other_shapes():

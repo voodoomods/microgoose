@@ -32,9 +32,12 @@
     - A worker's copy of the globals still comes from the port, now that
       v2026.5 allocates the desktop's in whole 128-byte cache lines.
     - An in-order sum whose count is a whole number of blocks, such as
-      `for k in 64 { s += a[k] * b[k]; }`, runs as the compiler writes it.
-      v2026.5 writes such a sum as its blocked loop alone, and the board
-      builds turned that loop off: the sum came out as 0.
+      `for k in 64 { s += a[k] * b[k]; }`, still runs one term at a time
+      on the boards, with the same result. v2026.5 writes such a sum as
+      its blocked loop alone, and MicroGoose rewrites that loop into the
+      one-at-a-time loop v2026.4 wrote, so the benchmark suite's
+      `matmul_f32` keeps its speed
+      ([Optimizations, section 12](https://microgoose.dev/benchmarks/optimizations/#12-sums-in-blocks-alone-with-goose-v20265)).
     - `os.random_seed()` and the new `os.random_bytes()` take the
       hardware random number generator's entropy on the ESP32s. The H7
       has none to give yet: `random_bytes` returns false there, and
