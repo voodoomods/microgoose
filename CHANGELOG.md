@@ -22,6 +22,14 @@
     - `microgoose monitor` restarts a running program. The port fed its
       watchdog at every tick, which also put off the restart picotool
       asks for, so the monitor said the board didn't answer.
+- Benchmarks on the Pico 2 W: MicroGoose and C, 5 boots each, are on the
+  [results](https://microgoose.dev/benchmarks/results/) page, in the chart
+  of MicroGoose against C and in the README's table. Every result matches
+  C's. MicroGoose takes 1.02 to 1.52 times C's time on the compute
+  benchmarks there, and wakes for a timer or a pin beside a busy worker in
+  12 and 13 µs, where C at equal priorities waits for the time slice.
+  `bench/c/rp2350/` is the C reference, set up as the port sets up the
+  chip, and `bench/run.py --target pico2w` runs either suite.
 - The examples choose Pico 2 W pins: `serial.goose` uses GPIO0 and GPIO1
   for its UART there (connect them; the Pico can't send and hear on one
   pin), and `analog.goose` reads GPIO26.

@@ -28,7 +28,8 @@ TREE = "https://github.com/voodoomods/microgoose/tree/main/bench/results"
 
 BOARDS = {"s3": "ESP32-S3 (N16R8, 240 MHz, 2 cores)",
           "esp32": "ESP32 WROOM-32 (240 MHz, 2 cores, no PSRAM)",
-          "h7": "STM32H743 DevEBox (400 MHz, 1 core)"}
+          "h7": "STM32H743 DevEBox (400 MHz, 1 core)",
+          "pico2w": "Raspberry Pi Pico 2 W (RP2350, 150 MHz, 1 of its 2 cores)"}
 # Where a run's tail is the point, the table shows p99 and max too.
 TAILS = {"pingpong", "spawn_wait", "timer_idle_gap", "timer_idle_wake", "timer_busy_gap",
          "timer_busy_wake", "pin_idle_gap", "pin_idle_wake", "pin_busy_gap", "pin_busy_wake",
@@ -84,7 +85,8 @@ def toolchain(strings: list[str]) -> str:
     support, for instance)."""
     found = {}
     for t in strings:
-        m = re.match(r"GCC: \(([^)]*)\) (\d+\.\d+\.\d+)", t)
+        # one level of parentheses inside: "GCC: (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1"
+        m = re.match(r"GCC: \(((?:[^()]|\([^()]*\))*)\) (\d+\.\d+\.\d+)", t)
         if m:
             found[m.group(2)] = m.group(1)
         m = re.match(r"(rustc|clang) version (\S+)", t)
@@ -234,8 +236,9 @@ def render() -> str:
     lines = ["---",
              "description: >-",
              "  Benchmark results for MicroGoose against C, Rust (Embassy), TinyGo and",
-             "  MicroPython on ESP32-S3, ESP32 WROOM-32 and STM32H743: medians, p99,",
-             "  maxima, image sizes and free heap, with every run's raw data.",
+             "  MicroPython on ESP32-S3, ESP32 WROOM-32, STM32H743 and Raspberry Pi",
+             "  Pico 2 W: medians, p99, maxima, image sizes and free heap, with every",
+             "  run's raw data.",
              'seo_title: "Benchmark results: Goose vs C, Rust, TinyGo, MicroPython"',
              "---",
              "",

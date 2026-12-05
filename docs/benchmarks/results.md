@@ -1,8 +1,9 @@
 ---
 description: >-
   Benchmark results for MicroGoose against C, Rust (Embassy), TinyGo and
-  MicroPython on ESP32-S3, ESP32 WROOM-32 and STM32H743: medians, p99,
-  maxima, image sizes and free heap, with every run's raw data.
+  MicroPython on ESP32-S3, ESP32 WROOM-32, STM32H743 and Raspberry Pi
+  Pico 2 W: medians, p99, maxima, image sizes and free heap, with every
+  run's raw data.
 seo_title: "Benchmark results: Goose vs C, Rust, TinyGo, MicroPython"
 ---
 
@@ -177,3 +178,40 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 - `micropython`: 484,720 at the start, 476,576 at the lowest
 - `micropython-native`: 484,720 at the start, 476,576 at the lowest
 - `tinygo`: 426,936 at the start, 426,760 at the lowest
+
+### Raspberry Pi Pico 2 W (RP2350, 150 MHz, 1 of its 2 cores)
+
+| run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
+|---|---|---|---|---|---|
+| `goose` [20261205T031932Z-pico2w-goose-beedaba](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T031932Z-pico2w-goose-beedaba) | `beedaba` | 5 | yes | 85,148 / 58,544 B | GCC 14.2.1 (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) |
+| `c` [20261205T031611Z-pico2w-c-beedaba](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T031611Z-pico2w-c-beedaba) | `beedaba` | 5 | yes | 48,972 / 70,008 B | GCC 14.2.1 (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) |
+
+| benchmark | unit | goose median | c median | goose ÷ c |
+|---|---|---|---|---|
+| clock_1000 | us | 200 | 193 | 1.04 |
+| crc32 | us | 6,889 | 5,904 | 1.17 |
+| heapsort | us | 5,335 | 3,500 | 1.52 |
+| mandel_f64 | us | 88,832 | 86,709 | 1.02 |
+| mandel_f32 | us | 8,604 | 7,841 | 1.10 |
+| matmul_f32 | us | 2,025 | 1,814 | 1.12 |
+| queue_2000 | us | 9,209 | 6,939 | 1.33 |
+| pingpong | us | 21 (p99 23, max 35) | 20 (p99 21, max 24) | 1.05 |
+| spawn_wait | us | 845 (p99 862, max 874) | 811 (p99 813, max 813) | 1.04 |
+| scale_main | us | 328,330 | 320,674 | 1.02 |
+| scale_1w | us | 326,296 | 322,926 | 1.01 |
+| scale_2w | us | 327,569 | 324,185 | 1.01 |
+| scale_4w | us | 329,193 | 325,802 | 1.01 |
+| timer_idle_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1.00 |
+| timer_idle_wake | us | 3 (p99 3, max 3) | 5 (p99 5, max 5) | 0.60 |
+| timer_busy_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,001) | 1.00 |
+| timer_busy_wake | us | 12 (p99 13, max 13) | 753 (p99 875, max 875) | 0.02 |
+| pin_idle_gap | us | 1,003 (p99 1,003, max 1,004) | 1,003 (p99 1,003, max 1,004) | 1.00 |
+| pin_idle_wake | us | 4 (p99 5, max 6) | 5 (p99 5, max 6) | 0.80 |
+| pin_busy_gap | us | 1,003 (p99 1,004, max 1,004) | 1,003 (p99 1,003, max 1,004) | 1.00 |
+| pin_busy_wake | us | 13 (p99 14, max 998) | 499.5 (p99 990, max 1,002) | 0.03 |
+| fault_contained | us | 980 (p99 1,403, max 1,429) | not run | — |
+
+Free heap (bytes, first boot) at the start and after the run's lowest point:
+
+- `goose`: 341,716 at the start, 337,124 at the lowest
+- `c`: 398,992 at the start, 397,792 at the lowest

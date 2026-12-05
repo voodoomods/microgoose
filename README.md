@@ -176,16 +176,16 @@ MicroPython on the same boards, and every result is published, losses
 included. Goose's time divided by C's (lower is better):
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/voodoomods/microgoose/main/docs/benchmarks/charts/vs-c.svg" alt="Chart of MicroGoose's time divided by C's for ten benchmarks on the ESP32-S3, ESP32 WROOM-32 and STM32H743; the main figures are in the table below" width="800">
+  <img src="https://raw.githubusercontent.com/voodoomods/microgoose/main/docs/benchmarks/charts/vs-c.svg" alt="Chart of MicroGoose's time divided by C's for ten benchmarks on the ESP32-S3, ESP32 WROOM-32, STM32H743 and Raspberry Pi Pico 2 W; the main figures are in the table below" width="800">
 </p>
 
-| Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) |
-|---|---|---|---|
-| Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
-| CRC-32 | 0.90 | 0.89 | 0.69 |
-| Typed queue, 2,000 messages | 0.81 | 0.61 | 2.33 |
-| Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
-| Heapsort | 1.93 | 1.94 | 2.12 |
+| Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) | Pico 2 W |
+|---|---|---|---|---|
+| Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 | 1.02 |
+| CRC-32 | 0.90 | 0.89 | 0.69 | 1.17 |
+| Typed queue, 2,000 messages | 0.81 | 0.61 | 2.33 | 1.33 |
+| Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 | 1.12 |
+| Heapsort | 1.93 | 1.94 | 2.12 | 1.52 |
 
 Methodology, raw data and every optimization's measured effect are at
 [microgoose.dev/benchmarks](https://microgoose.dev/benchmarks/results/),

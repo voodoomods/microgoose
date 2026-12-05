@@ -514,8 +514,9 @@ builds, though, they move:
 ## Correctness issues found while measuring
 
 These issues were investigated apart from any performance work: the
-first four after the baseline, the last six when a performance
-change or its probe made them show. The probes are in
+first four after the baseline, the next six when a performance
+change or its probe made them show, and the last two when the suite
+first ran on the Pico 2 W. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
 [`bench/results/correctness/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness).
@@ -523,7 +524,7 @@ Three were fixed in the H7 port, and two by the runtime's own locks, one
 on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
 confirm. One is in the Goose runtime, and a report for upstream
 is drafted. One doesn't happen on MicroGoose. Two were fixed in
-the ESP32 port.
+the ESP32 port, and two in the Pico 2 W port.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
    runtime keeps a bit for each aborted worker's id and a record holding
@@ -857,6 +858,50 @@ the ESP32 port.
     `pthread_create` that fails for lack of memory now waits up to five
     ticks too. `tests/stress/low_heap.goose` fails without the wait and
     passes with it. Section 9 has the runs.
+11. **A contained abort could end the program on the Pico 2 W (fixed).**
+    The suite's first run there ended in the faults group with a FreeRTOS
+    assertion, `event_groups.c:332`, instead of catching the fault.
+    - **Cause.** The Pico SDK puts a mutex round `malloc` when its
+      multicore library is linked (`PICO_USE_MALLOC_MUTEX`), and takes it
+      before newlib's own lock. FreeRTOS's `heap_3` calls `malloc` with
+      the scheduler suspended: for a new task's stack, among others. If
+      another task had taken the SDK's mutex and been switched out before
+      it let go, the wait for it went to the RP2350 FreeRTOS port's lock
+      wait, an event-group wait with no timeout, which FreeRTOS asserts
+      against while the scheduler is suspended. This comes from reading
+      the SDK and FreeRTOS, not from a trace: which task held the mutex
+      wasn't caught.
+    - **Fix.** The port builds with `PICO_USE_MALLOC_MUTEX=0`. newlib's
+      own lock round `malloc` (`__malloc_lock` in `mg_rp2350.c`) already
+      lets one caller in at a time on the one core FreeRTOS runs on. The
+      C reference is built the same way.
+    - **Test.** `tests/stress/contained_aborts.goose` spawns 3,000
+      contained workers that abort, one after another
+      ([runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261205T032324Z-pico2w-goose-9bc1d26-contained-aborts)). Without the fix, each of three runs ended at the
+      assertion before its 1,000th abort, two of them before the 500th. With it, each of
+      three caught 3,000 of 3,000, and the published suite's faults group
+      passed in all 5 boots.
+    - **Checks.** Conformance: all 22 samples that fit in the Pico's RAM
+      pass, as before.
+12. **`microgoose monitor` couldn't restart a running program on the
+    Pico 2 W (fixed).** It restarts the board with `picotool reboot`,
+    over USB. The program went on running and stayed on USB, the restart
+    never came, and the monitor stopped with `the Pico at COM9 doesn't
+    answer`. So `bench/run.py` could make only one boot a run there.
+    - **Cause.** The SDK's USB reset interface restarts the chip through
+      its watchdog (`watchdog_reboot`), set to fire after a short delay.
+      MicroGoose's port feeds the watchdog from the FreeRTOS tick, so
+      the restart never came.
+    - **Fix.** `watchdog_enable` writes a value to a watchdog scratch
+      register, and `watchdog_reboot` overwrites it. The port keeps the
+      value it started with and stops feeding once it changes. The C
+      reference feeds its watchdog the same way.
+    - **Test.** `microgoose monitor`, run after the probe
+      ([runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness/20261205T032324Z-pico2w-goose-9bc1d26-contained-aborts)). With the fix it restarted the program twice in a
+      row, and the probe ran again to its end each time. With the port's
+      `mg_rp2350.c` as it was, it stopped with `doesn't answer`. The
+      published runs restart the board this way for each boot after the
+      first.
 
 ## What the baseline points to, largest gap first
 

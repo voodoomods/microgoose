@@ -1,0 +1,1 @@
+the Pico at COM9 doesn't answer: its program has stopped it. Unplug it, hold its BOOTSEL button while you plug it back in, and run the command again.

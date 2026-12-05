@@ -1,16 +1,16 @@
 ---
 description: >-
   Known issues in other projects that affect MicroGoose's correctness or
-  speed: Xtensa GCC, the Goose runtime and compiler, ESP-IDF, FreeRTOS,
-  newlib and the RP2350, with the measured effect, the workaround and
-  whether each was reported upstream.
+  speed: Xtensa GCC, the Goose runtime and compiler, ESP-IDF, the Pico SDK,
+  FreeRTOS, newlib and the RP2350, with the measured effect, the
+  workaround and whether each was reported upstream.
 seo_title: "Known issues in other projects | MicroGoose"
 ---
 
 # Known issues in other projects
 
-MicroGoose builds on the Goose compiler and runtime, GCC, ESP-IDF,
-FreeRTOS, newlib and the chips themselves. Some of their bugs and design
+MicroGoose builds on the Goose compiler and runtime, GCC, ESP-IDF, the
+Pico SDK, FreeRTOS, newlib and the chips themselves. Some of their bugs and design
 choices change what a MicroGoose program does, or how fast it runs. This
 page gathers them in one place. Each row links to the page with the
 evidence, where the runs and probes are named.
@@ -38,6 +38,7 @@ lists them.
 | newlib in the same toolchain, hard float | `setjmp` doesn't save the FPU's d8–d15, and `jmp_buf` has no room for them. Hard-float code keeps values there across calls. | An abort in a contained worker returns through `longjmp`, so on the H7 with the FPU it would lose those values. | The port has its own `setjmp` and `longjmp`. `fpu_registers.goose` checks them. | Not reported. Whether a newer newlib has it isn't checked. | [Optimizations, section 1](benchmarks/optimizations.md#1-the-h7s-fpu) |
 | ESP-IDF 6.1 pthreads | `pthread_cond_timedwait` compares the runtime's deadline, which counts from boot, with the wall clock. | After `ntp_sync` set the wall clock, a timed queue wait spun holding the queue's mutex until its deadline. A 500 ms wait for a message sent at 20 ms ran the full 500 ms on both ESP32s. | The runtime's own locks (`mg_sync`) time their waits on the monotonic clock. The message now arrives after 20.1 ms on the S3 and 19.5 ms on the WROOM. | Not reported. | [Optimizations, section 2](benchmarks/optimizations.md#2-queues-the-runtimes-locks), [Benchmark findings, item 6](benchmarks/findings.md#correctness-issues-found-while-measuring) |
 | RP2350 (Pico 2 W), erratum E9 | A pin with only the internal pull-down can stay near 2 V after something drove it high and let go. | `pin_read` returns 1 on such a pin. | `pin_input(pin, PULL_DOWN)` brings the pin low when it's called. A pin that something drives and then releases needs a pull-down of 8.2 kΩ or less on the board. | A chip erratum, documented by Raspberry Pi in the RP2350 datasheet. | [Hardware API, GPIO](hardware-api.md#gpio) |
+| Pico SDK 2.3.1 with FreeRTOS 11.3.3 (Raspberry Pi's RP2350 port), `heap_3` | With the SDK's multicore library linked, `PICO_USE_MALLOC_MUTEX` is on by default: a mutex round `malloc`, taken before newlib's own lock. `heap_3` calls `malloc` with the scheduler suspended, and a wait for that mutex then is an event-group wait with no timeout, which FreeRTOS asserts against. | A program whose contained workers abort ended at a FreeRTOS assertion (`event_groups.c:332`). `contained_aborts.goose` did in 3 of 3 runs, before its 1,000th abort, and so did the benchmark suite's faults group. | The port builds with `PICO_USE_MALLOC_MUTEX=0`. newlib's lock, which the port takes by suspending the scheduler, keeps allocations one at a time on the one core FreeRTOS runs on. | Not reported. The cause comes from reading the code, not from a trace. | [Benchmark findings, item 11](benchmarks/findings.md#correctness-issues-found-while-measuring) |
 
 ## Design choices and documented behavior
 
@@ -68,6 +69,10 @@ These are the maintainer's to decide. Nothing has been filed.
   needs checking first.
 - **newlib's `setjmp` for hard float:** whether a newer newlib still lacks
   d8–d15 needs checking first.
+- **The Pico SDK's mutex round `malloc` under FreeRTOS's `heap_3`:** to
+  Raspberry Pi's pico-sdk or FreeRTOS-Kernel. Which task held the mutex
+  wasn't traced, and whether the SDK means `heap_3` to be used with it
+  needs checking first.
 
 The Goose design choices aren't bugs. A pointer-size option in Goose's C
 backend is the change that would help most
