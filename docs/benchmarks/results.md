@@ -1,9 +1,9 @@
 ---
 description: >-
   Benchmark results for MicroGoose against C, Rust (Embassy), TinyGo and
-  MicroPython on ESP32-S3, ESP32 WROOM-32, STM32H743 and Raspberry Pi
-  Pico 2 W: medians, p99, maxima, image sizes and free heap, with every
-  run's raw data.
+  MicroPython on ESP32-S3, ESP32 WROOM-32 and WROVER-E, STM32H743 and
+  Raspberry Pi Pico 2 W: medians, p99, maxima, image sizes and free heap,
+  with every run's raw data.
 seo_title: "Benchmark results: Goose vs C, Rust, TinyGo, MicroPython"
 ---
 
@@ -129,6 +129,49 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 - `micropython`: 155,616 at the start, 142,704 at the lowest
 - `micropython-native`: 155,616 at the start, 142,816 at the lowest
 - `tinygo`: 103,612 at the start, 95,180 at the lowest
+
+### ESP32 WROVER-E (240 MHz, 2 cores, 8 MB PSRAM)
+
+| run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
+|---|---|---|---|---|---|
+| `goose` [20261205T165404Z-esp32-goose-e38087e-wrover](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T165404Z-esp32-goose-e38087e-wrover) | `e38087e` | 5 | **no** | 266,390 / 59,956 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
+| `goose`, only events † [20261205T165635Z-esp32-goose-e38087e-wrover-events](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T165635Z-esp32-goose-e38087e-wrover-events) | `e38087e` | 5 | yes | — | — |
+| `goose`, only faults † [20261205T165751Z-esp32-goose-e38087e-wrover-faults](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T165751Z-esp32-goose-e38087e-wrover-faults) | `e38087e` | 5 | yes | — | — |
+| `goose (worker-reserve-4k)` [20261205T165827Z-esp32-goose-e38087e-wrover-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T165827Z-esp32-goose-e38087e-wrover-worker-reserve-4k) | `e38087e` | 5 | **no** | 266,406 / 59,956 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
+| `c` [20261205T170058Z-esp32-c-e38087e-wrover](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T170058Z-esp32-c-e38087e-wrover) | `e38087e` | 5 | yes | 184,622 / 75,512 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
+
+† measured in a run of that group alone, on fresh boots, because the full run didn't get that far on this board, or was made before the group was added.
+
+| benchmark | unit | goose median | goose (worker-reserve-4k) median | c median | goose ÷ c | goose (worker-reserve-4k) ÷ c |
+|---|---|---|---|---|---|---|
+| clock_1000 | us | 584 | 584 | 584 | 1.00 | 1.00 |
+| crc32 | us | 3,702 | 3,702 | 4,180 | 0.89 | 0.89 |
+| heapsort | us | 5,490 | 5,490 | 2,857 | 1.92 | 1.92 |
+| mandel_f64 | us | 171,317 | 171,317 | 170,701 | 1.00 | 1.00 |
+| mandel_f32 | us | 8,425 | 8,425 | 7,791 | 1.08 | 1.08 |
+| matmul_f32 | us | 1,961 | 1,961 | 1,432 | 1.37 | 1.37 |
+| queue_2000 | us | 2,828 | 2,874 | 4,456 | 0.63 | 0.64 |
+| pingpong | us | 25 (p99 37, max 39) | 25 (p99 37, max 64) | 21 (p99 33, max 35) | 1.19 | 1.19 |
+| spawn_wait | us | 160 (p99 208, max 2,272) | 160 (p99 2,274, max 2,277) | 99 (p99 104, max 104) | 1.62 | 1.62 |
+| scale_main | us | not run | not run | 627,813 | — | — |
+| scale_1w | us | 652,947 | 652,938 | 626,082 | 1.04 | 1.04 |
+| scale_2w | us | 355,501 | 355,462 | 344,010 | 1.03 | 1.03 |
+| scale_4w | us | not run | not run | 344,447 | — | — |
+| timer_idle_gap | us | 1,000 (p99 1,000, max 1,000) † | not run | 1,000 (p99 1,000, max 1,000) | 1.00 | — |
+| timer_idle_wake | us | 11 (p99 12, max 12) † | not run | 10 (p99 10, max 10) | 1.10 | — |
+| timer_busy_gap | us | 1,000 (p99 1,000, max 1,000) † | not run | 1,000 (p99 1,000, max 1,002) | 1.00 | — |
+| timer_busy_wake | us | 12 (p99 12, max 12) † | not run | 1,416 (p99 1,915, max 1,915) | 0.01 | — |
+| pin_idle_gap | us | 1,002 (p99 1,002, max 1,005) † | not run | 1,002 (p99 1,002, max 1,005) | 1.00 | — |
+| pin_idle_wake | us | 12 (p99 15, max 17) † | not run | 10 (p99 12, max 14) | 1.20 | — |
+| pin_busy_gap | us | 1,002 (p99 1,002, max 1,006) † | not run | 1,002 (p99 1,003, max 1,006) | 1.00 | — |
+| pin_busy_wake | us | 12 (p99 15, max 20) † | not run | 535.5 (p99 1,969, max 1,986) | 0.02 | — |
+| fault_contained | us | 257 (p99 1,454, max 1,454) † | not run | not run | — | — |
+
+Free heap (bytes, first boot) at the start and after the run's lowest point:
+
+- `goose`: 4,320,403 at the start, 4,315,971 at the lowest
+- `goose (worker-reserve-4k)`: 4,320,403 at the start, 4,315,971 at the lowest
+- `c`: 4,378,771 at the start, 4,345,063 at the lowest
 
 ### STM32H743 DevEBox (400 MHz, 1 core)
 

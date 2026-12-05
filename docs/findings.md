@@ -127,8 +127,8 @@ generated runtime, after the same two source fixes.
 |---|---|---|---|---|
 | CPU | 2× LX7 @ 240 MHz | 2× LX6 @ 240 MHz | 2× LX6 @ 240 MHz | 1× Cortex-M7 @ 400 MHz |
 | Free heap at start | 8.4 MB (incl. 8 MB PSRAM) | 295 KB | 4.4 MB (incl. 4 MB PSRAM) | 487 KB |
-| Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **12 / 12**³ | **22 / 22** |
-| App image (program + runtime + OS) | 214–279 KB | 200–253 KB | 200–253 KB | **38–78 KB** |
+| Stock samples identical to PC (of those that fit) | **24 / 24** | **21 / 21** | **21 / 21**³ | **22 / 22** |
+| App image (program + runtime + OS) | 214–279 KB | 200–253 KB | 203–260 KB³ | **38–78 KB** |
 | Data stack overflow caught at 16384 B | yes (watchpoint) | yes (watchpoint) | (same image as WROOM) | yes (MPU fault) |
 | Sieve, primes < 200000 | 38 ms (octal PSRAM) | doesn't fit² | 720 ms (quad PSRAM) | **12 ms** (SRAM) |
 | Goose threads | yes, both cores (Mandelbrot 1.95× faster on 2) | yes, both cores | yes | yes, one core |
@@ -138,7 +138,10 @@ generated runtime, after the same two source fixes.
 the WROOM's 295 KB, so it passes with `--reserve 8K`. Everything else passes
 at the default 16 KB.
 ² The sieve needs one 200 KB stack, and the runtime reserves two of that size.
-³ The WROVER-E was tested on the original 12 samples. It runs the same image as the WROOM.
+³ The WROVER-E runs the WROOM's images, and `tests/conformance.py` skips the
+same four samples there. Its run is on main at `e38087e`, later than the
+WROOM-32's, so its images are a little larger
+([log](https://github.com/voodoomods/microgoose/blob/main/bench/results/20261205T165404Z-esp32-goose-e38087e-wrover/conformance-board.log)).
 
 The sieve shows what memory placement costs. Its scattered byte writes over
 200 KB miss the cache constantly. The classic ESP32's PSRAM is on a 40 MHz

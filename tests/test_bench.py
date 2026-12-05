@@ -139,6 +139,24 @@ def test_scrub_hides_the_home_directory():
     assert home not in run.scrub(f"compiling {home}/x.c and {Path.home().as_posix()}/y.c")
 
 
+def test_a_wrover_label_names_the_board():
+    """The WROVER-E runs the WROOM's images (--target esp32): its runs are
+    told apart by their label, which then names no variant of its own."""
+    def r(target, label, only=""):
+        env = {"utc": "20261205T165404Z", "target": target, "impl": "goose",
+               "source": {"rev": "e38087e0"}, "only": only}
+        name = f"20261205T165404Z-{target}-goose-e38087e" + (f"-{label}" if label else "")
+        return {"dir": name, "env": env}
+    assert report.board(r("esp32", "wrover")) == "wrover"
+    assert report.key(r("esp32", "wrover")) == "goose"
+    assert report.board(r("esp32", "wrover-worker-reserve-4k")) == "wrover"
+    assert report.key(r("esp32", "wrover-worker-reserve-4k")) == "goose (worker-reserve-4k)"
+    assert report.key(r("esp32", "wrover-events", only="events")) == "goose"
+    assert report.board(r("esp32", "")) == "esp32"
+    assert report.board(r("esp32", "wroverish")) == "esp32"
+    assert report.board(r("s3", "wrover")) == "s3"
+
+
 def test_the_final_reports_tables_are_current():
     """docs/benchmarks/report.md includes bench/tables/*.md, which
     bench/final.py writes from the stored runs: a table that no longer

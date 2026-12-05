@@ -31,6 +31,17 @@
   priorities waits for the time slice.
   `bench/c/rp2350/` is the C reference, set up as the port sets up the
   chip, and `bench/run.py --target pico2w` runs either suite.
+- Benchmarks on the ESP32 WROVER-E: MicroGoose and C, 5 boots each, are
+  on the [results](https://microgoose.dev/benchmarks/results/) page, in
+  the chart of MicroGoose against C and in the README's table. Every
+  result matches C's, and MicroGoose's compute and scaling medians are
+  within 1.2% of the WROOM-32's. The suite stops at `scale_4w` there in
+  every boot: ESP-IDF can't create the fourth worker's task, whose stack
+  comes from internal RAM, with over 4 MB of the heap free, most of it
+  PSRAM. Its timer, pin and
+  fault numbers come from runs of those groups alone. `bench/run.py
+  --target esp32 --label wrover` runs it, and the report tells its runs
+  from the WROOM-32's by that label.
 - `--emulate` for the Pico 2 W, in
   [picoem](https://github.com/0x4d44/picoem)'s RP2350 model: `microgoose
   run --target pico2w --emulate` builds the `pico2w_uart` env (the same
