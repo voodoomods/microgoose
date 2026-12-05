@@ -197,7 +197,19 @@ static void mg_report_native(void) {
    while the reaper waits on the other. A spawn, a data stack or a worker's
    globals that finds no room joins the stopped ones itself before it
    waits (mg_reap). A thread that ends through pthread_exit is put on the
-   list there (__wrap_pthread_exit). */
+   list there (__wrap_pthread_exit).
+
+   Only on a board with PSRAM, where the threads park (mg_worker_create)
+   and the internal RAM left holds few native stacks: the WROVER-E's four.
+   On the WROOM-32, which has neither, every spawn starts a thread that
+   ends, and joining each one at priority 9 put its end on the program's
+   path: the suite's spawn_wait took 234 us against 157, fault_contained
+   561 against 242, and low_heap was refused a data stack taking its
+   workers again, which it isn't on main. A reaper at priority 1, joining
+   when a core had nothing else to do, cost less there, but with it the
+   WROVER-E's scale_4w stopped again. So on a board without PSRAM a
+   detached thread deletes itself as before, and a refused allocation
+   waits ticks for an idle task (MG_REFUSE_RETRIES). */
 #define MG_REAPER_PRIO (CONFIG_PTHREAD_TASK_PRIO_DEFAULT + 4)
 #define MG_REAPER_STACK 2048
 #define MG_REAPER_SPIN_US 200   /* waiting on a worker still on a core, before a tick */
@@ -674,8 +686,8 @@ static uint8_t *mg_alloc(size_t want, int plain) {
    scale_4w found no block for one while a worker that had just ended
    still held its own. The firmware links with --wrap=pthread_create and
    --wrap=pthread_exit (CMakeLists.txt), so every pthread_create in the
-   image comes through here: a detached one is made joinable for the
-   reaper, and the program's threads get the stack report's start. Only
+   image comes through here: with PSRAM a detached one is made joinable for
+   the reaper, and the program's threads get the stack report's start. Only
    one that fails for lack of memory joins and waits. */
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
@@ -684,7 +696,7 @@ int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
     int detach = PTHREAD_CREATE_JOINABLE;
     if (attr) pthread_attr_getdetachstate(attr, &detach);
-    int reap = detach == PTHREAD_CREATE_DETACHED && mg_reaper_ready();
+    int reap = detach == PTHREAD_CREATE_DETACHED && mg_has_psram() && mg_reaper_ready();
     int report = mg_stack_report_on && s_main_task;    /* the program's threads */
     pthread_attr_t joinable;
     mg_worker_t *w = NULL;
