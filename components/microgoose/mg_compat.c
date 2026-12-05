@@ -156,20 +156,167 @@ static void mg_report_release(const mg_guard_t *g) {
 }
 
 /* A worker's native stack as the worker ends. Not every worker has a data
-   stack to release, so with the report on a worker's thread starts here,
-   and comes back here when its own function returns. */
-typedef struct { void *(*fn)(void *); void *arg; } mg_start_t;
-static void *mg_report_worker(void *p) {
-    mg_start_t st = *(mg_start_t *)p;
-    free(p);
-    void *r = st.fn(st.arg);
+   stack to release, so with the report on a worker's thread starts in
+   mg_worker_entry (below), and comes back there when its own function
+   returns. */
+static void mg_report_native(void) {
     uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
     uint32_t size = mg_native_size(1), used = left < size ? size - left : size;
     taskENTER_CRITICAL(&s_lock);
     if (used > s_wrk_native_max) s_wrk_native_max = used;
     s_wrk_ended++;
     taskEXIT_CRITICAL(&s_lock);
+}
+
+/* ---- a finished worker's native stack, freed as it ends ---------------------
+   The runtime starts each worker as a detached pthread (mg_worker_create:
+   on a board with PSRAM the thread may park for the next worker when its
+   own is done, and ends when it doesn't), and a detached pthread on
+   ESP-IDF deletes its own task when it ends. A task can't free the stack
+   it is running on, so FreeRTOS leaves its stack and control block to an
+   idle task, and an idle task runs only when its core has nothing else to
+   do. While other workers keep both cores busy, a finished worker's 16 KB
+   stays taken. On the WROVER-E that stopped the suite at scale_4w in every
+   boot: its fourth spawn found a worker of the round before still holding
+   one of the four places a 16 KB stack fits, with both idle tasks ready
+   and not running (docs/benchmarks/optimizations.md, section 16). Waiting
+   ticks didn't help: the three running workers kept the cores.
+
+   So a thread the runtime asks for detached is created joinable. When its
+   function returns (a pool thread's, mg_pool_thread, only as the thread
+   ends: never while it is parked), it puts itself on s_ended, takes the
+   reaper's priority and wakes the reaper, a task above any priority the
+   program's own tasks take (mg_task_priority in mg_hal.c: 5 to 8), so busy
+   workers can't hold it off. pthread_exit then suspends the thread. Once
+   it is on neither core, the reaper joins it, and pthread_join deletes a
+   task that runs nowhere, which frees its stack and control block there
+   and then. Joined while it still ran on the other core, it would be left
+   to an idle task like a detached one; at the reaper's priority it gets
+   from waking the reaper to suspended in microseconds, on its own core,
+   while the reaper waits on the other. A spawn, a data stack or a worker's
+   globals that finds no room joins the stopped ones itself before it
+   waits (mg_reap). A thread that ends through pthread_exit is put on the
+   list there (__wrap_pthread_exit). */
+#define MG_REAPER_PRIO (CONFIG_PTHREAD_TASK_PRIO_DEFAULT + 4)
+#define MG_REAPER_STACK 2048
+#define MG_REAPER_SPIN_US 200   /* waiting on a worker still on a core, before a tick */
+
+typedef struct mg_worker {
+    void *(*fn)(void *);
+    void *arg;
+    pthread_t self;
+    TaskHandle_t task;
+    struct mg_worker *next;
+    uint8_t reap;           /* joinable, for the reaper to join */
+    uint8_t report;         /* counted by the stack report */
+} mg_worker_t;
+
+static mg_worker_t *volatile s_ended;     /* ended, not yet joined: changed under s_lock */
+static TaskHandle_t volatile s_reaper;
+static volatile int8_t s_reaper_state;    /* 0 not yet, 1 starting, 2 running, -1 refused */
+static __thread mg_worker_t *t_worker;    /* this thread's record, while it runs */
+
+/* Joins every worker on s_ended that pthread_exit has suspended and that
+   runs on neither core (eTaskGetState says eRunning while a task is either
+   core's current one), and returns how many. The rest stay on the list;
+   *on_core, if given, says whether one of them is still running. */
+static unsigned mg_reap(int *on_core) {
+    taskENTER_CRITICAL(&s_lock);
+    mg_worker_t *w = s_ended;
+    s_ended = NULL;
+    taskEXIT_CRITICAL(&s_lock);
+    unsigned n = 0;
+    while (w) {
+        mg_worker_t *next = w->next;
+        eTaskState st = eTaskGetState(w->task);
+        if (st == eSuspended) {
+            pthread_join(w->self, NULL);
+            free(w);
+            n++;
+        } else {
+            if (st == eRunning && on_core) *on_core = 1;
+            taskENTER_CRITICAL(&s_lock);
+            w->next = s_ended;
+            s_ended = w;
+            taskEXIT_CRITICAL(&s_lock);
+        }
+        w = next;
+    }
+    return n;
+}
+
+static void mg_reaper(void *arg) {
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        unsigned spun = 0;
+        for (;;) {
+            int on_core = 0;
+            mg_reap(&on_core);
+            if (!s_ended) break;
+            /* One still ending on the other core takes microseconds; one held
+               off by a task above it, or by this one on this core, gets a tick. */
+            if (on_core && spun++ < MG_REAPER_SPIN_US) {
+                esp_rom_delay_us(1);
+            } else {
+                vTaskDelay(1);
+                spun = 0;
+            }
+        }
+    }
+}
+
+/* Started by the first spawn that needs it, so a program without workers
+   doesn't pay for its stack. */
+static int mg_reaper_ready(void) {
+    if (s_reaper_state == 2) return 1;
+    int start = 0;
+    taskENTER_CRITICAL(&s_lock);
+    if (s_reaper_state == 0) {
+        s_reaper_state = 1;
+        start = 1;
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    if (!start) return 0;           /* refused, or another task is starting it: detached as before */
+    TaskHandle_t h = NULL;
+    int ok = xTaskCreatePinnedToCore(mg_reaper, "mg_reaper", MG_REAPER_STACK, NULL, MG_REAPER_PRIO, &h,
+                                     tskNO_AFFINITY) == pdPASS;
+    s_reaper = h;
+    s_reaper_state = ok ? 2 : -1;
+    return ok;
+}
+
+static void mg_worker_ended(mg_worker_t *w) {
+    t_worker = NULL;
+    if (w->report) mg_report_native();
+    if (!w->reap) {
+        free(w);
+        return;
+    }
+    w->self = pthread_self();
+    w->task = xTaskGetCurrentTaskHandle();
+    /* At the reaper's priority, waking it doesn't take this core from this
+       worker: it runs on the other one, while this one goes on to stop. */
+    vTaskPrioritySet(NULL, MG_REAPER_PRIO);
+    taskENTER_CRITICAL(&s_lock);
+    w->next = s_ended;
+    s_ended = w;
+    taskEXIT_CRITICAL(&s_lock);
+    xTaskNotifyGive(s_reaper);
+}
+
+static void *mg_worker_entry(void *p) {
+    mg_worker_t *w = (mg_worker_t *)p;
+    t_worker = w;
+    void *r = w->fn(w->arg);
+    mg_worker_ended(w);
     return r;
+}
+
+void __real_pthread_exit(void *value) __attribute__((noreturn));
+void __wrap_pthread_exit(void *value) {
+    if (t_worker) mg_worker_ended(t_worker);
+    __real_pthread_exit(value);
 }
 
 void mg_stack_report_print(void) {
@@ -280,8 +427,8 @@ static uint8_t *mg_alloc_internal(size_t want, int plain) {
     return NULL;
 }
 
-/* Ticks to let the idle tasks run before a data stack, a worker's native
-   stack or its globals are refused. */
+/* Ticks to wait for finished workers' memory before a data stack, a
+   worker's native stack or its globals are refused. */
 #define MG_REFUSE_RETRIES 5
 static volatile unsigned s_stack_waits;
 static void mg_unpark_all(void);
@@ -309,8 +456,10 @@ void *mg_globals_alloc(size_t n) {
        what it needs. The data stacks' wait, below. */
     s_stack_waits++;
     mg_unpark_all();
+    if (mg_reap(NULL)) p = calloc(1, n);
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
+        mg_reap(NULL);
         p = calloc(1, n);
     }
     return p;
@@ -333,8 +482,8 @@ unsigned mg_stack_waits(void) { return s_stack_waits; }
    stays free, and ends after MG_PARK_MS with no spawn to take it: a
    program's memory is back within a second of its last spawn. A data stack,
    a native stack or a worker's globals that can't be had sends the parked
-   threads away first (mg_unpark_all), and the wait for the idle tasks to
-   free a finished thread's stack frees theirs too.
+   threads away first (mg_unpark_all), and the reaper frees their stacks as
+   they end, as it does any finished thread's.
 
    Only a board with PSRAM parks. Without it (the WROOM-32), a data stack
    and every native stack come from the same internal RAM a parked thread
@@ -420,8 +569,8 @@ static void *mg_pool_thread(void *p) {
     }
 }
 
-/* Sends the parked threads away, so that their stacks can be freed: at the
-   idle tasks' next run, as for any thread that has ended. */
+/* Sends the parked threads away, so that their stacks can be freed: by the
+   reaper, as each one ends, as for any thread that has ended. */
 static void mg_unpark_all(void) {
     SemaphoreHandle_t go[MG_PARKED];
     int n = 0;
@@ -481,15 +630,17 @@ static uint8_t *mg_alloc(size_t want, int plain) {
 #endif
     /* Refused, and a refused data stack ends the program. The workers that
        have just finished may still hold their native stacks: thread_wait
-       returns once a worker is done, and ESP-IDF frees a task that deleted
-       itself only when an idle task next runs. A program that spawns and
-       waits in a loop can find one or two of them still held (about 16.5 KB
-       each). So let the idle tasks run, a tick at a time, before refusing. */
+       returns once a worker is done, before its thread has ended. So join
+       the ones that have stopped and the reaper hasn't reached yet, then
+       wait a tick at a time for the rest (one still stopping, or a
+       detached thread, which only an idle task frees). */
     if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return NULL;
     s_stack_waits++;
     mg_unpark_all();
+    if (mg_reap(NULL)) p = mg_alloc_internal(want, plain);
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
+        mg_reap(NULL);
         p = mg_alloc_internal(want, plain);
     }
     return p;
@@ -501,32 +652,48 @@ static uint8_t *mg_alloc(size_t want, int plain) {
    time for both. With MG_INTERNAL_FLOOR a spawn can run out at its native
    stack first: with 4 KB worker stacks, in one boot of ten, the suite's
    scale_4w found no block for one while a worker that had just ended
-   still held its own. The firmware links
-   with --wrap=pthread_create (CMakeLists.txt), so every pthread_create in
-   the image comes through here. Only one that fails for lack of memory
-   waits. */
+   still held its own. The firmware links with --wrap=pthread_create and
+   --wrap=pthread_exit (CMakeLists.txt), so every pthread_create in the
+   image comes through here: a detached one is made joinable for the
+   reaper, and the program's threads get the stack report's start. Only
+   one that fails for lack of memory joins and waits. */
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
+#define MG_REFUSED(r) ((r) == EAGAIN || (r) == ENOMEM)
+
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
-    if (mg_stack_report_on && s_main_task) {    /* the program's threads: see mg_report_worker */
-        mg_start_t *st = malloc(sizeof *st);
-        if (st) {
-            *st = (mg_start_t){ fn, arg };
-            fn = mg_report_worker;
-            arg = st;
+    int detach = PTHREAD_CREATE_JOINABLE;
+    if (attr) pthread_attr_getdetachstate(attr, &detach);
+    int reap = detach == PTHREAD_CREATE_DETACHED && mg_reaper_ready();
+    int report = mg_stack_report_on && s_main_task;    /* the program's threads */
+    pthread_attr_t joinable;
+    mg_worker_t *w = NULL;
+    if (reap || report) {
+        w = malloc(sizeof *w);
+        if (w) {
+            *w = (mg_worker_t){ .fn = fn, .arg = arg, .reap = (uint8_t)reap, .report = (uint8_t)report };
+            fn = mg_worker_entry;
+            arg = w;
+            if (reap) {
+                joinable = *attr;
+                pthread_attr_setdetachstate(&joinable, PTHREAD_CREATE_JOINABLE);
+                attr = &joinable;
+            }
         }
     }
     int r = __real_pthread_create(t, attr, fn, arg);
-    if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+    if (MG_REFUSED(r) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
         s_stack_waits++;
         mg_unpark_all();
-        for (int i = 0; i < MG_REFUSE_RETRIES && (r == EAGAIN || r == ENOMEM); i++) {
+        if (mg_reap(NULL)) r = __real_pthread_create(t, attr, fn, arg);
+        for (int i = 0; i < MG_REFUSE_RETRIES && MG_REFUSED(r); i++) {
             vTaskDelay(1);
+            mg_reap(NULL);
             r = __real_pthread_create(t, attr, fn, arg);
         }
     }
     if (!r && s_main_task) s_wrk_started++;     /* for the stack report; the program's threads only */
-    if (r && fn == mg_report_worker) free(arg);
+    if (r) free(w);
     return r;
 }
 

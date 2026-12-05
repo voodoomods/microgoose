@@ -12,8 +12,8 @@ extern "C" {
 
 /* ---- runtime glue (mg_compat.c / mg_main.c) ---- */
 int mg_check_guards(void);
-/* Data stacks, native stacks and workers' globals that waited for finished
-   workers' memory to be freed (mg_compat.c). */
+/* Data stacks, native stacks and workers' globals that found no room at
+   first and waited for finished workers' memory to be freed (mg_compat.c). */
 unsigned mg_stack_waits(void);
 void mg_stack_report_main(void *task);         /* the main program's task, for the stack report */
 void mg_stack_report_print(void);              /* mg_compat.c: each stack's use */

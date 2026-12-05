@@ -22,7 +22,7 @@ thread_fn holder() {
 }
 
 fn need(what: u8[], before: i32, during: i32) {
-    delay_ms(20);       // a finished worker's stack is freed by the idle task
+    delay_ms(20);       // a finished worker's stack can be freed after thread_wait returns
     let after = free_heap();
     print("@need ", what, ": held ", before - during, " bytes, kept after ", before - after);
 }
