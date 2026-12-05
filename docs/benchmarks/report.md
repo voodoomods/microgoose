@@ -505,6 +505,14 @@ written.
       341,716 bytes of heap free.
     - **Two defects** in the port came up on the way, items 11 and 12
       above, and both are fixed: the published runs are with the fixes.
+- **An event goes straight to the thread that waits for it** on the
+  ESP32s ([section 13](optimizations.md#13-events-straight-to-the-waiting-thread)),
+  the last of the remaining opportunities above. With nothing else
+  running, a timer's tick or a pin's edge now reaches the program in 8 µs
+  on the S3 and 10 on the WROOM, where it took 10 and 12: level with C's
+  FreeRTOS queue. C written with a ring and a task notification takes 7
+  and 8 for a pin. Beside a busy worker the wake is 2 to 3 µs shorter
+  too. The tables above are from the runs before this change.
 
 ## What this report doesn't cover
 

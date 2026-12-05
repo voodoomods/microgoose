@@ -495,6 +495,13 @@ counted by `event_dropped`, but `pin_count` still counts them. Each
 `pin_watch` call drops the pin's queued events, and `timer_stop` drops
 the timer's ticks, so an id that's used again starts clean.
 
+On the ESP32s an event that comes while a thread waits in `event_wait`
+goes straight to that thread, not through the queue, and the thread
+that has waited longest gets it. So a stop from another thread doesn't
+take back an event already given to a waiting thread: it came before the
+stop. Four threads can wait at once there; a fifth looks for events
+again at each tick, so it can have one up to 1 ms late.
+
 Every edge costs the chip some time, queued or not. If a pin edges faster
 than the limit below over 10 ms, its watch stops itself: it queues one
 event of level −1 (that event always fits), and `pin_count` stops
@@ -507,7 +514,7 @@ interrupt watchdog, and a 3 MHz one stalled the H7.
 | Fastest edges | 100 kHz | 100 kHz | 1 MHz | 1 MHz |
 | Timers | 4: the chip's general-purpose timers | 4: the chip's general-purpose timers | 4: TIM5, TIM6, TIM7, TIM12 | 4: alarms on the chip's microsecond timer |
 | Timer period | 100 µs to 35 minutes | 100 µs to 35 minutes | 100 µs to 35 minutes; one timer at a time above 21 s (TIM5, the 32-bit one) | 100 µs to 35 minutes |
-| Event to a waiting program (measured average) | 10–11 µs | 12–13 µs | under 1 µs | 3 µs (a timer's tick) |
+| Event to a waiting program (measured average) | 8 µs | 9–10 µs | under 1 µs | 3 µs (a timer's tick) |
 
 On the H7, the event's time comes from the cycle counter, and the timers
 are crystal-exact: a 1 ms timer measured 1000 µs between every tick. On

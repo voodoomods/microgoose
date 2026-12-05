@@ -2,8 +2,8 @@
 description: >-
   Each MicroGoose performance change and its measured effect on ESP32 and
   STM32H7: the H7's hardware FPU, queue locks, message nodes, worker
-  spawning, queue round trips, timer wake-ups and workers' memory,
-  losses included.
+  spawning, queue round trips, timer and pin wake-ups and workers'
+  memory, losses included.
 seo_title: "Optimizations with measured results | MicroGoose"
 ---
 
@@ -24,7 +24,7 @@ ranked the gaps. Each section gives:
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's, and [the report](report.md) sums up the first
-nine sections. Sections 10 to 12 came after it.
+nine sections. Sections 10 to 13 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -4140,3 +4140,315 @@ and [the report](report.md)'s tables show Goose v2026.5 from here on.
 - **`matmul_f32` is still 1.31 and 1.37 times C on the ESP32s.** C fuses
   each multiply and add into one instruction; Goose rounds twice (section
   6).
+
+## 13. Events straight to the waiting thread
+
+**Cause.** With nothing else running, an event reached a Goose program
+2 µs after it reached C's on the ESP32s: `pin_idle_wake` and
+`timer_idle_wake` took 10 µs on the S3 against C's 8, and 12 on the
+WROOM against 10. [Section 8](#8-timer-wake-ups-on-the-esp32s) left it
+there, not profiled. Both build on one ESP-IDF and one FreeRTOS, so the
+2 µs had to be in MicroGoose's own path, from the interrupt to
+`event_wait()` returning.
+
+**The probe.** `wake_probe.h` reads the cycle counter at seven points of
+each edge's path, in MicroGoose's runtime and in the C suite's ESP32 port
+alike, and prints the median of each stretch for the suite's 1,000
+`pin_idle` edges. It adds about 1 µs to both: with it in, Goose took 11
+µs on the S3 and C 9. Main's code against C's queue, in cycles at 240
+MHz, the median of 3 boots' medians (each boot gave the same):
+
+| a pin's edge, nothing else running: cycles | S3 Goose | S3 C | WROOM Goose | WROOM C |
+|---|---|---|---|---|
+| the handler's timestamp (`esp_timer_get_time()`) | 193 | 193 | 122 | 122 |
+| the rest of the handler | 1,006 | 757 | 1,261 | 934 |
+| FreeRTOS: the handler's end to the task back from its wait | 1,034 | 1,086 | 1,284 | 1,335 |
+| the wait's own return | 260 | 26 | 321 | 37 |
+| the program, from the wait to its clock read | 51 | 46 | 66 | 64 |
+| the clock read (`micros()`) | 193 | 194 | 124 | 125 |
+| from the timestamp to the program having the time | 2,544 | 2,109 | 3,056 | 2,495 |
+
+- **Not the kernel.** The switch into the woken task is FreeRTOS's code
+  in both, and Goose's took some 50 cycles less.
+- **The handler: 249 and 327 cycles more.** C's sends the stamp to a
+  FreeRTOS queue. Goose's takes the events' spinlock, keeps the pin's
+  count, its debounce and the guard against a flood of edges, queues the
+  event, and gives a binary semaphore, which in FreeRTOS is a queue
+  send of its own.
+- **The wait's return: 234 and 284 cycles more.** C's task comes back
+  from `xQueueReceive()` holding the stamp. Goose's came back from the
+  semaphore and took the spinlock again to take the event off the queue.
+
+**Change.** In `components/microgoose/mg_hal.c` and
+`firmware/sdkconfig.defaults`, for the ESP32s. The H7's and the Pico 2
+W's ports don't change.
+
+- **A task notification, not a semaphore.** A thread asleep in
+  `event_wait()` sleeps on its task-notification slot 1, and the
+  interrupt wakes it with `vTaskNotifyGiveIndexedFromISR()`. `mg_sync`'s
+  waits keep slot 0. `CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES=2`
+  gives each task the second slot, and the runtime refuses to build with
+  fewer.
+- **The event goes straight to the thread asleep.** An event that finds
+  a thread asleep in `event_wait()` is written into that thread's record,
+  and the thread returns it without taking the spinlock again. An event
+  that finds none is queued, as before. The thread that fell asleep first
+  gets the first event. Four can sleep at once; a fifth looks again at
+  each tick.
+- **The records are in internal RAM.** The interrupt runs while the flash
+  cache is off, and it writes the record, so the four records are static
+  variables in DRAM, not on the waiting thread's stack: a worker's stack
+  can be in PSRAM.
+- **The pin's level from its register.** The pin's handler is in IRAM so
+  that it runs while flash is read or written, with the flash cache off,
+  but it read the pin's level with `gpio_get_level()`, which ESP-IDF keeps
+  in flash unless `CONFIG_GPIO_CTRL_FUNC_IN_IRAM` is set, and it isn't. In
+  main's images `gpio_get_level` is at `0x4200d6fc` on the S3 and
+  `0x400e1370` on the WROOM, in flash, and the handler at `0x4037523c` and
+  `0x40081188`, in IRAM. The handler now reads the register
+  (`gpio_ll_get_level()`). On main a pin's edge while a program used a
+  file under `flash/` stopped the board. `tests/stress/flash_edges.goose`
+  (new, under Checks) writes a file there 30 times with a 997 Hz wave on
+  the pin it watches. On main the S3 was reset by its interrupt watchdog
+  (`TG1WDT_SYS_RST`) at the first write, 25 times in 90 s. The WROOM
+  stopped with "Cache disabled but cached memory region accessed", its
+  program counter at `gpio_get_level` (`0x400dd030` in that program's
+  image), called from the handler while ESP-IDF's `esp_flash_read` had
+  the cache off for the file system. Main with only this line changed
+  passes it on both boards, as the change does.
+
+**How it got there.** One step at a time, each measured with the probe:
+the median cycles from the timestamp to the program having the time, for
+the `pin_idle` edges.
+
+| step | S3 | WROOM | what moved |
+|---|---|---|---|
+| main | 2,544 | 3,056 | |
+| 1. the level from the register | 2,535 | 3,041 | the handler, 11 and 15 cycles less |
+| 2. a notification for the semaphore | 2,274 | 2,717 | the handler, 270 and 337 less |
+| 3. the event straight to the thread, its record on the thread's stack | 2,022 | 2,408 | the wait's return, 206 and 254 less; the handler, 47 and 52 less |
+| 4. the records in internal RAM: the change | 2,037 | 2,429 | the wait's return, 16 and 20 more |
+| C: a FreeRTOS queue, the suite's | 2,109 | 2,495 | |
+| C: a ring and a notification | 1,769 | 2,089 | |
+
+The last row is C written the fastest way known here for this path, to
+see how far the change is from it: the handler puts the stamp in a ring
+only it writes, and notifies the task, which is the only one to read the
+ring. It was built from the same patch (`BP_PIN_NOTIFY`), and isn't the
+suite's C.
+
+**Before and after.** The probe out, the suite's timers and pins
+(`--only events`), 5 boots of 1,000 events each, from `773c8c6` without
+and with the change, and C from the same revision. A worker spins beside
+the `busy` ones, at the program's priority, as in the published tables.
+Median, 99th percentile and slowest, in µs.
+
+| ESP32-S3 | Goose before | Goose after | after ÷ before | C, a queue (the suite's) | C, a ring and a notification |
+|---|---|---|---|---|---|
+| `timer_idle_wake` | 10, 10, 10 | 8, 8, 8 | 0.80 | 8, 8, 8 | 9, 9, 9 |
+| `pin_idle_wake` | 10, 13, 15 | 8, 11, 13 | 0.80 | 8, 11, 13 | 7, 10, 12 |
+| `timer_busy_wake` | 10, 11, 11 | 8, 8, 10 | 0.80 | 1,365.5, 1,865, 1,865 | 1,392, 1,891, 1,892 |
+| `pin_busy_wake` | 11, 13, 933 | 8, 12, 899 | 0.73 | 477, 1,975, 1,989 | 483, 1,973, 1,990 |
+
+| ESP32 WROOM-32 | Goose before | Goose after | after ÷ before | C, a queue (the suite's) | C, a ring and a notification |
+|---|---|---|---|---|---|
+| `timer_idle_wake` | 12, 12, 12 | 10, 10, 10 | 0.83 | 10, 10, 10 | 10, 10, 10 |
+| `pin_idle_wake` | 12, 14, 17 | 10, 12, 14 | 0.83 | 10, 12, 14 | 8, 11, 13 |
+| `timer_busy_wake` | 12, 12, 12 | 9, 10, 10 | 0.75 | 1,348.5, 1,847, 1,848 | 1,345, 1,844, 1,845 |
+| `pin_busy_wake` | 12, 14, 20 | 10, 12, 17 | 0.83 | 437, 1,963, 1,986 | 465, 1,960, 1,989 |
+
+The gaps (`timer_idle_gap` and the rest) are 1,000 to 1,003 µs in every
+column, as before, and every check is 0: no event was missed.
+
+- **Level with C's queue** with nothing else running, on both boards,
+  timers and pins: 8 µs on the S3 and 10 on the WROOM.
+- **Beside a busy worker** the wake is 2 to 3 µs shorter too. C waits for
+  the scheduler there, as [section 11](#11-events-ahead-of-the-workers)
+  measured.
+- **One slow wake a boot on the S3**, beside the busy worker: 922 to 933
+  µs before and 895 to 899 after, one in each of the 5 boots, both
+  times. The WROOM has none. The change didn't bring it or take it away.
+- **Behind C's ring by 1 µs on the S3 and 2 on the WROOM** for a pin. Its
+  timer is the queue's code, unchanged, and took 9 and 10 µs in that
+  build.
+
+**The whole suite.** Goose, 5 boots on each ESP32, main and the change
+built on the same day in worktrees of one path length:
+
+- **S3.** Before:
+  [20261205T145734Z-s3-goose-773c8c6-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T145734Z-s3-goose-773c8c6-main).
+  After:
+  [20261205T150214Z-s3-goose-773c8c6-full-after](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-idle-wake/runs/20261205T150214Z-s3-goose-773c8c6-full-after).
+- **WROOM.** Before:
+  [20261205T150717Z-esp32-goose-773c8c6-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T150717Z-esp32-goose-773c8c6-main).
+  After:
+  [20261205T151158Z-esp32-goose-773c8c6-full-after](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-idle-wake/runs/20261205T151158Z-esp32-goose-773c8c6-full-after).
+
+The H7 and the Pico 2 W weren't run: the change is in the ESP32s' code
+alone. The runs are of the change before it was committed, so they stay
+with the probe's data, and [Results](results.md) and
+[the report](report.md) keep section 12's runs.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,568 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,731 | 4,731 | 1.000 | 1.95 |
+| `mandel_f64` | 166,167 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,452 | 7,451 | 1.000 | 1.03 |
+| `matmul_f32` | 1,688 | 1,688 | 1.000 | 1.31 |
+| `queue_2000` | 2,810 | 2,774 | 0.987 | 0.80 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 127 | 145 | 1.142 | 1.79 |
+| `scale_main` | 630,228 | 630,228 | 1.000 | 1.03 |
+| `scale_1w` | 625,855 | 625,916 | 1.000 | 1.02 |
+| `scale_2w` | 321,778 | 321,817 | 1.000 | 1.02 |
+| `scale_4w` | 322,946 | 322,443 | 0.998 | 1.02 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 9 | 8 | 0.889 | 1.00 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 8 | 0.800 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 10 | 8 | 0.800 | 1.00 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 11 | 8 | 0.727 | 0.02 |
+| `fault_contained` | 224 | 287 | 1.281 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,701 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,491 | 5,490 | 1.000 | 1.92 |
+| `mandel_f64` | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 2,787 | 2,939 | 1.055 | 0.62 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 156 | 163 | 1.045 | 1.66 |
+| `scale_main` | 647,585 | 647,585 | 1.000 | 1.03 |
+| `scale_1w` | 652,935 | 652,911 | 1.000 | 1.04 |
+| `scale_2w` | 355,184 | 355,111 | 1.000 | 1.03 |
+| `scale_4w` | 355,448 | 355,622 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 12 | 9 | 0.750 | 0.90 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 11 | 9 | 0.818 | 0.01 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_idle_wake` | 12 | 10 | 0.833 | 1.00 |
+| `pin_busy_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_busy_wake` | 12 | 10 | 0.833 | 0.02 |
+| `fault_contained` | 285 | 253 | 0.888 | — |
+
+- **The wakes** are 1 to 3 µs shorter on both boards, idle and beside a
+  busy worker. The WROOM's timer wake is 9 µs in this run, where the
+  events runs above and C's latest run have 10.
+- **`spawn_wait` and `fault_contained` moved, and not the same way on
+  the two boards:** 14% and 28% slower on the S3, 4.5% slower and 11%
+  faster on the WROOM. Neither runs any of the event code.
+  `queue_2000` was 5.5% slower on the WROOM and 1.3% faster on the S3.
+  The next paragraph measures what moves them.
+
+**What moves `spawn_wait` and `fault_contained`.** The `threads` and
+`faults` groups alone, 3 boots, for builds of `773c8c6`: main; main
+with only the change's line in `sdkconfig.defaults`, the second
+notification slot; that with an unused function of 256 or 1,024 `nop`s
+added to `mg_hal.c`, which runs nowhere and only moves the code after
+it; on the WROOM, that with an unused array of 256 or 1,024 bytes in
+internal RAM instead, which moves the static data after it and where the
+heap starts; and the change. Medians, µs (the runs are in the probe's
+`runs/`, labelled `main`, `notify2`, `notify2-pad256`, `notify2-pad1024`,
+`notify2-data256`, `notify2-data1024` and `after`):
+
+| build | S3 `spawn_wait` | S3 `fault_contained` | WROOM `spawn_wait` | WROOM `fault_contained` |
+|---|---|---|---|---|
+| main | 130.5 | 269.5 | 155 | 314 |
+| the second slot alone | 117 | 216.5 | 155 | 327 |
+| and 256 unused `nop`s | 138 | 332.5 | 155 | 330 |
+| and 1,024 unused `nop`s | 145 | 332 | 155 | 331 |
+| the second slot and 256 unused bytes of data | — | — | 156 | 330.5 |
+| the second slot and 1,024 unused bytes of data | — | — | 156 | 332 |
+| the change | 174 | 257.5 | 161 | 256.5 |
+
+- **On the S3, code that never runs moved them** by as much as the
+  change did: `spawn_wait` between 117 and 145 µs and `fault_contained`
+  between 216.5 and 332.5. A spawn runs a long stretch of code from
+  flash once each time, and how much of it the cache still holds depends
+  on where the linker put it. The change's 174 µs is past that range, so
+  these five builds don't separate a cost of the change's own from where
+  it moved the code. It adds no instruction to a spawn.
+- **On the WROOM, unused code didn't move `spawn_wait`:** 155 µs in all
+  four builds, and 161 with the change. Unused data didn't either: 156 µs
+  with 256 or 1,024 bytes. The change adds no instruction to a spawn
+  there either, so what makes it 6 µs slower on the WROOM isn't known.
+  Its `fault_contained` is faster there: 256.5 µs, against 314 to 332 in
+  the other builds.
+- **The second notification slot** made neither slower on the S3.
+
+**Where the rest of the wake goes.** Of the 2,037 cycles the S3 now
+takes in the probe, 1,042 are FreeRTOS leaving the interrupt and
+switching to the woken task, the same code C runs, much of it written in
+assembly in ESP-IDF's port. 194 are the program's own clock read, which
+goes to the system timer over the peripheral bus. What separates the
+change from C's ring, 257 cycles on the S3 and 327 on the WROOM, is in
+the handler: the spinlock, which events from both cores' interrupts and
+threads on both cores need; the pin's count, debounce and flood guard;
+and the list of threads asleep. It isn't split further here.
+
+**Checks.** On both ESP32s, one board at a time with the other held in
+its bootloader, from the change's code unless named.
+
+- **`tests/stress/event_waiters.goose`** (new) puts out a 997 Hz wave on
+  a pin and watches its own rising edges for 3 s a round: one thread
+  waiting 1 ms or 100 ms at a time, one polling, two, three, two workers
+  alone, and five, one more than can sleep at once. It passes if every
+  edge reached exactly one thread and none was dropped. It passes on main
+  and with the change, on both boards, about 2,990 edges a round. With
+  the change the thread that fell asleep first gets the next event, so
+  main's share with two to five threads waiting went from 1 to 25% of the
+  edges to 29 to 63%.
+- **`tests/stress/flash_edges.goose`** (new) puts out a 997 Hz wave on a
+  pin and watches its rising edges while the program writes a file of
+  about 7 KB under `flash/` 30 times: first with main taking the events
+  after each write, then with a worker waiting for them as they come. It
+  passes if every write succeeded and every edge counted reached the
+  program once. With the change it passes on both boards, 1,419 and
+  1,483 edges on the S3 and 1,281 and 1,847 on the WROOM, none dropped,
+  the slowest write 47 to 69 ms. On main it stopped both boards, above.
+- **`pin_wake`, `timer_wake`, `event_prio`, `clock_costs`, `sync_stress`
+  and `uart_frames`** pass on both boards, and `heap_needs` and
+  `low_heap` on the WROOM. `pin_wake` has an edge in 8 µs on the S3 and
+  10 on the WROOM, with nothing else running and beside a busy worker.
+  `timer_wake` has the tick 10 and 12 µs after it was due, where
+  [section 8](#8-timer-wake-ups-on-the-esp32s) left it at 12 and 14.
+  `event_prio`, one step up beside two busy workers, has its median at 8
+  and 9 µs, where section 11 measured 10 and 12.
+- **Conformance in QEMU:** 24 of 24 samples on the S3 and 21 of 21 on the
+  WROOM, as before.
+- **Results** match C's in every boot of the runs above, the whole
+  suite's included, and every boot of those finished.
+
+**What it leaves.**
+
+- **C's ring is 1 to 2 µs ahead,** above.
+- **`spawn_wait` and `fault_contained` are slower on the S3 in this
+  build,** by 14% and 28% in the whole suite, and how much of that is
+  where the code landed isn't measured apart, above. On the WROOM
+  `spawn_wait` is 4.5% slower in the whole suite, and in the groups alone
+  161 µs against 155 to 156 in every other build: why isn't known.
+- **An event given to a thread asleep is that thread's.** `pin_watch()`
+  and `timer_stop()` drop the source's queued events, and an event
+  already written into a waiting thread's record isn't queued: that thread
+  returns it, since it came before the stop. Before, another thread's
+  stop dropped it if the waiting thread hadn't taken it off the queue yet.
+  A program with one thread can't tell the difference.
+- **Four threads asleep at once.** A fifth that waits looks for an event
+  again at each tick, so it can have an event up to 1 ms late. Before,
+  any number could sleep on the semaphore.
+- **`event_us()` and `event_level()` are the last event's for the whole
+  program,** not for each thread, as before: with two threads waiting, a
+  thread's `event_us()` can be the other's event.
+- **One full build.** The new FreeRTOS setting compiles everything again
+  once, for each ESP32 board.
+- **The H7 and the Pico 2 W** have paths of their own: an event reaches
+  the program in under 1 µs on the H7, and in 3 to 4 µs on the Pico 2 W
+  against C's 5. They weren't profiled here.

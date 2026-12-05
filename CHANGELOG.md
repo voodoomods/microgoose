@@ -108,6 +108,21 @@
   an edge reaches a waiting program in 10 µs on the ESP32-S3, 12 on the
   WROOM-32 and 1 on the STM32H7, against C's 8 and 10 on the ESP32s. See
   [the report](https://microgoose.dev/benchmarks/report/#pin-edges).
+- ESP32s: an event reaches a thread waiting in `event_wait` 2 µs sooner.
+  With nothing else running, a timer's tick or a pin's edge takes 8 µs on
+  the ESP32-S3 and 10 on the WROOM-32, where it took 10 and 12: level
+  with C on a FreeRTOS queue. The interrupt writes the event straight into
+  the waiting thread's record and wakes it with a task notification, so the
+  thread no longer takes the event queue's lock again. Four threads can
+  wait at once; a fifth looks again at each tick. The first build after
+  upgrading compiles everything again, for a new FreeRTOS setting. See
+  [Optimizations, section 13](https://microgoose.dev/benchmarks/optimizations/#13-events-straight-to-the-waiting-thread).
+- ESP32s: a pin's edge while a program read or wrote a file under
+  `flash/` stopped the board: the ESP32-S3 was reset by its interrupt
+  watchdog, and the WROOM-32 stopped with a cache error. The pin's
+  interrupt runs while flash can't be read, and it read the pin's level
+  with an ESP-IDF function kept in flash. It reads the pin's register now.
+  `tests/stress/flash_edges.goose` checks it.
 - UART frames other than 8N1, inverted lines, breaks and RS-485, on every
   board: `uart_format` (5 to 8 data bits, 7 or 8 on the H7; even, odd or
   no parity; 1 or 2 stop bits), `uart_invert`, `uart_break` and
