@@ -4,7 +4,7 @@ description: >-
   IDF, STM32H743 on FreeRTOS, and an early Raspberry Pi Pico 2 W port.
   Memory, consoles, overflow guards, QEMU and Renode emulation, Velxio, and
   adding a board.
-seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
+seo_title: "Boards: ESP32-S3, ESP32, STM32H743 and Pico 2 W | MicroGoose"
 ---
 
 # Boards

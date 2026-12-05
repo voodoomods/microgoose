@@ -3,7 +3,7 @@ description: >-
   Answers about MicroGoose: what Goose is, which microcontrollers it runs
   on, how it compares with C, Rust, TinyGo and MicroPython, memory use,
   production readiness, licensing, and emulation without a board.
-seo_title: "MicroGoose FAQ: Goose on ESP32 and STM32 microcontrollers"
+seo_title: "MicroGoose FAQ: Goose on ESP32, STM32 and Raspberry Pi Pico 2 W"
 ---
 
 # Frequently asked questions

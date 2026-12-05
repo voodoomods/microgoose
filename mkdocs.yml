@@ -2,8 +2,9 @@ site_name: MicroGoose
 site_url: https://microgoose.dev/
 site_description: >-
   MicroGoose compiles unmodified Goose programs into firmware for ESP32,
-  ESP32-S3 and STM32H7 microcontrollers, with hardware-guarded memory,
-  FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.
+  ESP32-S3, STM32H7 and Raspberry Pi Pico 2 W microcontrollers, with
+  hardware-guarded memory, FreeRTOS threads, WiFi, MQTT, CAN and signed
+  over-the-air updates.
 site_author: VoodooMods
 repo_url: https://github.com/voodoomods/microgoose
 repo_name: voodoomods/microgoose
@@ -78,7 +79,7 @@ nav:
       - Contributing: contributing.md
 
 extra:
-  home_title: "MicroGoose: the Goose programming language on ESP32 and STM32"
+  home_title: "MicroGoose: the Goose programming language on ESP32, STM32 and Pico 2 W"
   generator: false
   social:
     - icon: fontawesome/brands/github

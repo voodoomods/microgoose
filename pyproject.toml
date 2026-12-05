@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "microgoose"
 dynamic = ["version"]
-description = "The Goose programming language on microcontrollers: native firmware for ESP32, ESP32-S3 and STM32H7."
+description = "The Goose programming language on microcontrollers: native firmware for ESP32, ESP32-S3, STM32H7 and Raspberry Pi Pico 2 W."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

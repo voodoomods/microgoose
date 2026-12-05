@@ -18,7 +18,7 @@ ready.
 | Question | Short answer | Where to check |
 |---|---|---|
 | What is it? | A build pipeline that turns unmodified Goose programs into native firmware, plus a hardware and network library | [How it works](how-it-works.md) |
-| Which chips? | ESP32-S3, ESP32 (WROOM-32, WROVER-E), STM32H743 | [Boards](boards.md) |
+| Which chips? | ESP32-S3, ESP32 (WROOM-32, WROVER-E), STM32H743, and an early Raspberry Pi Pico 2 W (RP2350) port | [Boards](boards.md) |
 | Is the output correct? | 67 of 67 runs of Goose's own samples print exactly what the PC prints, byte for byte | [Conformance](findings.md#conformance) |
 | How fast is it? | Level with C on float loops and multicore scaling; about 2× C on heapsort's 64-bit-indexed loops | [Benchmark report](benchmarks/report.md) |
 | Is memory predictable? | Yes: no heap, no garbage collector, data stack memory counted at build time | [Data stacks](how-it-works.md#data-stacks) |
