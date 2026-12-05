@@ -1017,8 +1017,15 @@ void mg_spi_close(int32_t bus) {
 /* ---- interrupts: pin edges and timers, as events ------------------------
    Goose has no runtime function pointers, so no Goose code runs in an
    interrupt. The ISR (in IRAM, so flash writes don't hold it up) stamps
-   each edge with esp_timer's microseconds and queues it; event_wait()
-   hands events to the program in order. Timers are hardware timers
+   each edge with esp_timer's microseconds and passes it on; event_wait()
+   hands events to the program in order. A task asleep in event_wait()
+   gets the event written into its own ev_wait_t and is woken on its
+   task-notification slot EV_NOTE, so it has the event without taking
+   s_ev_mux again; an event that finds no task asleep is queued. A binary
+   semaphore woke the task before, and it then took s_ev_mux to dequeue:
+   2 us of a wake that took 10 on the S3 and 12 on the WROOM, where C's
+   FreeRTOS queue took 8 and 10 (docs/benchmarks/optimizations.md,
+   section 14). Timers are hardware timers
    (GPTimer, one each, counting microseconds) whose alarm interrupts stamp
    and queue the same way. A timer's interrupt is taken on the core of the
    task that started it, which is the core of the task waiting when the
@@ -1049,19 +1056,63 @@ static volatile int64_t s_ev_dropped;
 static watch_t s_watch[SOC_GPIO_PIN_COUNT];
 static gptimer_handle_t s_timer[EV_TIMERS];
 static portMUX_TYPE s_ev_mux = portMUX_INITIALIZER_UNLOCKED;
-static SemaphoreHandle_t s_ev_sem;
 static _lock_t s_ev_lock;
 static ev_t s_ev_last;
 static int s_isr_installed;
 static uint8_t s_timer_on[EV_TIMERS];          /* under s_ev_mux, for callbacks in flight */
 
+/* Tasks asleep in event_wait(), first come first served, under s_ev_mux.
+   There are any only while the queue is empty: a task goes to sleep only
+   when it finds the queue empty, and the next event goes to it. Each
+   sleeps on its task-notification slot EV_NOTE (mg_sync's waits use slot
+   0). */
+#define EV_NOTE 1
+#if CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES <= EV_NOTE
+#error "event_wait() sleeps on task-notification slot 1: CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES must be 2 or more"
+#endif
+#define EV_WAITERS 4
+/* A waiter's record is one of s_ev_slot, in internal RAM: the interrupt
+   writes it with the flash cache off, when a worker's stack in PSRAM
+   couldn't be written. A slot is its task's from the time it takes it,
+   under s_ev_mux, until it has read the event; `task` is NULL while it is
+   free. */
+typedef struct { TaskHandle_t task; ev_t ev; volatile uint32_t handed; } ev_wait_t;
+static DRAM_ATTR ev_wait_t s_ev_slot[EV_WAITERS];
+static DRAM_ATTR ev_wait_t *s_ev_wait[EV_WAITERS];  /* the slots asleep, first asleep first */
+static DRAM_ATTR uint32_t s_ev_nwait;
+
+/* Takes `w` off the waiters; 0 if it wasn't on them. Under s_ev_mux. */
+static int ev_unwait(ev_wait_t *w) {
+    for (uint32_t i = 0; i < s_ev_nwait; i++)
+        if (s_ev_wait[i] == w) {
+            for (s_ev_nwait--; i < s_ev_nwait; i++) s_ev_wait[i] = s_ev_wait[i + 1];
+            return 1;
+        }
+    return 0;
+}
+
+/* Callers hold s_ev_mux. */
 static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseType_t *woken) {
     if (!queue) return;
+    BaseType_t w = pdFALSE;
+    ev_wait_t *t = NULL;
+    if (s_ev_nwait) {                               /* the first task asleep */
+        t = s_ev_wait[0];
+        for (uint32_t i = 1; i < s_ev_nwait; i++) s_ev_wait[i - 1] = s_ev_wait[i];
+        s_ev_nwait--;
+    }
+    if (t) {
+        t->ev = (ev_t){ us, (int16_t)src, (int8_t)level, 0 };
+        vTaskNotifyGiveIndexedFromISR(t->task, EV_NOTE, &w);
+        t->ev.kept = (uint8_t)((unsigned)xPortGetCoreID() << 1 | (w == pdFALSE));
+        /* last: a task woken on the other core waits for this, then returns */
+        __atomic_store_n(&t->handed, 1, __ATOMIC_RELEASE);
+        if (w) *woken = pdTRUE;
+        return;
+    }
     uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
     if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
     uint32_t next = (s_ev_head + 1) % EV_QUEUE;
-    BaseType_t w = pdFALSE;
-    xSemaphoreGiveFromISR(s_ev_sem, &w);           /* callers hold s_ev_mux: the waiter sees the event whole */
     s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level,
                               (uint8_t)((unsigned)xPortGetCoreID() << 1 | (w == pdFALSE)) };
     s_ev_head = next;
@@ -1071,7 +1122,9 @@ static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseTyp
 static IRAM_ATTR void pin_isr(void *arg) {
     int pin = (int)(intptr_t)arg;
     int64_t us = esp_timer_get_time();
-    int level = gpio_get_level((gpio_num_t)pin);
+    /* the register itself: gpio_get_level() is in flash unless
+       CONFIG_GPIO_CTRL_FUNC_IN_IRAM, and this handler runs with the cache off */
+    int level = gpio_ll_get_level(GPIO_LL_GET_HW(0), (uint32_t)pin);
     BaseType_t woken = pdFALSE;
     portENTER_CRITICAL_ISR(&s_ev_mux);
     watch_t *w = &s_watch[pin];
@@ -1093,7 +1146,9 @@ static IRAM_ATTR void pin_isr(void *arg) {
     if (woken) portYIELD_FROM_ISR();
 }
 
-/* Drops a source's queued events, keeping the rest in order. Under s_ev_mux. */
+/* Drops a source's queued events, keeping the rest in order. Under s_ev_mux.
+   An event already handed to a task asleep isn't queued: it came before
+   the call, and that task returns it. */
 static void ev_purge(int src) {
     uint32_t w = s_ev_tail;
     for (uint32_t r = s_ev_tail; r != s_ev_head; r = (r + 1) % EV_QUEUE)
@@ -1101,14 +1156,9 @@ static void ev_purge(int src) {
     s_ev_head = w;
 }
 
-static void ev_init(void) {
-    if (!s_ev_sem) s_ev_sem = xSemaphoreCreateBinary();
-}
-
 uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
     if (!GPIO_IS_VALID_GPIO(pin) || edges < 0 || edges > 7 || debounce_us < 0) return 0;
     _lock_acquire(&s_ev_lock);
-    ev_init();
     int ok = 1;
     if (!s_isr_installed) {
         esp_err_t e = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
@@ -1169,7 +1219,6 @@ int32_t mg_timer_every(int32_t period_us) {
     if (period_us < 100) return -1;              /* an interrupt each period: the H7's limit too */
     int32_t got = -1;
     _lock_acquire(&s_ev_lock);
-    ev_init();
     for (int k = 0; k < EV_TIMERS; k++) {
         if (s_timer[k]) continue;
         portENTER_CRITICAL(&s_ev_mux);
@@ -1281,20 +1330,58 @@ static void ev_hand_over(int64_t now) {
 }
 
 int32_t mg_event_wait(int32_t timeout_ms) {
-    _lock_acquire(&s_ev_lock);
-    ev_init();
-    _lock_release(&s_ev_lock);
     int64_t until = timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    TaskHandle_t self = xTaskGetCurrentTaskHandle();
+    ev_wait_t *me = NULL;
     int waited = 0;
     for (;;) {
-        int got = 0;
+        int got = 0, asleep = 0;
         portENTER_CRITICAL(&s_ev_mux);
         if (s_ev_tail != s_ev_head) {
             s_ev_last = s_ev[s_ev_tail];
             s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
             got = 1;
+        } else if (timeout_ms) {                    /* the next event comes to `me`, if a slot is free */
+            for (int i = 0; i < EV_WAITERS && !me; i++)   /* a slot is taken while asleep or being read */
+                if (!s_ev_slot[i].task) me = &s_ev_slot[i];
+            if (me) {
+                me->task = self;
+                me->handed = 0;
+                s_ev_wait[s_ev_nwait++] = me;
+                asleep = 1;
+            }
         }
         portEXIT_CRITICAL(&s_ev_mux);
+        if (!got) {
+            int64_t left = until - esp_timer_get_time();
+            uint32_t woke = 0;
+            if (asleep && left > 0) {
+                TickType_t t = timeout_ms < 0 ? portMAX_DELAY
+                             : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
+                woke = ulTaskNotifyTakeIndexed(EV_NOTE, pdTRUE, t);
+                waited = 1;
+            } else if (!asleep) {
+                if (left <= 0) return -1;
+                vTaskDelay(1);                      /* no slot free: look again at the next tick */
+                continue;
+            }
+            if (!woke) {                            /* timed out, unless an event came just then */
+                portENTER_CRITICAL(&s_ev_mux);
+                int still = ev_unwait(me);
+                if (still) { me->task = NULL; me = NULL; }
+                portEXIT_CRITICAL(&s_ev_mux);
+                if (still) {
+                    if (until - esp_timer_get_time() <= 0) return -1;
+                    continue;
+                }
+                ulTaskNotifyTakeIndexed(EV_NOTE, pdTRUE, 0);      /* the event's notification */
+            }
+            while (!__atomic_load_n(&me->handed, __ATOMIC_ACQUIRE)) {}  /* an interrupt on the other core finishing */
+            s_ev_last = me->ev;
+            __atomic_store_n(&me->task, NULL, __ATOMIC_RELEASE);        /* the slot is free */
+            me = NULL;
+            got = 1;
+        }
         if (got) {
             if (waited && ev_in_the_way(s_ev_last.kept)) {
                 int64_t now = esp_timer_get_time();
@@ -1302,11 +1389,6 @@ int32_t mg_event_wait(int32_t timeout_ms) {
             }
             return s_ev_last.src;
         }
-        int64_t left = until - esp_timer_get_time();
-        if (left <= 0) return -1;
-        TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
-        xSemaphoreTake(s_ev_sem, t);
-        waited = 1;
     }
 }
 
