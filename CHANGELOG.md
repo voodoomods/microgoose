@@ -52,15 +52,17 @@ old compiler; `microgoose vscode PROGRAM --force` points it at v2026.5.
   [picoem](https://github.com/0x4d44/picoem)'s RP2350 model: `microgoose
   run --target pico2w --emulate` builds the `pico2w_uart` env (the same
   program and port, with the console on UART0 and libgcc's doubles) and
-  runs it in `mg-picoem`, a small runner that
-  `python ports/rp2350/picoem/build.py DIR` builds from picoem's source at
-  a pinned commit, with a patch (`ports/rp2350/picoem/README.md` lists what
-  it changes); point `MG_PICOEM` at it. Every stock sample the board runs
-  prints the same bytes there as on a PC: 22 pass, and 02_memory,
-  21_raytrace and 22_image_filters are skipped, as on the board, for
-  needing more than its 520 KB of RAM. picoem doesn't enforce the MPU, so a
-  data stack overflow there isn't stopped at the stack's end: it runs on
-  until it leaves RAM. CI runs the samples in picoem on every pull request
+  runs it in `mg-picoem`, a small runner that `python
+  ports/rp2350/picoem/build.py DIR` builds from picoem's source at a
+  pinned commit, with a patch (`ports/rp2350/picoem/README.md` lists what
+  it changes); point `MG_PICOEM` at it. The script comes with MicroGoose,
+  and `--emulate` prints its full path while `mg-picoem` isn't found.
+  Every stock sample the board runs prints the same bytes there as on a
+  PC: 22 pass, and 02_memory, 21_raytrace and 22_image_filters are
+  skipped, as on the board, for needing more than its 520 KB of RAM.
+  picoem doesn't enforce the MPU, so a data stack overflow there isn't
+  stopped at the stack's end: it runs on until it leaves RAM. CI runs the
+  samples in picoem on every pull request
   ([Boards](https://microgoose.dev/boards/#no-board-emulators)).
 - The examples choose Pico 2 W pins: `serial.goose` uses GPIO0 and GPIO1
   for its UART there (connect them; the Pico can't send and hear on one

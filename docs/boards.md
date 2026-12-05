@@ -147,7 +147,7 @@ builds, and says where to get it if it isn't there.
 | `s3` | [Espressif's QEMU](https://github.com/espressif/qemu/releases) (`qemu-xtensa-softmmu`) | the N16R8: 16 MB flash, 8 MB octal PSRAM | `MG_QEMU` to `qemu-system-xtensa` |
 | `esp32` | Espressif's QEMU, as above | the WROOM-32: 4 MB flash, no PSRAM | `MG_QEMU` |
 | `h7` | [Renode](https://renode.io) 1.17.1 or later | the STM32H743 | `MG_RENODE` to `renode` |
-| `pico2w` | [picoem](https://github.com/0x4d44/picoem), patched, through `mg-picoem` | the RP2350, with the console on UART0 | `MG_PICOEM` to `mg-picoem`, which `python ports/rp2350/picoem/build.py DIR` builds from source (needs git and Rust 1.85 or later) |
+| `pico2w` | [picoem](https://github.com/0x4d44/picoem), patched, through `mg-picoem` | the RP2350, with the console on UART0 | `MG_PICOEM` to `mg-picoem`, which `python ports/rp2350/picoem/build.py DIR` builds from source (needs git and Rust 1.85 or later); the script comes with MicroGoose, and `--emulate` prints its full path while `mg-picoem` isn't found |
 
 - **ESP32s:** MicroGoose writes the whole flash chip (bootloader, partition
   table, app), as flashing would, to `build/emulate/<target>.flash.bin`,
