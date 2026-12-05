@@ -1,26 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
 // UART, SPI and I2C with no wiring: each bus checks itself.
-//  - UART: one pin as both TX and RX, so the port hears what it sends.
-//  - SPI: on the ESP32s, MISO on the MOSI pin reads back what goes out. On
-//    the H7, connect PB15 (MOSI) to PB14 (MISO) to see the same.
+//  - UART: one pin as both TX and RX, so the port hears what it sends. The
+//    Pico 2 W can't share a pin that way: connect GPIO0 (TX) to GPIO1 (RX).
+//  - SPI: on the ESP32s and the Pico 2 W, MISO on the MOSI pin reads back
+//    what goes out. On the H7, connect PB15 (MOSI) to PB14 (MISO).
 //  - I2C: a scan of every address, which lists what's connected.
 import mcu;
 
 fn main() {
     let h7 = adc_bits() == 16;
+    let pico = cpu_mhz() == 150;
     // ESP32s: UART on GPIO4; SPI SCK GPIO14, MOSI and MISO GPIO13; I2C SDA
     // GPIO5, SCL GPIO18. H7: UART on PB10 (USART3); SPI2 on PB13, PB15,
-    // PB14; I2C1 on PB9 (SDA), PB8 (SCL).
-    var uart_pin: i32 = 4;
+    // PB14; I2C1 on PB9 (SDA), PB8 (SCL). Pico 2 W: UART0 on GPIO0 (TX) and
+    // GPIO1 (RX); SPI0 on GPIO18, GPIO19; I2C0 on GPIO4 (SDA), GPIO5 (SCL).
+    var uart_tx: i32 = 4;
+    var uart_rx: i32 = 4;
     var sck: i32 = 14;
     var mosi: i32 = 13;
     var miso: i32 = 13;
     var sda: i32 = 5;
     var scl: i32 = 18;
-    if h7 { uart_pin = 26; sck = 29; mosi = 31; miso = 30; sda = 25; scl = 24; }
+    if h7 { uart_tx = 26; uart_rx = 26; sck = 29; mosi = 31; miso = 30; sda = 25; scl = 24; }
+    if pico { uart_tx = 0; uart_rx = 1; sck = 18; mosi = 19; miso = 19; sda = 4; scl = 5; }
 
-    let port = uart_open(uart_pin, uart_pin, 115200);
+    let port = uart_open(uart_tx, uart_rx, 115200);
     uart_write(port, "hello over one wire\n");
     var line: u8[>..] = [];
     if uart_read_line(port, line, 100) {

@@ -1,0 +1,936 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 VoodooMods
+/* MicroGoose: lib/mcu.goose's hardware on the Raspberry Pi Pico 2 W
+   (RP2350A), through the Pico SDK. The same C names as the ESP32s'
+   components/microgoose/mg_hal.c and the H7's mg_h7.c, and the same rules:
+   the locking, the waits for interrupts and the event queue follow mg_h7.c.
+
+   Pins are the chip's GPIO numbers, as printed on the board: GPIO0-22 and
+   26-28 reach the header. GPIO23-25 and 29 belong to the WiFi chip, so every
+   call here treats them as no pin. The program's tasks all run on core 0,
+   and so do the interrupts below. */
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <malloc.h>
+#include <time.h>
+
+#include "pico/stdlib.h"
+#include "pico/rand.h"
+#include "pico/time.h"
+#include "hardware/adc.h"
+#include "hardware/clocks.h"
+#include "hardware/dma.h"
+#include "hardware/gpio.h"
+#include "hardware/i2c.h"
+#include "hardware/irq.h"
+#include "hardware/pwm.h"
+#include "hardware/spi.h"
+#include "hardware/sync.h"
+#include "hardware/uart.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
+
+int mg_port_workers(void);              /* mg_rp2350.c: workers alive */
+
+typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_u16;  /* Goose's sl_u16: see microgoose.h */
+typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_u8;   /* Goose's sl_u8 */
+
+#define NELEM(a) (sizeof (a) / sizeof (a)[0])
+#define GOOSE_PRIO 1                    /* mg_rp2350.c's */
+
+static int rtos_running(void) { return xTaskGetSchedulerState() == taskSCHEDULER_RUNNING; }
+static int in_isr(void) { return __get_current_exception() != 0; }
+
+/* The header's GPIOs. */
+static int pin_ok(int32_t pin) { return (pin >= 0 && pin <= 22) || (pin >= 26 && pin <= 28); }
+
+/* ======================================================================
+   Waiting for an interrupt, and taking turns (mg_h7.c explains both)
+   ====================================================================== */
+#define MAX_WAITERS 8
+static TaskHandle_t volatile s_waiters[MAX_WAITERS];
+static volatile uint32_t s_wakes;           /* wake_waiters calls so far: it only has to change */
+
+typedef struct { int slot; uint32_t wakes; } irq_wait_t;
+
+static irq_wait_t irq_arm(void) {
+    irq_wait_t w = { -1, s_wakes };
+    if (!mg_port_workers() || !rtos_running()) return w;
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    taskENTER_CRITICAL();
+    for (int i = 0; i < MAX_WAITERS; i++)
+        if (!s_waiters[i]) { s_waiters[i] = me; w.slot = i; break; }
+    taskEXIT_CRITICAL();
+    return w;
+}
+
+static void irq_disarm(irq_wait_t *w) {
+    if (w->slot >= 0) s_waiters[w->slot] = NULL;
+    w->slot = -1;
+}
+/* Arms a wait, disarmed when `w` goes out of scope. */
+#define IRQ_WAIT(w) irq_wait_t w __attribute__((cleanup(irq_disarm))) = irq_arm()
+
+#define SCB_ICSR (*(volatile uint32_t *)0xE000ED04u)
+#define ICSR_PENDSVCLR (1u << 27)
+
+/* Back to GOOSE_PRIO after a wait, keeping the CPU (mg_h7.c's unboost). */
+static void unboost(void) {
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    taskENTER_CRITICAL();
+    vTaskPrioritySet(NULL, GOOSE_PRIO);
+    int above = 0;
+    for (int i = 0; i < MAX_WAITERS; i++) {
+        TaskHandle_t t = s_waiters[i];
+        if (t && t != me && uxTaskPriorityGet(t) > GOOSE_PRIO && eTaskGetState(t) == eReady)
+            above = 1;
+    }
+    if (!above) SCB_ICSR = ICSR_PENDSVCLR;
+    taskEXIT_CRITICAL();
+}
+
+static void irq_sleep(irq_wait_t *w) {
+    if (!mg_port_workers() || !rtos_running()) {
+        /* With interrupts masked, one that comes still ends the WFI, and
+           its handler runs when they're unmasked. */
+        uint32_t k = save_and_disable_interrupts();
+        if (s_wakes == w->wakes) __wfi();
+        restore_interrupts(k);
+    } else {
+        vTaskPrioritySet(NULL, GOOSE_PRIO + 1);
+        ulTaskNotifyTake(pdTRUE, 1);
+        unboost();
+    }
+    irq_disarm(w);
+}
+
+/* At the end of an interrupt handler that may end a wait. */
+static void wake_waiters(void) {
+    BaseType_t woken = pdFALSE;
+    s_wakes++;
+    if (!rtos_running()) return;
+    for (int i = 0; i < MAX_WAITERS; i++) {
+        TaskHandle_t t = s_waiters[i];
+        if (t) vTaskNotifyGiveFromISR(t, &woken);
+    }
+    portYIELD_FROM_ISR(woken);
+}
+
+/* HAL calls from different tasks take turns: one recursive lock, taken only
+   while a worker is alive and never held across a wait for an interrupt. */
+static SemaphoreHandle_t s_hal;
+static int hal_lock(void) {
+    if (!mg_port_workers() || !s_hal || !rtos_running() || in_isr()) return 0;
+    xSemaphoreTakeRecursive(s_hal, portMAX_DELAY);
+    return 1;
+}
+static void hal_unlock_at_exit(int *held) { if (*held) xSemaphoreGiveRecursive(s_hal); }
+#define HAL_GUARD() int hal_held_ __attribute__((cleanup(hal_unlock_at_exit), unused)) = hal_lock()
+
+void mg_hal_init(void) { s_hal = xSemaphoreCreateRecursiveMutex(); }   /* main(), at boot */
+
+/* Sleeps the task for whole milliseconds when that's long enough to matter,
+   else spins: for the waits below that poll hardware. */
+static void pause_until(uint64_t when_us) {
+    uint64_t now = time_us_64();
+    if (when_us > now + 2000 && rtos_running() && !in_isr())
+        vTaskDelay((TickType_t)((when_us - now) / 1000u - 1));
+    busy_wait_until(from_us_since_boot(when_us));
+}
+
+/* ======================================================================
+   Time, GPIO
+   ====================================================================== */
+void mg_delay_ms(int32_t ms) {
+    if (ms <= 0) return;
+    struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    nanosleep(&t, NULL);
+}
+int64_t mg_millis(void) { return (int64_t)(time_us_64() / 1000u); }
+int64_t mg_micros(void) { return (int64_t)time_us_64(); }
+void mg_yield(void) { if (rtos_running()) taskYIELD(); }
+
+/* The pin's SIO output keeps its level: a pin set high before it becomes an
+   output starts high (chip selects). */
+void mg_pin_output(int32_t pin) {
+    HAL_GUARD();
+    if (!pin_ok(pin)) return;
+    gpio_set_dir((uint)pin, GPIO_OUT);
+    gpio_disable_pulls((uint)pin);
+    gpio_set_function((uint)pin, GPIO_FUNC_SIO);
+}
+/* RP2350 erratum E9: with its input buffer on, a pad that has been high
+   leaks enough to hold itself near 2 V against the internal pull-down. A
+   pulled-down input starts with the buffer off for a moment, so the
+   pull-down brings it low first. An external driver that lets go of the pin
+   can still leave it there: the datasheet's fix is a pull-down of 8.2 kOhm
+   or less on the board. */
+void mg_pin_input(int32_t pin, int32_t pull) {
+    HAL_GUARD();
+    if (!pin_ok(pin)) return;
+    gpio_set_dir((uint)pin, GPIO_IN);
+    gpio_set_pulls((uint)pin, pull == 1, pull == 2);
+    gpio_set_function((uint)pin, GPIO_FUNC_SIO);
+    if (pull == 2) {
+        gpio_set_input_enabled((uint)pin, false);
+        busy_wait_us(20);                       /* ~50 kOhm into the pad: a few us */
+        gpio_set_input_enabled((uint)pin, true);
+    }
+}
+void mg_pin_write(int32_t pin, int32_t level) {
+    if (pin_ok(pin)) gpio_put((uint)pin, level != 0);
+}
+int32_t mg_pin_read(int32_t pin) {
+    return pin_ok(pin) ? (int32_t)gpio_get((uint)pin) : -1;
+}
+
+static void pin_release(int32_t pin) {
+    if (pin >= 0) mg_pin_input(pin, 0);
+}
+
+/* No WS2812 on this board. The green LED is on the WiFi chip, which this
+   port doesn't drive yet. */
+void mg_rgb_init(int32_t pin) { (void)pin; }
+void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
+
+/* ======================================================================
+   ADC: GPIO26-28 (channels 0-2), 12 bits, against the 3.3 V supply
+   ====================================================================== */
+#define ADC_FULL 4095
+#define ADC_VREF_MV 3300                /* ADC_VREF is the 3.3 V rail on the Pico 2 W */
+static uint8_t s_adc_on;
+
+static int adc_channel(int32_t pin) { return pin >= 26 && pin <= 28 ? pin - 26 : -1; }
+
+static void adc_up(void) {
+    if (!s_adc_on) { adc_init(); s_adc_on = 1; }
+}
+
+/* The pin's channel with the ADC on and the pin analog, or -1. */
+static int adc_pin(int32_t pin) {
+    int ch = adc_channel(pin);
+    if (ch < 0) return -1;
+    adc_up();
+    adc_gpio_init((uint)pin);
+    return ch;
+}
+
+int32_t mg_adc_read_raw(int32_t pin) {
+    HAL_GUARD();
+    int ch = adc_pin(pin);
+    if (ch < 0) return -1;
+    adc_select_input((uint)ch);
+    return (int32_t)adc_read();
+}
+int32_t mg_adc_to_mv(int32_t pin, int32_t raw) {
+    if (adc_channel(pin) < 0 || raw < 0 || raw > ADC_FULL) return -1;
+    return (int32_t)(((int64_t)raw * ADC_VREF_MV + ADC_FULL / 2) / ADC_FULL);
+}
+int32_t mg_adc_read_mv(int32_t pin) {
+    HAL_GUARD();
+    int32_t raw = mg_adc_read_raw(pin);
+    return raw < 0 ? -1 : mg_adc_to_mv(pin, raw);
+}
+int32_t mg_adc_bits(void) { return 12; }
+int32_t mg_adc_range(int32_t pin, int32_t max_mv) {
+    (void)max_mv;                               /* one range: 0 to 3.3 V */
+    return adc_channel(pin) < 0 ? -1 : ADC_VREF_MV;
+}
+
+/* Below this rate the ADC's divider (16 bits of cycles) can't pace it, so
+   the readings are timed by the CPU instead. */
+static int32_t adc_capture_polled(int ch, int32_t rate_hz, mg_sl_u16 out) {
+    adc_select_input((uint)ch);
+    uint64_t t0 = time_us_64(), last = t0;
+    int64_t k;
+    for (k = 0; k < out.len; k++) {
+        uint64_t due = t0 + (uint64_t)k * 1000000u / (uint32_t)rate_hz;
+        pause_until(due);
+        last = time_us_64();
+        out.data[k] = adc_read();
+    }
+    if (k < 2 || last == t0) return rate_hz;
+    return (int32_t)(((uint64_t)(k - 1) * 1000000u + (last - t0) / 2) / (last - t0));
+}
+
+/* The ADC runs free at the rate its divider sets (one reading takes 96 of
+   its 48 MHz cycles: 500 kHz at most), and DMA moves each reading out of its
+   FIFO into `out`, so the rate holds whatever else runs. A start that comes
+   while a reading is under way is skipped, so a period of 96 cycles gives
+   250 kHz: the fastest rate is the divider off, readings back to back. */
+int32_t mg_adc_capture(int32_t pin, int32_t rate_hz, mg_sl_u16 out) {
+    HAL_GUARD();
+    int ch = adc_pin(pin);
+    if (ch < 0 || rate_hz <= 0 || out.len <= 0 || out.len > 0x0FFFFFFF) return -1;
+    uint64_t clk = clock_get_hz(clk_adc);
+    uint64_t period256 = (clk * 256 + (uint32_t)rate_hz / 2) / (uint32_t)rate_hz;   /* cycles x 256 */
+    if (period256 < 97 * 256) period256 = 96 * 256;        /* back to back */
+    if (period256 - 256 > 0xFFFFFFu) return adc_capture_polled(ch, rate_hz, out);
+    int dch = dma_claim_unused_channel(false);
+    if (dch < 0) return adc_capture_polled(ch, rate_hz, out);
+    adc_select_input((uint)ch);
+    adc_fifo_setup(true, true, 1, false, false);
+    adc_fifo_drain();
+    /* INT.FRAC: a reading every 1 + DIV cycles; 0: back to back */
+    adc_hw->div = period256 == 96 * 256 ? 0 : (uint32_t)(period256 - 256);
+    dma_channel_config c = dma_channel_get_default_config((uint)dch);
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_16);
+    channel_config_set_read_increment(&c, false);
+    channel_config_set_write_increment(&c, true);
+    channel_config_set_dreq(&c, DREQ_ADC);
+    dma_channel_configure((uint)dch, &c, out.data, &adc_hw->fifo, (uint32_t)out.len, true);
+    uint64_t need_us = (uint64_t)out.len * period256 * 1000000u / (clk * 256);
+    uint64_t t0 = time_us_64(), limit = t0 + 2 * need_us + 100000;
+    adc_run(true);
+    int ok = 1;
+    while (dma_channel_is_busy((uint)dch)) {
+        uint64_t now = time_us_64();
+        if (now > limit) { ok = 0; break; }
+        if (need_us > 4000) pause_until(now + 1000);
+    }
+    adc_run(false);
+    if (!ok) dma_channel_abort((uint)dch);
+    adc_fifo_drain();
+    adc_fifo_setup(false, false, 0, false, false);
+    adc_hw->div = 0;
+    dma_channel_unclaim((uint)dch);
+    if (!ok) return -1;
+    return (int32_t)((clk * 256 + period256 / 2) / period256);
+}
+
+/* The sensor's datasheet line: 0.706 V at 27 C, -1.721 mV per degree. */
+float mg_chip_temp_c(void) {
+    HAL_GUARD();
+    static uint8_t on;
+    adc_up();
+    if (!on) {
+        adc_set_temp_sensor_enabled(true);
+        busy_wait_ms(2);                        /* read 3 C high before it settled */
+        on = 1;
+    }
+    adc_select_input(ADC_TEMPERATURE_CHANNEL_NUM);
+    (void)adc_read();                           /* the first after a switch settles */
+    uint32_t sum = 0;
+    for (int i = 0; i < 16; i++) sum += adc_read();
+    float v = (float)sum / 16.0f * (ADC_VREF_MV / 1000.0f) / (float)ADC_FULL;
+    return 27.0f - (v - 0.706f) / 0.001721f;
+}
+
+/* No DAC on the RP2350. */
+int32_t mg_dac_bits(void) { return 0; }
+uint8_t mg_dac_write(int32_t pin, int32_t value) { (void)pin; (void)value; return 0; }
+uint8_t mg_dac_write_mv(int32_t pin, int32_t mv) { (void)pin; (void)mv; return 0; }
+void mg_dac_off(int32_t pin) { (void)pin; }
+
+/* ======================================================================
+   PWM: 8 slices of two channels. GPIO n is slice (n / 2) % 8, channel
+   n % 2 (A, B), so GPIO n and n + 16 are the same channel and can't run at
+   once, and a slice's two pins share its frequency. The counter runs at
+   clk_sys / DIV (DIV 1 to 255 + 15/16) and wraps at TOP (16 bits); a level
+   takes effect at the wrap. pin_read() reads the pin: its input stays on.
+   ====================================================================== */
+#define PWM_SLICES 8
+static uint32_t s_slice_asked[PWM_SLICES], s_slice_got[PWM_SLICES];
+static uint32_t s_slice_div16[PWM_SLICES], s_slice_top1[PWM_SLICES];
+static int8_t s_chan_pin[PWM_SLICES][2];        /* pin + 1 on each channel; 0: free */
+
+static int slice_program(uint s, uint32_t hz) {
+    uint64_t clk = clock_get_hz(clk_sys);
+    uint64_t total16 = (clk * 16 + hz / 2) / hz;           /* counter ticks per period, x16 */
+    uint64_t div16 = (total16 + 65534) / 65535;            /* so TOP + 1 <= 65535: a full duty fits */
+    if (div16 < 16) div16 = 16;
+    if (div16 > 0xFFF) return 0;                           /* too slow */
+    uint64_t top1 = (total16 + div16 / 2) / div16;
+    if (top1 < 2) return 0;                                /* too fast */
+    if (top1 > 65535) top1 = 65535;
+    pwm_config c = pwm_get_default_config();
+    pwm_config_set_clkdiv_int_frac4(&c, (uint32_t)(div16 >> 4), (uint8_t)(div16 & 15));
+    pwm_config_set_wrap(&c, (uint16_t)(top1 - 1));
+    pwm_init(s, &c, true);                                 /* both levels 0 */
+    s_slice_asked[s] = hz;
+    s_slice_div16[s] = (uint32_t)div16;
+    s_slice_top1[s] = (uint32_t)top1;
+    s_slice_got[s] = (uint32_t)((clk * 16 + div16 * top1 / 2) / (div16 * top1));
+    return 1;
+}
+
+int32_t mg_pwm_start(int32_t pin, int32_t freq_hz) {
+    HAL_GUARD();
+    if (!pin_ok(pin) || freq_hz <= 0) return -1;
+    uint s = pwm_gpio_to_slice_num((uint)pin), c = pwm_gpio_to_channel((uint)pin);
+    if (s >= PWM_SLICES) return -1;
+    if (s_chan_pin[s][c] && s_chan_pin[s][c] != pin + 1) return -1;   /* GPIO n +- 16 runs */
+    int other = s_chan_pin[s][c ^ 1] != 0;
+    if (other ? s_slice_asked[s] != (uint32_t)freq_hz : !slice_program(s, (uint32_t)freq_hz))
+        return -1;
+    pwm_set_chan_level(s, c, 0);
+    gpio_set_function((uint)pin, GPIO_FUNC_PWM);
+    s_chan_pin[s][c] = (int8_t)(pin + 1);
+    return (int32_t)s_slice_got[s];
+}
+
+static int pwm_running(int32_t pin, uint *s, uint *c) {
+    if (!pin_ok(pin)) return 0;
+    *s = pwm_gpio_to_slice_num((uint)pin);
+    *c = pwm_gpio_to_channel((uint)pin);
+    return *s < PWM_SLICES && s_chan_pin[*s][*c] == pin + 1;
+}
+
+static void pwm_level(uint s, uint c, uint64_t ticks) {
+    pwm_set_chan_level(s, c, (uint16_t)(ticks > s_slice_top1[s] ? s_slice_top1[s] : ticks));
+}
+
+uint8_t mg_pwm_duty(int32_t pin, float duty) {
+    HAL_GUARD();
+    uint s, c;
+    if (!pwm_running(pin, &s, &c)) return 0;
+    if (!(duty >= 0.0f)) duty = 0.0f;                      /* NaN too */
+    if (duty > 1.0f) duty = 1.0f;
+    pwm_level(s, c, (uint64_t)((double)duty * s_slice_top1[s] + 0.5));
+    return 1;
+}
+
+uint8_t mg_pwm_pulse_us(int32_t pin, int32_t us) {
+    HAL_GUARD();
+    uint s, c;
+    if (!pwm_running(pin, &s, &c) || us < 0) return 0;
+    uint64_t clk = clock_get_hz(clk_sys);
+    uint64_t d = (uint64_t)s_slice_div16[s] * 1000000u;
+    pwm_level(s, c, ((uint64_t)us * clk * 16 + d / 2) / d);
+    return 1;
+}
+
+void mg_pwm_stop(int32_t pin) {
+    HAL_GUARD();
+    uint s, c;
+    if (!pwm_running(pin, &s, &c)) return;
+    pwm_set_chan_level(s, c, 0);
+    s_chan_pin[s][c] = 0;
+    if (!s_chan_pin[s][c ^ 1]) { pwm_set_enabled(s, false); s_slice_asked[s] = 0; }
+    mg_pin_write(pin, 0);                                  /* a plain output again, low */
+    mg_pin_output(pin);
+}
+
+/* A chip select: a plain output, high (idle) from the moment it is one. */
+static uint32_t s_cs_ready;
+static void cs_level(int32_t cs, int level) {
+    if (!pin_ok(cs)) return;
+    if (!(s_cs_ready >> cs & 1)) {
+        mg_pin_write(cs, 1);
+        mg_pin_output(cs);
+        s_cs_ready |= 1u << cs;
+    }
+    mg_pin_write(cs, level);
+}
+
+/* ======================================================================
+   UART: UART0 and UART1. The pin picks the port: GPIO0-3, 12-19 and 28-29
+   are UART0's, 4-11 and 20-27 UART1's. TX on GPIO 4k (or 4k + 2), RX on
+   4k + 1 (or 4k + 3). Received bytes go from the RX interrupt into a
+   256-byte ring per port; sending waits on the FIFO. No one-wire mode: a pin
+   can't be both a TX and an RX.
+   ====================================================================== */
+#define UART_RING 256
+typedef struct { volatile uint16_t head, tail; uint8_t buf[UART_RING]; int8_t tx, rx; uint8_t open; } uart_t;
+static uart_t s_uart[2];
+
+static int uart_of(int32_t pin) { return ((pin + 4) >> 3) & 1; }
+
+static void uart_isr(int u) {
+    uart_inst_t *x = UART_INSTANCE(u);
+    uart_t *s = &s_uart[u];
+    while (uart_is_readable(x)) {
+        uint8_t b = (uint8_t)uart_get_hw(x)->dr;
+        uint16_t next = (uint16_t)((s->head + 1) % UART_RING);
+        if (next != s->tail) { s->buf[s->head] = b; s->head = next; }    /* full: dropped */
+    }
+    uart_get_hw(x)->rsr = 0;                                /* clears overrun and the rest */
+    wake_waiters();
+}
+static void uart0_isr(void) { uart_isr(0); }
+static void uart1_isr(void) { uart_isr(1); }
+
+static void uart_free(int u) {
+    uart_inst_t *x = UART_INSTANCE(u);
+    uart_set_irqs_enabled(x, false, false);
+    irq_set_enabled(UART_IRQ_NUM(x), false);
+    uart_deinit(x);
+    pin_release(s_uart[u].tx);
+    pin_release(s_uart[u].rx);
+    s_uart[u].open = 0;
+}
+
+int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
+    HAL_GUARD();
+    if (baud <= 0 || (tx < 0 && rx < 0) || tx == rx) return -1;
+    if ((tx >= 0 && (!pin_ok(tx) || tx % 2 != 0)) || (rx >= 0 && (!pin_ok(rx) || rx % 2 != 1)))
+        return -1;
+    int u = uart_of(tx >= 0 ? tx : rx);
+    if (tx >= 0 && rx >= 0 && uart_of(rx) != u) return -1;
+    uart_t *s = &s_uart[u];
+    if (s->open) {
+        if (s->tx != tx || s->rx != rx) return -1;         /* the port has other pins */
+        uart_free(u);                                      /* the same pins again: reopen */
+    }
+    uint64_t clk = clock_get_hz(clk_peri);
+    if ((uint64_t)baud * 16 > clk || (uint64_t)baud * 16 * 65535 < clk) return -1;
+    uart_inst_t *x = UART_INSTANCE(u);
+    uart_init(x, (uint)baud);                              /* 8N1, FIFOs on */
+    s->head = s->tail = 0;
+    s->tx = (int8_t)tx;
+    s->rx = (int8_t)rx;
+    s->open = 1;
+    if (tx >= 0) gpio_set_function((uint)tx, UART_FUNCSEL_NUM(x, tx));
+    if (rx >= 0) {
+        gpio_pull_up((uint)rx);
+        gpio_set_function((uint)rx, UART_FUNCSEL_NUM(x, rx));
+        irq_set_exclusive_handler(UART_IRQ_NUM(x), u ? uart1_isr : uart0_isr);
+        irq_set_enabled(UART_IRQ_NUM(x), true);
+        uart_set_irqs_enabled(x, true, false);
+    }
+    return u;
+}
+
+static int uart_port(int32_t port) { return port >= 0 && port < 2 && s_uart[port].open; }
+
+int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
+    HAL_GUARD();
+    if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
+    uart_write_blocking(UART_INSTANCE(port), data.data, (size_t)data.len);
+    return (int32_t)data.len;
+}
+
+int32_t mg_uart_available(int32_t port) {
+    if (!uart_port(port)) return -1;
+    return (int32_t)((s_uart[port].head + UART_RING - s_uart[port].tail) % UART_RING);
+}
+
+int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
+    if (!uart_port(port) || out.len < 0) return -1;
+    uart_t *s = &s_uart[port];
+    uint64_t t0 = time_us_64();
+    int64_t n = 0;
+    while (n < out.len) {
+        IRQ_WAIT(w);
+        int got = 0;
+        {
+            HAL_GUARD();
+            if (s->tail != s->head) {
+                out.data[n++] = s->buf[s->tail];
+                s->tail = (uint16_t)((s->tail + 1) % UART_RING);
+                got = 1;
+            }
+        }
+        if (got) continue;
+        if (timeout_ms >= 0 && time_us_64() - t0 >= (uint64_t)timeout_ms * 1000u) break;
+        irq_sleep(&w);                                     /* a byte or the 1 ms tick */
+    }
+    return (int32_t)n;
+}
+
+void mg_uart_close(int32_t port) {
+    HAL_GUARD();
+    if (uart_port(port)) uart_free(port);
+}
+
+/* ======================================================================
+   I2C: I2C0 and I2C1, masters. SDA on even GPIOs, SCL on odd ones; GPIO
+   4k and 4k + 1 are I2C0's, 4k + 2 and 4k + 3 I2C1's. The pins get the
+   internal pull-ups. 10 kHz to 1 MHz. A transfer gives up 100 ms past the
+   time its bytes take, and resets the controller. The controller can't
+   send an address alone, so a probe reads one byte.
+   ====================================================================== */
+typedef struct { int8_t sda, scl; uint8_t open; uint32_t hz; } i2c_bus_t;
+static i2c_bus_t s_i2c[2];
+
+static void i2c_free(int b) {
+    i2c_deinit(I2C_INSTANCE(b));
+    pin_release(s_i2c[b].sda);
+    pin_release(s_i2c[b].scl);
+    s_i2c[b].open = 0;
+}
+
+int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz) {
+    HAL_GUARD();
+    if (hz < 10000 || hz > 1000000 || !pin_ok(sda) || !pin_ok(scl) || sda % 2 || scl % 2 == 0)
+        return -1;
+    int b = (sda >> 1) & 1;
+    if (((scl >> 1) & 1) != b) return -1;
+    if (s_i2c[b].open) {
+        if (s_i2c[b].sda != sda || s_i2c[b].scl != scl) return -1;
+        i2c_free(b);
+    }
+    i2c_inst_t *i = I2C_INSTANCE(b);
+    i2c_init(i, (uint)hz);
+    gpio_pull_up((uint)sda);
+    gpio_pull_up((uint)scl);
+    gpio_set_function((uint)sda, GPIO_FUNC_I2C);
+    gpio_set_function((uint)scl, GPIO_FUNC_I2C);
+    s_i2c[b] = (i2c_bus_t){ (int8_t)sda, (int8_t)scl, 1, (uint32_t)hz };
+    return b;
+}
+
+static uint8_t i2c_xfer(int32_t bus, int32_t addr, const uint8_t *w, int64_t nw, uint8_t *r, int64_t nr) {
+    HAL_GUARD();
+    if (bus < 0 || bus > 1 || !s_i2c[bus].open || addr < 0 || addr > 0x7F || nw < 0 || nr < 0)
+        return 0;
+    i2c_inst_t *i = I2C_INSTANCE(bus);
+    /* 9 clocks a byte, the address too, twice over, plus 100 ms */
+    uint64_t bits_us = (uint64_t)(nw + nr + 2) * 9 * 2 * 1000000u / s_i2c[bus].hz;
+    uint limit = (uint)(100000u + (bits_us > 0x7FFFFFFF ? 0x7FFFFFFF : bits_us));
+    int rc = 0, ok;
+    uint8_t one;
+    if (nw == 0 && nr == 0) {
+        rc = i2c_read_timeout_us(i, (uint8_t)addr, &one, 1, false, limit);
+        ok = rc == 1;
+    } else {
+        ok = 1;
+        if (nw) { rc = i2c_write_timeout_us(i, (uint8_t)addr, w, (size_t)nw, nr > 0, limit); ok = rc == nw; }
+        if (ok && nr) { rc = i2c_read_timeout_us(i, (uint8_t)addr, r, (size_t)nr, false, limit); ok = rc == nr; }
+    }
+    if (!ok) {
+        i->restart_on_next = false;                        /* the next transfer starts afresh */
+        if (rc == PICO_ERROR_TIMEOUT) i2c_init(i, s_i2c[bus].hz);   /* a stuck bus: reset */
+    }
+    return (uint8_t)ok;
+}
+
+uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data) {
+    return i2c_xfer(bus, addr, data.data, data.len, NULL, 0);
+}
+uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out) {
+    return i2c_xfer(bus, addr, NULL, 0, out.data, out.len);
+}
+uint8_t mg_i2c_write_read(int32_t bus, int32_t addr, mg_sl_u8 data, mg_sl_u8 out) {
+    return i2c_xfer(bus, addr, data.data, data.len, out.data, out.len);
+}
+uint8_t mg_i2c_probe(int32_t bus, int32_t addr) { return i2c_xfer(bus, addr, NULL, 0, NULL, 0); }
+void mg_i2c_close(int32_t bus) {
+    HAL_GUARD();
+    if (bus >= 0 && bus < 2 && s_i2c[bus].open) i2c_free(bus);
+}
+
+/* ======================================================================
+   SPI: SPI0 and SPI1, masters. GPIO0-7 and 16-23 are SPI0's, 8-15 and 24-28
+   SPI1's: SCK on 4k + 2, MOSI (TX) on 4k + 3, MISO (RX) on 4k. clk_peri
+   (150 MHz) / 2 to / 65024: 75 MHz down to 2.3 kHz. 8-bit frames, MSB
+   first, the chip select by software. miso == mosi reads back what the bus
+   sends: the controller's loopback, the pin sending as usual.
+   ====================================================================== */
+typedef struct { int8_t sck, mosi, miso; uint8_t open, loop; uint32_t hz; } spi_bus_t;
+static spi_bus_t s_spi[2];
+
+static void spi_free(int b) {
+    spi_deinit(SPI_INSTANCE(b));
+    pin_release(s_spi[b].sck);
+    pin_release(s_spi[b].mosi);
+    if (!s_spi[b].loop) pin_release(s_spi[b].miso);
+    s_spi[b].open = 0;
+}
+
+int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t mode) {
+    HAL_GUARD();
+    if (hz <= 0 || mode < 0 || mode > 3 || !pin_ok(sck) || sck % 4 != 2) return -1;
+    if (mosi >= 0 && (!pin_ok(mosi) || mosi % 4 != 3)) return -1;
+    int loop = mosi >= 0 && mosi == miso;
+    if (miso >= 0 && !loop && (!pin_ok(miso) || miso % 4 != 0)) return -1;
+    int b = (sck >> 3) & 1;
+    if ((mosi >= 0 && ((mosi >> 3) & 1) != b) || (miso >= 0 && !loop && ((miso >> 3) & 1) != b))
+        return -1;
+    if (s_spi[b].open) {
+        if (s_spi[b].sck != sck || s_spi[b].mosi != mosi || s_spi[b].miso != miso) return -1;
+        spi_free(b);
+    }
+    uint64_t clk = clock_get_hz(clk_peri);
+    if ((uint64_t)hz * 254 * 256 < clk) return -1;         /* below the slowest rate */
+    spi_inst_t *x = SPI_INSTANCE(b);
+    uint got = spi_init(x, (uint)hz);
+    spi_set_format(x, 8, (mode & 2) ? SPI_CPOL_1 : SPI_CPOL_0, (mode & 1) ? SPI_CPHA_1 : SPI_CPHA_0,
+                   SPI_MSB_FIRST);
+    if (loop) hw_set_bits(&spi_get_hw(x)->cr1, SPI_SSPCR1_LBM_BITS);
+    gpio_set_function((uint)sck, GPIO_FUNC_SPI);
+    if (mosi >= 0) gpio_set_function((uint)mosi, GPIO_FUNC_SPI);
+    if (miso >= 0 && !loop) { gpio_pull_up((uint)miso); gpio_set_function((uint)miso, GPIO_FUNC_SPI); }
+    s_spi[b] = (spi_bus_t){ (int8_t)sck, (int8_t)mosi, (int8_t)miso, 1, (uint8_t)loop, got };
+    return b;
+}
+
+static uint8_t spi_run(int32_t bus, int32_t cs, const uint8_t *tx, int64_t ntx,
+                       uint8_t *rx, int64_t nrx, int64_t rx_at, int64_t n) {
+    HAL_GUARD();
+    if (bus < 0 || bus > 1 || !s_spi[bus].open || ntx < 0 || nrx < 0 || (cs >= 0 && !pin_ok(cs)))
+        return 0;
+    spi_hw_t *h = spi_get_hw(SPI_INSTANCE(bus));
+    /* generous: 4x the bits' time, plus 10 ms */
+    uint64_t limit = time_us_64() + (uint64_t)n * 8 * 4000000u / s_spi[bus].hz + 10000;
+    int ok = 1;
+    cs_level(cs, 0);
+    int64_t sent = 0, got = 0;
+    while (got < n) {
+        if (sent < n && (h->sr & SPI_SSPSR_TNF_BITS) && sent - got < 8) {   /* stay inside the FIFOs */
+            h->dr = sent < ntx ? tx[sent] : 0xFF;
+            sent++;
+        }
+        if (h->sr & SPI_SSPSR_RNE_BITS) {
+            uint8_t b = (uint8_t)h->dr;
+            int64_t r = got - rx_at;
+            if (r >= 0 && r < nrx) rx[r] = b;
+            got++;
+        }
+        if (time_us_64() > limit) { ok = 0; break; }
+    }
+    while (h->sr & SPI_SSPSR_BSY_BITS) if (time_us_64() > limit) { ok = 0; break; }
+    while (h->sr & SPI_SSPSR_RNE_BITS) (void)h->dr;        /* after a timeout */
+    cs_level(cs, 1);
+    return (uint8_t)ok;
+}
+
+uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx) {
+    return spi_run(bus, cs, tx.data, tx.len, rx.data, rx.len, 0, tx.len > rx.len ? tx.len : rx.len);
+}
+uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data) {
+    return spi_run(bus, cs, data.data, data.len, NULL, 0, 0, data.len);
+}
+uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) {
+    return spi_run(bus, cs, data.data, data.len, out.data, out.len, data.len, data.len + out.len);
+}
+void mg_spi_close(int32_t bus) {
+    HAL_GUARD();
+    if (bus >= 0 && bus < 2 && s_spi[bus].open) spi_free(bus);
+}
+
+/* ======================================================================
+   CAN: the RP2350 has no CAN controller.
+   ====================================================================== */
+int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode) {
+    (void)tx; (void)rx; (void)bitrate; (void)mode;
+    return -1;
+}
+uint8_t mg_can_send(int32_t bus, int32_t id, mg_sl_u8 data, int32_t flags, int32_t timeout_ms) {
+    (void)bus; (void)id; (void)data; (void)flags; (void)timeout_ms;
+    return 0;
+}
+int32_t mg_can_receive(int32_t bus, mg_sl_u8 out, int32_t timeout_ms) {
+    (void)bus; (void)out; (void)timeout_ms;
+    return -1;
+}
+int32_t mg_can_last_id(int32_t bus) { (void)bus; return -1; }
+int32_t mg_can_last_flags(int32_t bus) { (void)bus; return -1; }
+int32_t mg_can_available(int32_t bus) { (void)bus; return -1; }
+int64_t mg_can_dropped(int32_t bus) { (void)bus; return -1; }
+uint8_t mg_can_filter(int32_t bus, int32_t id, int32_t mask, int32_t flags) {
+    (void)bus; (void)id; (void)mask; (void)flags;
+    return 0;
+}
+int32_t mg_can_state(int32_t bus) { (void)bus; return -1; }
+int32_t mg_can_tx_errors(int32_t bus) { (void)bus; return -1; }
+int32_t mg_can_rx_errors(int32_t bus) { (void)bus; return -1; }
+uint8_t mg_can_recover(int32_t bus) { (void)bus; return 0; }
+void mg_can_close(int32_t bus) { (void)bus; }
+
+/* ======================================================================
+   Interrupts: pin edges and timers, as events (mg_h7.c's queue)
+   Any header pin can interrupt, in any mode, so an output or PWM pin
+   watches itself. The edges latch in IO_BANK0's INTR, and one handler
+   takes them all. Timers are repeating alarms in the SDK's default alarm
+   pool, on core 0's timer interrupt. A pin that edges more than
+   EV_STORM_EDGES times in EV_STORM_US (1 MHz) stops its own watch and
+   queues an event of level -1.
+   ====================================================================== */
+#define EV_KEEP 255             /* events the queue holds */
+#define EV_QUEUE (EV_KEEP + 17) /* the ring: 16 more for watches the guard stops */
+#define EV_TIMERS 4
+#define EV_TIMER_BASE 1000
+#define EV_STORM_US 10000
+#define EV_STORM_EDGES 10000
+#define EV_PINS 30
+typedef struct { int64_t us; int16_t src; int8_t level; } ev_t;
+typedef struct { int64_t count, last_us, win_us; uint32_t win_n, debounce_us; uint8_t edges; } watch_t;
+static ev_t s_ev[EV_QUEUE];
+static volatile uint32_t s_ev_head, s_ev_tail;
+static volatile int64_t s_ev_dropped;
+static watch_t s_watch[EV_PINS];
+static volatile uint32_t s_watched;     /* pins with a watch on */
+static ev_t s_ev_last;
+static uint8_t s_gpio_irq_on;
+
+static void ev_push(int src, int level, int64_t us) {        /* from an ISR */
+    uint32_t used = (s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE;
+    if (used >= (level < 0 ? EV_QUEUE - 1 : EV_KEEP)) { s_ev_dropped++; return; }
+    s_ev[s_ev_head] = (ev_t){ us, (int16_t)src, (int8_t)level };
+    s_ev_head = (s_ev_head + 1) % EV_QUEUE;
+}
+
+/* Drops a source's queued events, keeping the rest in order. Interrupts off. */
+static void ev_purge(int src) {
+    uint32_t w = s_ev_tail;
+    for (uint32_t r = s_ev_tail; r != s_ev_head; r = (r + 1) % EV_QUEUE)
+        if (s_ev[r].src != src) { s_ev[w] = s_ev[r]; w = (w + 1) % EV_QUEUE; }
+    s_ev_head = w;
+}
+
+#define EDGES (GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE)
+
+static void gpio_isr(void) {
+    io_bank0_irq_ctrl_hw_t *ic = &io_bank0_hw->proc0_irq_ctrl;
+    int64_t us = (int64_t)time_us_64();
+    int any = 0;
+    for (uint32_t word = 0; word < 4; word++) {
+        uint32_t st = ic->ints[word];
+        if (!st) continue;
+        uint32_t mine = 0;
+        for (uint32_t k = 0; k < 8; k++)
+            if (s_watched >> (word * 8 + k) & 1) mine |= (uint32_t)EDGES << (4 * k);
+        st &= mine;
+        if (!st) continue;
+        io_bank0_hw->intr[word] = st;                       /* edges are cleared by writing 1s */
+        any = 1;
+        for (uint32_t k = 0; k < 8; k++) {
+            uint32_t e = (st >> (4 * k)) & EDGES;
+            if (!e) continue;
+            int pin = (int)(word * 8 + k);
+            watch_t *w = &s_watch[pin];
+            if (!w->edges) continue;
+            if (us - w->win_us >= EV_STORM_US) { w->win_us = us; w->win_n = 0; }
+            if (++w->win_n > EV_STORM_EDGES) {               /* too fast: stop */
+                gpio_set_irq_enabled((uint)pin, EDGES, false);
+                s_watched &= ~(1u << pin);
+                w->edges = 0;
+                ev_push(pin, -1, us);
+                continue;
+            }
+            if (w->debounce_us && us - w->last_us < w->debounce_us) continue;
+            w->last_us = us;
+            w->count++;
+            /* the edge says the level, unless both latched since the last look */
+            int level = e == GPIO_IRQ_EDGE_RISE ? 1 : e == GPIO_IRQ_EDGE_FALL ? 0 : (int)gpio_get((uint)pin);
+            if (!(w->edges & 4)) ev_push(pin, level, us);
+        }
+    }
+    if (any) wake_waiters();
+}
+
+uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
+    HAL_GUARD();
+    if (!pin_ok(pin) || edges < 0 || edges > 7 || debounce_us < 0) return 0;
+    if (!s_gpio_irq_on) {
+        uint32_t mask = 0;
+        for (int p = 0; p < EV_PINS; p++) if (pin_ok(p)) mask |= 1u << p;
+        gpio_add_raw_irq_handler_masked(mask, gpio_isr);   /* shared: the WiFi chip's pins aren't ours */
+        irq_set_enabled(IO_IRQ_BANK0, true);
+        s_gpio_irq_on = 1;
+    }
+    gpio_set_irq_enabled((uint)pin, EDGES, false);
+    uint32_t k = save_and_disable_interrupts();
+    s_watched &= ~(1u << pin);
+    if (edges & 3) s_watch[pin] = (watch_t){ .last_us = INT64_MIN / 2, .win_us = INT64_MIN / 2,
+                                             .debounce_us = (uint32_t)debounce_us, .edges = (uint8_t)edges };
+    else s_watch[pin].edges = 0;                                      /* 0: stop; the count stays */
+    ev_purge(pin);
+    restore_interrupts(k);
+    if (!(edges & 3)) return 1;
+    gpio_acknowledge_irq((uint)pin, EDGES);                           /* edges from before */
+    s_watched |= 1u << pin;
+    gpio_set_irq_enabled((uint)pin, (edges & 1 ? GPIO_IRQ_EDGE_RISE : 0) | (edges & 2 ? GPIO_IRQ_EDGE_FALL : 0),
+                         true);
+    return 1;
+}
+
+int64_t mg_pin_count(int32_t pin) {
+    if (!pin_ok(pin)) return -1;
+    uint32_t k = save_and_disable_interrupts();
+    int64_t n = s_watch[pin].count;
+    restore_interrupts(k);
+    return n;
+}
+
+static repeating_timer_t s_rt[EV_TIMERS];
+static uint8_t s_rt_on[EV_TIMERS];
+
+static bool timer_tick(repeating_timer_t *rt) {
+    ev_push(EV_TIMER_BASE + (int)(intptr_t)rt->user_data, 1, (int64_t)time_us_64());
+    wake_waiters();
+    return true;
+}
+
+int32_t mg_timer_every(int32_t period_us) {
+    HAL_GUARD();
+    if (period_us < 100) return -1;                        /* the same floor as the other boards */
+    for (int k = 0; k < EV_TIMERS; k++) {
+        if (s_rt_on[k]) continue;
+        /* negative: every period_us from the last start, not from the last end */
+        if (!add_repeating_timer_us(-(int64_t)period_us, timer_tick, (void *)(intptr_t)k, &s_rt[k]))
+            return -1;
+        s_rt_on[k] = 1;
+        return EV_TIMER_BASE + k;
+    }
+    return -1;
+}
+
+void mg_timer_stop(int32_t id) {
+    HAL_GUARD();
+    int k = id - EV_TIMER_BASE;
+    if (k < 0 || k >= EV_TIMERS || !s_rt_on[k]) return;
+    cancel_repeating_timer(&s_rt[k]);
+    s_rt_on[k] = 0;
+    uint32_t m = save_and_disable_interrupts();
+    ev_purge(EV_TIMER_BASE + k);
+    restore_interrupts(m);
+}
+
+int32_t mg_event_wait(int32_t timeout_ms) {
+    uint64_t t0 = time_us_64();
+    for (;;) {
+        IRQ_WAIT(w);
+        {
+            HAL_GUARD();
+            uint32_t k = save_and_disable_interrupts();
+            int have = s_ev_tail != s_ev_head;
+            if (have) {
+                s_ev_last = s_ev[s_ev_tail];
+                s_ev_tail = (s_ev_tail + 1) % EV_QUEUE;
+            }
+            restore_interrupts(k);
+            if (have) return s_ev_last.src;
+        }
+        if (timeout_ms >= 0 && time_us_64() - t0 >= (uint64_t)timeout_ms * 1000u) return -1;
+        irq_sleep(&w);                                     /* an event, or the 1 ms tick */
+    }
+}
+
+int64_t mg_event_us(void) { return s_ev_last.us; }
+int32_t mg_event_level(void) { return s_ev_last.level; }
+int32_t mg_event_pending(void) { return (int32_t)((s_ev_head + EV_QUEUE - s_ev_tail) % EV_QUEUE); }
+int64_t mg_event_dropped(void) {
+    uint32_t k = save_and_disable_interrupts();
+    int64_t n = s_ev_dropped;
+    restore_interrupts(k);
+    return n;
+}
+
+/* ======================================================================
+   Sensors and system
+   ====================================================================== */
+uint32_t mg_random(void) { return get_rand_32(); }
+int32_t mg_free_heap(void) {
+    extern char __StackLimit, __bss_end__;
+    struct mallinfo mi = mallinfo();
+    return (int32_t)((&__StackLimit - &__bss_end__) - (ptrdiff_t)mi.uordblks);
+}
+int32_t mg_cpu_mhz(void) { return (int32_t)(clock_get_hz(clk_sys) / 1000000u); }
+int32_t mg_core_id(void) { return (int32_t)get_core_num(); }
+/* Not on this board yet. task_priority() returns the level it set, and here
+   that is always 0: every thread stays at GOOSE_PRIO. stack_report() says
+   so, and --stack-report stops the build (core.py looks for the switch a
+   port reads when it measures stacks, and this one has none). The H7's are
+   the ones to follow (mg_h7.c). */
+int32_t mg_task_priority(int32_t up) { (void)up; return 0; }
+void mg_stack_report(void) {
+    printf("[microgoose] stack report: this board doesn't measure its stacks yet\n");
+    fflush(stdout);
+}

@@ -63,12 +63,14 @@ C_TYPE = {"i32": "int32_t", "i64": "int64_t", "u32": "uint32_t", "f32": "float",
 
 def test_every_mcu_extern_has_its_c_on_every_port():
     """Each extern in lib/mcu.goose is declared in microgoose.h with the C
-    types Goose passes, and defined by the ESP32 HAL and the H7 port. A drift
-    only shows up as a link error, or worse a wrong ABI, in one firmware."""
+    types Goose passes, and defined by the ESP32 HAL, the H7 port and the
+    Pico 2 W port. A drift only shows up as a link error, or worse a wrong
+    ABI, in one firmware."""
     lib = (ROOT / "lib/mcu.goose").read_text(encoding="utf-8")
     header = (ROOT / "components/microgoose/include/microgoose.h").read_text(encoding="utf-8")
     ports = {p: (ROOT / p).read_text(encoding="utf-8")
-             for p in ("components/microgoose/mg_hal.c", "ports/stm32h7/src/mg_h7.c")}
+             for p in ("components/microgoose/mg_hal.c", "ports/stm32h7/src/mg_h7.c",
+                       "ports/rp2350/src/mg_hal.c")}
     externs = re.findall(r'^extern fn (\w+)\(([^)]*)\)(?:\s*->\s*([\w\[\]:]+))?\s*=\s*"(\w+)";',
                          lib, re.M)
     assert len(externs) == len(re.findall(r"^extern fn ", lib, re.M))

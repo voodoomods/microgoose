@@ -14,7 +14,7 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 | `s3` | ESP32-S3 (tested: N16R8 DevKitC-1) | UART0 | 2 watchpoints per core + canaries | 8 MB octal PSRAM used for big stacks |
 | `esp32` | ESP32 WROOM-32 / WROVER-E | UART0 | 2 watchpoints per core + canaries | one image for both; PSRAM used if present |
 | `h7` | STM32H743 (tested: DevEBox H743VIT6) | RTT over ST-Link | 14 MPU regions + canaries | smallest and fastest; threads share its one core |
-| `pico2w` | Raspberry Pi Pico 2 W (RP2350) | USB serial | 8 MPU regions + canaries | early port: no pins or WiFi yet |
+| `pico2w` | Raspberry Pi Pico 2 W (RP2350) | USB serial | 8 MPU regions + canaries | early port: no WiFi yet |
 
 ## ESP32-S3
 
@@ -85,7 +85,8 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 ## Raspberry Pi Pico 2 W
 
 An early port. It runs the Goose samples that fit its RAM, threads
-included, but has no pins, peripherals or WiFi yet, and no emulator.
+included, and the [hardware API](hardware-api.md) except the DAC and CAN,
+which the RP2350 doesn't have. It has no WiFi yet, and no emulator.
 
 - **Project:** `ports/rp2350/`, env `pico2w`. The Pico SDK 2.3.1 and
   FreeRTOS through a community PlatformIO platform
@@ -113,11 +114,14 @@ included, but has no pins, peripherals or WiFi yet, and no emulator.
   `microgoose monitor` follows the board through such a restart.
 - **Threads:** the program and its workers are FreeRTOS tasks on one of the
   two cores, sharing it in 1 ms time slices, as on the H7.
-- **Randomness:** `os.random_seed()` and `os.random_bytes()` take the
-  RP2350's hardware random number generator.
-- **Not available yet:** `import mcu;` beyond time and the heap (pins, ADC,
-  PWM, UART, I2C, SPI), WiFi and `import net;`, the second core, and
-  `--emulate` (neither QEMU nor Renode models the RP2350).
+- **Randomness:** `os.random_seed()`, `os.random_bytes()` and
+  `hw_random()` take the RP2350's hardware random number generator.
+- **Pins:** the header's GPIO0–22 and 26–28. GPIO23–25 and 29 run the WiFi
+  chip. The [hardware API](hardware-api.md) lists which pins each
+  peripheral takes.
+- **Not available yet:** WiFi and `import net;`, the green LED (it's on the
+  WiFi chip), the second core, and `--emulate` (neither QEMU nor Renode
+  models the RP2350).
 
 ## No board: emulators
 

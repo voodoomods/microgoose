@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
-/* FreeRTOS settings for the MicroGoose RP2350 port skeleton.
+/* FreeRTOS settings for the MicroGoose RP2350 port.
 
    One core for now, like the H7: mg_sync.c's bare-metal branch assumes one,
    and the data-stack guards will be per core (each core has its own MPU).

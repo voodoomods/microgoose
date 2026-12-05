@@ -10,16 +10,14 @@
    - Time: the SDK's 64-bit microsecond timer.
    - The Goose program runs as a FreeRTOS task, on one core, and each
      thread_spawn worker as another (Threads).
+   - lib/mcu.goose's hardware: mg_hal.c.
    - Data stacks with MPU guards (8 regions), then canaries, as on the H7;
      native stacks with FreeRTOS's PSPLIM limit. A fault is reported by a
      task, since the USB console can't send from a fault handler; one it
      couldn't report, by the next boot, after the watchdog restarts it.
 
-   What it doesn't have yet, each left marked SKELETON below:
-   - The HAL of lib/mcu.goose beyond time, yields and the heap: a program
-     that uses pins, ADC, PWM, UART, I2C, SPI or CAN is told which functions
-     the port lacks before the build (missing_hal in core.py).
-   - WiFi (`import net;`). */
+   What it doesn't have yet: WiFi (`import net;`), and the LED on the WiFi
+   chip. */
 #undef main   /* the build passes -Dmain=goose_main for the generated C */
 
 #include <errno.h>
@@ -48,6 +46,7 @@
 #include "hardware/watchdog.h"
 
 int goose_main(int argc, char **argv);
+void mg_hal_init(void);     /* mg_hal.c */
 
 /* ======================================================================
    newlib calls (the SDK defines them weak)
@@ -620,6 +619,8 @@ int pthread_condattr_init(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_destroy(pthread_condattr_t *a) { (void)a; return 0; }
 int pthread_condattr_setclock(pthread_condattr_t *a, int c) { (void)a; (void)c; return 0; }
 
+int mg_port_workers(void) { return s_workers; }   /* mg_hal.c's locks and waits */
+
 void vApplicationIdleHook(void) {
     if (s_worker_list) reap_workers();
 }
@@ -641,26 +642,6 @@ void vApplicationStackOverflowHook(TaskHandle_t t, char *name) {
     s_fault = FAULT_NATIVE;
     s_overflow_seen = 1;
 }
-
-/* ======================================================================
-   HAL. SKELETON: time, yields and the heap only.
-   ====================================================================== */
-void mg_delay_ms(int32_t ms) {
-    if (ms <= 0) return;
-    struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
-    nanosleep(&t, NULL);
-}
-int64_t mg_millis(void) { return (int64_t)(time_us_64() / 1000u); }
-int64_t mg_micros(void) { return (int64_t)time_us_64(); }
-void mg_yield(void) { if (rtos_running()) taskYIELD(); }
-uint32_t mg_random(void) { return get_rand_32(); }
-int32_t mg_free_heap(void) {
-    extern char __StackLimit, __bss_end__;
-    struct mallinfo mi = mallinfo();
-    return (int32_t)((&__StackLimit - &__bss_end__) - (ptrdiff_t)mi.uordblks);
-}
-int32_t mg_cpu_mhz(void) { return (int32_t)(clock_get_hz(clk_sys) / 1000000u); }
-int32_t mg_core_id(void) { return (int32_t)get_core_num(); }
 
 /* ======================================================================
    Boot
@@ -702,7 +683,7 @@ static int report_last_boot(void) {
 
 static void goose_task(void *arg) {
     (void)arg;
-    while (!stdio_usb_connected() && mg_millis() < CONSOLE_WAIT_MS) vTaskDelay(pdMS_TO_TICKS(10));
+    while (!stdio_usb_connected() && time_us_64() < CONSOLE_WAIT_MS * 1000ull) vTaskDelay(pdMS_TO_TICKS(10));
     vTaskDelay(pdMS_TO_TICKS(50));  /* the PC's terminal settles after it opens */
     if (report_last_boot())
         for (;;) vTaskDelay(portMAX_DELAY);
@@ -721,6 +702,7 @@ int main(void) {
     mpu_init();
     stdio_init_all();
     s_console = xSemaphoreCreateRecursiveMutex();
+    mg_hal_init();
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     mgfs_init();            /* the --data files */

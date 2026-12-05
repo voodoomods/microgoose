@@ -11,7 +11,7 @@ import mcu;
 
 fn main() {
     let h7 = adc_bits() == 16;
-    var pin: i32 = 4;                  // ESP32s: GPIO4. H7: PB0
+    var pin: i32 = 4;                  // ESP32s, Pico 2 W: GPIO4. H7: PB0
     if h7 { pin = 16; }
 
     pin_output(pin);
