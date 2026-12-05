@@ -433,10 +433,18 @@ static void cs_level(int32_t cs, int level) {
    are UART0's, 4-11 and 20-27 UART1's. TX on GPIO 4k (or 4k + 2), RX on
    4k + 1 (or 4k + 3). Received bytes go from the RX interrupt into a
    256-byte ring per port; sending waits on the FIFO. No one-wire mode: a pin
-   can't be both a TX and an RX.
+   can't be both a TX and an RX. Inversion is the pads' override, so it
+   holds for whatever drives the pin. A break hands the TX pin to SIO,
+   driven low, for its length; the override inverts that too. The RS-485
+   direction pin is a GPIO uart_write raises before the first byte and
+   lowers once BUSY clears, after the last stop bit.
    ====================================================================== */
 #define UART_RING 256
-typedef struct { volatile uint16_t head, tail; uint8_t buf[UART_RING]; int8_t tx, rx; uint8_t open; } uart_t;
+typedef struct {
+    volatile uint16_t head, tail; uint8_t buf[UART_RING];
+    int8_t tx, rx, de; uint8_t open;
+    int32_t baud;
+} uart_t;
 static uart_t s_uart[2];
 
 static int uart_of(int32_t pin) { return ((pin + 4) >> 3) & 1; }
@@ -484,6 +492,8 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
     s->head = s->tail = 0;
     s->tx = (int8_t)tx;
     s->rx = (int8_t)rx;
+    s->de = -1;
+    s->baud = baud;
     s->open = 1;
     if (tx >= 0) gpio_set_function((uint)tx, UART_FUNCSEL_NUM(x, tx));
     if (rx >= 0) {
@@ -501,7 +511,14 @@ static int uart_port(int32_t port) { return port >= 0 && port < 2 && s_uart[port
 int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
     HAL_GUARD();
     if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
-    uart_write_blocking(UART_INSTANCE(port), data.data, (size_t)data.len);
+    uart_inst_t *x = UART_INSTANCE(port);
+    int de = data.len > 0 ? s_uart[port].de : -1;
+    if (de >= 0) mg_pin_write(de, 1);
+    uart_write_blocking(x, data.data, (size_t)data.len);
+    if (de >= 0) {
+        uart_tx_wait_blocking(x);                          /* the last stop bit is out */
+        mg_pin_write(de, 0);
+    }
     return (int32_t)data.len;
 }
 
@@ -536,6 +553,81 @@ int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
 void mg_uart_close(int32_t port) {
     HAL_GUARD();
     if (uart_port(port)) uart_free(port);
+}
+
+uint8_t mg_uart_format(int32_t port, int32_t bits, int32_t parity, int32_t stop_bits) {
+    HAL_GUARD();
+    if (!uart_port(port) || bits < 5 || bits > 8 || parity < 0 || parity > 2
+        || (stop_bits != 1 && stop_bits != 2)) return 0;
+    uart_inst_t *x = UART_INSTANCE(port);
+    uart_tx_wait_blocking(x);
+    uart_set_format(x, (uint)bits, (uint)stop_bits,
+                    parity == 1 ? UART_PARITY_EVEN : parity == 2 ? UART_PARITY_ODD : UART_PARITY_NONE);
+    return 1;
+}
+
+uint8_t mg_uart_invert(int32_t port, uint8_t tx, uint8_t rx) {
+    HAL_GUARD();
+    if (!uart_port(port)) return 0;
+    uart_t *s = &s_uart[port];
+    uart_tx_wait_blocking(UART_INSTANCE(port));
+    if (s->tx >= 0) gpio_set_outover((uint)s->tx, tx ? GPIO_OVERRIDE_INVERT : GPIO_OVERRIDE_NORMAL);
+    if (s->rx >= 0) {
+        gpio_set_inover((uint)s->rx, rx ? GPIO_OVERRIDE_INVERT : GPIO_OVERRIDE_NORMAL);
+        gpio_set_pulls((uint)s->rx, !rx, rx != 0);         /* the pull holds an idle line */
+    }
+    return 1;
+}
+
+/* The idle after a break before the next byte: a bit time, and at least
+   DMX512's 12 us mark. */
+static int32_t break_mark_us(int32_t baud) {
+    int32_t bit = (1000000 + baud - 1) / baud;
+    return bit > 12 ? bit : 12;
+}
+
+uint8_t mg_uart_break(int32_t port, int32_t us) {
+    int32_t tx, de;
+    uint64_t end;
+    {
+        HAL_GUARD();
+        if (us < 0 || !uart_port(port) || s_uart[port].tx < 0) return 0;
+        uart_tx_wait_blocking(UART_INSTANCE(port));
+        tx = s_uart[port].tx;
+        de = s_uart[port].de;
+        if (de >= 0) mg_pin_write(de, 1);
+        gpio_put((uint)tx, 0);
+        gpio_set_dir((uint)tx, GPIO_OUT);
+        hw_write_masked(&io_bank0_hw->io[tx].ctrl,             /* FUNCSEL only: keeps the override */
+                        (uint32_t)GPIO_FUNC_SIO << IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB,
+                        IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
+        end = time_us_64() + (uint64_t)us;
+    }
+    pause_until(end);
+    HAL_GUARD();
+    if (uart_port(port) && s_uart[port].tx == tx) {
+        hw_write_masked(&io_bank0_hw->io[tx].ctrl,
+                        (uint32_t)UART_FUNCSEL_NUM(UART_INSTANCE(port), tx) << IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB,
+                        IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
+        busy_wait_us((uint64_t)break_mark_us(s_uart[port].baud));
+        if (s_uart[port].de == de && de >= 0) mg_pin_write(de, 0);
+    }
+    return 1;
+}
+
+uint8_t mg_uart_rs485(int32_t port, int32_t pin) {
+    HAL_GUARD();
+    if (!uart_port(port)) return 0;
+    uart_t *s = &s_uart[port];
+    if (pin == s->de) return 1;
+    if (pin >= 0 && (!pin_ok(pin) || pin == s->tx || pin == s->rx)) return 0;
+    if (s->de >= 0) mg_pin_write(s->de, 0);
+    if (pin >= 0) {                                        /* low before it drives: no glitch */
+        mg_pin_write(pin, 0);
+        mg_pin_output(pin);
+    }
+    s->de = (int8_t)pin;
+    return 1;
 }
 
 /* ======================================================================

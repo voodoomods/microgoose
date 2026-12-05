@@ -442,11 +442,14 @@ void mg_pwm_stop(int32_t pin) {
 static int pin_free(int32_t pin) { return pin < 0 || !esp_gpio_is_reserved(BIT64(pin)); }
 
 /* ---- UART ----------------------------------------------------------------
-   UART1 and UART2 (UART0 is the console), on any pins, 8N1. The driver's
-   interrupt fills a 1 KB buffer, so bytes that arrive while the program is
-   busy wait for uart_read(). tx == rx makes a one-wire link: the pin is
-   open-drain with the pull-up on, and the port hears what it sends. */
-typedef struct { int16_t tx, rx; uint8_t open; } uart_t;
+   UART1 and UART2 (UART0 is the console), on any pins, 8N1 until
+   uart_format(). The driver's interrupt fills a 1 KB buffer, so bytes that
+   arrive while the program is busy wait for uart_read(). tx == rx makes a
+   one-wire link: the pin is open-drain with the pull-up on, and the port
+   hears what it sends. A break inverts TX for its length. The RS-485
+   direction pin is a plain GPIO, high from before the first byte until the
+   driver says the last stop bit is out, as on the other boards. */
+typedef struct { int16_t tx, rx, de; uint8_t open, inv; int32_t baud; } uart_t;   /* inv: 1 TX, 2 RX */
 static uart_t s_uart[SOC_UART_HP_NUM];
 static _lock_t s_uart_lock;
 
@@ -476,7 +479,7 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
         uart_config_t c = { .baud_rate = baud, .data_bits = UART_DATA_8_BITS,
                             .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1,
                             .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT };
-        s_uart[p] = (uart_t){ (int16_t)tx, (int16_t)rx, 1 };
+        s_uart[p] = (uart_t){ (int16_t)tx, (int16_t)rx, -1, 1, 0, baud };
         /* a pin fresh from boot can be in a state uart_set_pin() doesn't undo
            (on the ESP32, GPIO4 then never receives): plain GPIO first */
         if (tx >= 0) gpio_reset_pin((gpio_num_t)tx);
@@ -490,6 +493,7 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
             /* hand bytes to uart_read after 1 idle character, not ESP-IDF's
                10: at 300 baud that's a third of a second */
             uart_set_rx_timeout((uart_port_t)p, 1);
+            uart_set_line_inverse((uart_port_t)p, 0);         /* nothing left from the last user */
             got = p;
         } else {
             uart_free(p);
@@ -502,7 +506,14 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
 int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
     if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
     if (data.len == 0) return 0;
-    return uart_write_bytes((uart_port_t)port, data.data, (size_t)data.len);
+    int de = s_uart[port].de;
+    if (de >= 0) gpio_set_level((gpio_num_t)de, 1);
+    int n = uart_write_bytes((uart_port_t)port, data.data, (size_t)data.len);
+    if (de >= 0) {
+        uart_wait_tx_done((uart_port_t)port, portMAX_DELAY);
+        gpio_set_level((gpio_num_t)de, 0);
+    }
+    return n;
 }
 
 int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
@@ -524,6 +535,93 @@ void mg_uart_close(int32_t port) {
     _lock_acquire(&s_uart_lock);
     if (uart_port(port)) uart_free(port);
     _lock_release(&s_uart_lock);
+}
+
+/* Waits until the bytes written have left the pin, then takes the lock:
+   a port still open afterwards is the caller's. */
+static int uart_idle_lock(int32_t port) {
+    if (!uart_port(port)) return 0;
+    if (s_uart[port].tx >= 0) uart_wait_tx_done((uart_port_t)port, portMAX_DELAY);
+    _lock_acquire(&s_uart_lock);
+    if (uart_port(port)) return 1;
+    _lock_release(&s_uart_lock);
+    return 0;
+}
+
+static uint32_t uart_inv_mask(int32_t port, int brk) {
+    return (((s_uart[port].inv & 1) ^ (brk ? 1 : 0)) ? UART_SIGNAL_TXD_INV : 0)
+         | (s_uart[port].inv & 2 ? UART_SIGNAL_RXD_INV : 0);
+}
+
+uint8_t mg_uart_format(int32_t port, int32_t bits, int32_t parity, int32_t stop_bits) {
+    if (bits < 5 || bits > 8 || parity < 0 || parity > 2 || (stop_bits != 1 && stop_bits != 2)) return 0;
+    if (!uart_idle_lock(port)) return 0;
+    uart_port_t p = (uart_port_t)port;
+    uint8_t ok = uart_set_word_length(p, (uart_word_length_t)(UART_DATA_5_BITS + (bits - 5))) == ESP_OK
+              && uart_set_parity(p, parity == 1 ? UART_PARITY_EVEN
+                                  : parity == 2 ? UART_PARITY_ODD : UART_PARITY_DISABLE) == ESP_OK
+              && uart_set_stop_bits(p, stop_bits == 2 ? UART_STOP_BITS_2 : UART_STOP_BITS_1) == ESP_OK;
+    _lock_release(&s_uart_lock);
+    return ok;
+}
+
+uint8_t mg_uart_invert(int32_t port, uint8_t tx, uint8_t rx) {
+    if (!uart_idle_lock(port)) return 0;
+    uart_t *s = &s_uart[port];
+    s->inv = (uint8_t)((tx ? 1 : 0) | (rx ? 2 : 0));
+    uint8_t ok = uart_set_line_inverse((uart_port_t)port, uart_inv_mask(port, 0)) == ESP_OK;
+    if (s->rx >= 0 && s->rx != s->tx)              /* the pull holds an idle line */
+        gpio_set_pull_mode((gpio_num_t)s->rx, rx ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    _lock_release(&s_uart_lock);
+    return ok;
+}
+
+/* At least `us` microseconds: the task sleeps through all but the last
+   millisecond or two. */
+static void hold_us(int32_t us) {
+    int64_t end = esp_timer_get_time() + us;
+    if (us >= 3000) vTaskDelay(pdMS_TO_TICKS(us / 1000 - 2));
+    while (esp_timer_get_time() < end) {}
+}
+
+/* The idle after a break before the next byte: a bit time, and at least
+   DMX512's 12 us mark. */
+static int32_t break_mark_us(int32_t baud) {
+    int32_t bit = (1000000 + baud - 1) / baud;
+    return bit > 12 ? bit : 12;
+}
+
+uint8_t mg_uart_break(int32_t port, int32_t us) {
+    if (us < 0 || !uart_port(port) || s_uart[port].tx < 0) return 0;
+    if (!uart_idle_lock(port)) return 0;
+    uart_port_t p = (uart_port_t)port;
+    int de = s_uart[port].de;
+    if (de >= 0) gpio_set_level((gpio_num_t)de, 1);
+    uart_set_line_inverse(p, uart_inv_mask(port, 1));
+    hold_us(us);
+    uart_set_line_inverse(p, uart_inv_mask(port, 0));
+    hold_us(break_mark_us(s_uart[port].baud));
+    if (de >= 0) gpio_set_level((gpio_num_t)de, 0);
+    _lock_release(&s_uart_lock);
+    return 1;
+}
+
+uint8_t mg_uart_rs485(int32_t port, int32_t pin) {
+    if (pin >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(pin)) return 0;
+    if (!uart_idle_lock(port)) return 0;
+    uart_t *s = &s_uart[port];
+    uint8_t ok = pin < 0 || pin == s->de || (pin != s->tx && pin != s->rx && pin_free(pin));
+    if (ok && pin != s->de) {
+        if (s->de >= 0) gpio_set_level((gpio_num_t)s->de, 0);
+        if (pin >= 0) {                            /* low before it drives: no glitch */
+            gpio_set_level((gpio_num_t)pin, 0);
+            mg_pin_output(pin);
+            gpio_set_level((gpio_num_t)pin, 0);
+        }
+        s->de = (int16_t)pin;
+    }
+    _lock_release(&s_uart_lock);
+    return ok;
 }
 
 /* ---- I2C -----------------------------------------------------------------
