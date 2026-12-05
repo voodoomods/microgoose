@@ -435,6 +435,15 @@ were written, but for the pin rows in their tables and
   worker's data stack no longer has the heap walked for it. Those runs
   are in `bench/results/before/` and `bench/results/dev/`, not in the
   tables here.
+- **Main moved to Goose v2026.5 the same day.** The runs above were made
+  with v2026.4. On the merged code the stress tests and the conformance
+  samples pass again. One thing in this report changed with it:
+  `matmul_f32` takes 3,870 µs on the S3 and 4,976 on the WROOM, 2.3 to
+  2.5 times its time above, because the compiler now writes that sum in a
+  shape [section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)'s
+  change no longer applies to
+  ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)
+  has the account).
 - **The H7** has none of this measured on the board but the pin edges in
   Goose: its debug probe stopped answering on 2026-12-04. Sections 10
   and 11 ran there in the emulator.

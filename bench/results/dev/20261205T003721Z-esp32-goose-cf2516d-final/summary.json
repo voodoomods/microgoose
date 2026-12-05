@@ -1,0 +1,222 @@
+{
+  "clock_1000": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 580,
+      "p5": 580,
+      "p25": 581,
+      "median": 584.0,
+      "p75": 585,
+      "p90": 585,
+      "p99": 585,
+      "max": 585,
+      "mean": 582.933,
+      "stdev": 2.083,
+      "cv_pct": 0.36,
+      "median_ci95": [
+        581.0,
+        584.5
+      ]
+    },
+    "boot_medians": [
+      584,
+      584
+    ],
+    "check": "1000",
+    "check_consistent": true,
+    "heap_after": [
+      null,
+      null
+    ]
+  },
+  "crc32": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 3698,
+      "p5": 3698,
+      "p25": 3698,
+      "median": 3701.0,
+      "p75": 3702,
+      "p90": 3702,
+      "p99": 3702,
+      "max": 3702,
+      "mean": 3700.433,
+      "stdev": 1.794,
+      "cv_pct": 0.05,
+      "median_ci95": [
+        3699.5,
+        3702.0
+      ]
+    },
+    "boot_medians": [
+      3701,
+      3701
+    ],
+    "check": "2263583667",
+    "check_consistent": true,
+    "heap_after": [
+      129160,
+      129160
+    ]
+  },
+  "heapsort": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 5610,
+      "p5": 5610,
+      "p25": 5611,
+      "median": 5611.0,
+      "p75": 5614,
+      "p90": 5614,
+      "p99": 5615,
+      "max": 5615,
+      "mean": 5612.1,
+      "stdev": 1.768,
+      "cv_pct": 0.03,
+      "median_ci95": [
+        5611.0,
+        5614.0
+      ]
+    },
+    "boot_medians": [
+      5611,
+      5611
+    ],
+    "check": "3556262628",
+    "check_consistent": true,
+    "heap_after": [
+      129160,
+      129160
+    ]
+  },
+  "mandel_f64": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 171315,
+      "p5": 171315,
+      "p25": 171316,
+      "median": 171317.0,
+      "p75": 171319,
+      "p90": 171320,
+      "p99": 171322,
+      "max": 171322,
+      "mean": 171317.567,
+      "stdev": 1.87,
+      "cv_pct": 0.0,
+      "median_ci95": [
+        171316.0,
+        171318.5
+      ]
+    },
+    "boot_medians": [
+      171317,
+      171317
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      129160,
+      129160
+    ]
+  },
+  "mandel_f32": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 8432,
+      "p5": 8432,
+      "p25": 8432,
+      "median": 8433.0,
+      "p75": 8435,
+      "p90": 8436,
+      "p99": 8436,
+      "max": 8436,
+      "mean": 8433.7,
+      "stdev": 1.765,
+      "cv_pct": 0.02,
+      "median_ci95": [
+        8432.0,
+        8435.0
+      ]
+    },
+    "boot_medians": [
+      8433,
+      8433
+    ],
+    "check": "59272",
+    "check_consistent": true,
+    "heap_after": [
+      129160,
+      129160
+    ]
+  },
+  "matmul_f32": {
+    "unit": "us",
+    "all": {
+      "n": 30,
+      "min": 4976,
+      "p5": 4976,
+      "p25": 4976,
+      "median": 4976.0,
+      "p75": 4977,
+      "p90": 4977,
+      "p99": 4977,
+      "max": 4977,
+      "mean": 4976.3,
+      "stdev": 0.466,
+      "cv_pct": 0.01,
+      "median_ci95": [
+        4976.0,
+        4976.0
+      ]
+    },
+    "boot_medians": [
+      4976,
+      4976
+    ],
+    "check": "5",
+    "check_consistent": true,
+    "heap_after": [
+      129160,
+      129160
+    ]
+  },
+  "_heap": {
+    "start": [
+      129160,
+      129160
+    ],
+    "crc32": [
+      129160,
+      129160
+    ],
+    "heapsort": [
+      129160,
+      129160
+    ],
+    "mandel_f64": [
+      129160,
+      129160
+    ],
+    "mandel_f32": [
+      129160,
+      129160
+    ],
+    "matmul_f32": [
+      129160,
+      129160
+    ]
+  },
+  "_meta": {
+    "impl": "goose",
+    "cpu_mhz": "240",
+    "main_core": "1",
+    "hardware_threads": "2",
+    "only": "compute",
+    "prio_up": "0 busy 1"
+  }
+}

@@ -21,6 +21,15 @@ with `microgoose run` from the repository's root.
 | `stack_use-*-h7-renode.log`, `qnode_flow-*` | `5b709e0` | section 11's code, with `stack_use.goose` as above |
 | `before-the-blocks/`, but the logs named below | `1bc11cb` (as `bccb6d9` before a rebase) | the first commit alone: a data stack is still an aligned allocation |
 
+## merged/
+
+The same programs on the code merged with main's Goose v2026.5
+(`3ee980a`), on the two ESP32s: `stack_use` as built and with 4 KB and
+2 KB native stacks, and `low_heap` with `--worker-reserve 4K` alone and
+with 4 KB native stacks beside it. `stack_use-worker-stack-2k-s3-flag.log`
+is the 2 KB run again at `cf2516d`, where the report marks a reading
+that close to the stack's size.
+
 ## before-the-blocks/
 
 `low_heap` on the WROOM before the section's second commit.

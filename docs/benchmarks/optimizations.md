@@ -3741,6 +3741,44 @@ What moved:
 - **Logs:**
   [`bench/results/probes/20261204-worker-stacks/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261204-worker-stacks).
 
+**With Goose v2026.5.** Main moved to Goose v2026.5 the same day, and this
+work was merged with it (`3ee980a`, then `cf2516d`). Every run above names
+its commit, and those build with v2026.4. On the merged code, on the two
+ESP32s:
+
+- **`stack_use`:** the worker that writes a file uses 2,836 bytes of
+  native stack on the S3 and 2,612 on the WROOM, where it used 3,284 and
+  3,060. The other workers are within 32 bytes of before.
+- **A worker ran past its stack and nothing noticed.** Built with
+  `--worker-stack 2K`, the program passed on the S3. The report read
+  1,908 of 2,048 for the workers' native stack, and 16,366 of 16,384 for
+  the main program's first data stack, which holds 66: the file writer's
+  calls had run 0.8 KB past the end of its stack and into that one. The
+  WROOM's run of the same build crashed and said why, as before. A
+  native stack read within 256 bytes of its size is now marked
+  `(too close to tell: it may have run past the end)` (`8e1c4c5`).
+- **`low_heap`** on the WROOM: 8 workers of 21,240 bytes, and 19 of 8,952
+  with 4 KB native stacks, 116 bytes more each than with v2026.4. Both
+  are taken again 20 times.
+- **The suite,** 5 boots each
+  ([S3](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T001148Z-s3-goose-3ee980a-merged),
+  [WROOM](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T002303Z-esp32-goose-3ee980a-merged-worker-reserve-4k)):
+  `spawn_wait` takes 121 µs on the S3 and 156 on the WROOM, and
+  `fault_contained` 241 and 274. The timer and pin wakes are as above.
+- **`matmul_f32` was wrong in those two runs:** a check of 0 where C
+  prints 5, in 52 and 137 µs. This is a defect of main's step to
+  v2026.5, not of this section. The compiler now writes an in-order sum
+  whose count is a whole number of blocks as the blocked loop alone, and
+  [section 6](#6-indexed-loops-matmul_f32-and-heapsort)'s change turned
+  that loop off, so the sum skipped every term. The fix (`04800bf`)
+  leaves such a loop as the compiler wrote it. With it the check is 5
+  again and `matmul_f32` takes 3,870 µs on the S3 and 4,976 on the
+  WROOM, against 1,688 and 1,961 with v2026.4: section 6's gain is lost
+  for sums of that shape until the blocked loop is rewritten instead of
+  left.
+- **Logs:** the `merged/` folder beside the others, and the runs named
+  `merged`, `sums-fix` and `final` in `bench/results/dev/`.
+
 **What it leaves.**
 
 - **16 KB is still what a worker gets.** A smaller default would break a
@@ -3748,9 +3786,14 @@ What moved:
   from its source. A program has to be given `--worker-stack`.
 - **The report is what one run used.** Another run can take a path that
   uses more. It is a number to size by with room to spare, not a bound.
-- **An overflow on the ESP32s is found after the fact,** and only if the
-  board crashes with that task running. A worker that runs a little past
-  its stack and gets away with it isn't reported.
+- **Nothing stops a native stack's overflow on the ESP32s.** It is
+  reported only if the board crashes with that task running. The 2 KB
+  worker above ran 0.8 KB past its stack, over the main program's data,
+  and the program passed. Only a guard the chip enforces would stop
+  that, and each core's two watchpoints go to the main program's data
+  stacks.
+- **`matmul_f32` with Goose v2026.5** takes 2.3 to 2.5 times what it took
+  with v2026.4, since the fix above.
 - **The H7 on the board.** Its debug probe stopped answering on
   2026-12-04, so the H7's part of this section ran in Renode only.
 - **The H7's data stacks** are still aligned allocations from newlib's
@@ -3848,7 +3891,11 @@ programmer would write.
   and `fault_contained` at 0.82 and 0.97, which is section 10's doing.
 - **Results:** every benchmark's result matches C's, in every boot.
 - **Conformance:** 24 of 24 samples on the S3 in QEMU and 22 of 22 on the
-  H7 in Renode, at `5b709e0`.
+  H7 in Renode, at `5b709e0`, and again on the code merged with Goose
+  v2026.5 (`3ee980a`).
+- **With Goose v2026.5,** `event_prio` passes on both boards again: one
+  step up beside two busy workers, a median of 10 µs on the S3 and 12 on
+  the WROOM, 15 and 16 at the slowest. Those logs are in `merged/`.
 - **Logs:** [`bench/results/probes/20261204-priority/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261204-priority)
   and the run folders in
   [`bench/results/priority/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/priority).

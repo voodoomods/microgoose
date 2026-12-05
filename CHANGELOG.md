@@ -31,6 +31,10 @@
       board would have to allocate.
     - A worker's copy of the globals still comes from the port, now that
       v2026.5 allocates the desktop's in whole 128-byte cache lines.
+    - An in-order sum whose count is a whole number of blocks, such as
+      `for k in 64 { s += a[k] * b[k]; }`, runs as the compiler writes it.
+      v2026.5 writes such a sum as its blocked loop alone, and the board
+      builds turned that loop off: the sum came out as 0.
     - `os.random_seed()` and the new `os.random_bytes()` take the
       hardware random number generator's entropy on the ESP32s. The H7
       has none to give yet: `random_bytes` returns false there, and

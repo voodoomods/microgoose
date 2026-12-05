@@ -18,3 +18,5 @@ taken on 2026-12-04 at `5b709e0`. In each log the home folder is shown as
   pass there (`@fail wrong 3`, one for each run one step up). What the
   log shows is that the program gets every tick, in order, at both
   levels, and that `task_priority(1)` returns 1.
+- `merged/`: `event_prio` on both ESP32s again, on the code merged with
+  main's Goose v2026.5 (`3ee980a`).
