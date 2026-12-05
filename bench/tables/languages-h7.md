@@ -19,4 +19,8 @@
 | `timer_idle_wake` | 1 | 2.00 | 1.00 | 4.00 | 171 | 169 |
 | `timer_busy_gap` | 1,000 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | `timer_busy_wake` | 4 | 128 | 8.00 | 3.75 | 1,104 | 1,111 |
+| `pin_idle_gap` | 1,003 | — | — | — | — | — |
+| `pin_idle_wake` | 1 | — | — | — | — | — |
+| `pin_busy_gap` | 1,003 | — | — | — | — | — |
+| `pin_busy_wake` | 5 | — | — | — | — | — |
 | `fault_contained` | 87 | — | — | — | — | — |

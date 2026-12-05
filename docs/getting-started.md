@@ -141,6 +141,8 @@ LEDs and a button, then a knob, a dimmer and a servo.
 | `--port COM7` | the ESP32 board's serial port, when MicroGoose finds none or several (see [Choosing the serial port](#choosing-the-serial-port)) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
 | `--worker-reserve 4K` | bytes per data stack of a `thread_spawn` worker; without it, a worker's take `--reserve` too (see [Sizing data stacks](#sizing-data-stacks)) |
+| `--worker-stack 4K` | bytes of native stack for a `thread_spawn` worker; without it, 16 KB (see [A worker's native stack](#a-workers-native-stack)) |
+| `--stack-report` | measure how much of each stack the program uses, and print it when the program ends and at `stack_report()` (see [Measuring stacks](#measuring-stacks)) |
 | `--debug` | Goose's own range and overflow checks on |
 | `--data PATH` | a file or folder the program can read (repeatable; see [Files](#files-and-stdin)) |
 | `--stdin FILE` | what `read_line` and `read_stdin` read |
@@ -246,3 +248,68 @@ size is a multiple of 4K on the ESP32s and of 32 bytes on the H7. On a
 board with no PSRAM this is what decides how many workers fit: on the
 WROOM-32, four workers with 16 KB data stacks take 130 KB, and with 4 KB
 ones 82 KB.
+
+### A worker's native stack
+
+Beside its data stacks, each worker has a native stack: where the
+compiled code keeps its calls. It is 16 KB unless `--worker-stack` gives
+another size, at least 2K:
+
+```bash
+microgoose run main.goose --worker-reserve 4K --worker-stack 4K
+```
+
+On the WROOM-32 a waiting worker with 4 KB data stacks holds 21 KB as
+built and 9 KB with `--worker-stack 4K`, so 19 fit where 8 did.
+
+How much a worker needs depends on what it calls, not on its data. On the
+ESP32s a worker that does nothing used 0.7 to 0.9 KB of it, one that
+builds a text and prints it 1.1 to 1.3 KB, and one that writes a file and
+reads it back 2.6 to 2.8 KB.
+[Measure it](#measuring-stacks) with the stack at its 16 KB, then choose
+a size with room to spare: a worker that runs past its native stack
+overwrites whatever lies below it. On the STM32H7 that faults at once,
+with `native call stack overflow`. On the ESP32s nothing stops it. In one
+test a worker that needed 2.8 KB of a 2 KB stack wrote over the main
+program's data and the program carried on. More often the board crashes
+on what was overwritten, and MicroGoose then says what it found:
+
+```text
+goose runtime error: native call stack overflow, most likely (a worker had 128 bytes of its native stack untouched when the board crashed; raise --worker-stack)
+```
+
+### Measuring stacks
+
+`--stack-report` builds a program that measures its own stacks. It prints
+the report when the program ends, and wherever the program calls
+`stack_report()`, which is how a program that never ends gets one:
+
+```text
+[microgoose] stack report: bytes used, of bytes reserved
+[microgoose]   main: native stack 1464 of 24576; data stacks 66 83 149 0 0 of 16384 each
+[microgoose]   workers: 5 started; in those that ended, native stack at most 2836 of 16384, a data stack at most 670 of 16384
+```
+
+- **main** is the main program: its native stack, and each of its data
+  stacks in the order the compiler numbered them.
+- **workers** has the fullest native stack and the fullest data stack
+  among the workers that have ended. A worker still running isn't counted
+  yet.
+
+Read `--reserve` off the largest of main's data stacks,
+`--worker-reserve` off the workers' data stack and `--worker-stack` off
+their native stack, each with room to spare: the report is what one run
+used, and another run can take a path that uses more.
+
+A native stack's figure is where its untouched bytes begin, and a call
+doesn't touch every byte it takes. So a figure near the stack's size
+can't be trusted, and the report says so: `(too close to tell: it may
+have run past the end)`. Measure with a stack that is large enough, the
+16 KB a worker has as built, and size from that.
+
+The measuring costs time: every data stack is filled with a pattern when
+it is reserved and read back when it is released, and a worker's native
+stack is read when the worker ends. Build without the option once the
+sizes are chosen. Without it, `stack_report()` prints the main program's
+native stack alone. The Pico 2 W doesn't measure its stacks yet:
+`--stack-report` stops the build there.

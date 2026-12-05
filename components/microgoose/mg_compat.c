@@ -15,6 +15,10 @@
        the first write past the end of a data stack traps immediately;
      - mg_check_guards() re-verifies every canary (called periodically and
        when a program ends), catching overflows the watchpoints didn't cover.
+
+   A program built with --stack-report has each data stack filled with a
+   pattern when it is reserved, so how far it was written can be read back:
+   mg_stack_report_print() prints that, and each native stack's fullest.
 */
 #include <errno.h>
 #include <pthread.h>
@@ -45,6 +49,8 @@ typedef struct {
     size_t usable;
     int wp;            /* watchpoint number, or -1 */
     int core;
+    TaskHandle_t owner;    /* the task that reserved it: the main program's, or a worker's */
+    uint8_t aligned;       /* an aligned allocation of its own, not a block (mg_block) */
 } mg_guard_t;
 
 static mg_guard_t s_guards[MG_MAX_GUARDS];
@@ -103,13 +109,173 @@ static int in_pool(const void *p) {
     return s_pool && (const uint8_t *)p >= s_pool && (const uint8_t *)p < s_pool + s_pool_size;
 }
 
-static uint8_t *mg_alloc_internal(size_t want) {
+/* ---- the stack report (microgoose --stack-report) ---------------------------
+   The program's C says whether it was built with the option. With it, a
+   data stack costs a fill when it is reserved and a read when it is
+   released, and a worker's native stack a read when the worker ends (as
+   long as the part it never used: about 250 us for 16 KB), so it is off
+   unless asked for. Native stacks need no fill: FreeRTOS fills each task's
+   stack when it creates it. Without the option the report has the main
+   program's native stack alone. */
+#define MG_FILL 0xC3u
+/* A native stack's use is where its untouched bytes begin, and a call's
+   frame doesn't touch every byte it takes: a stack read as nearly full may
+   have been run past. A 2 KB worker that needed 2.8 KB read as 1,908 of
+   2,048 and didn't crash. So a reading this close to the size says so. */
+#define MG_NATIVE_NEAR 256
+#define MG_NATIVE_NEAR_SAYS " (too close to tell: it may have run past the end)"
+extern const unsigned char mg_stack_report_on;
+extern const unsigned long long mg_worker_stack;      /* --worker-stack, or 0 */
+static TaskHandle_t s_main_task;
+static uint32_t s_wrk_started, s_wrk_ended;
+static uint32_t s_wrk_data_max, s_wrk_data_size, s_wrk_native_max;
+
+void mg_stack_report_main(void *task) { s_main_task = (TaskHandle_t)task; }
+
+static uint32_t mg_native_size(int worker) {
+    if (!worker) return CONFIG_MICROGOOSE_TASK_STACK;
+    return mg_worker_stack ? (uint32_t)mg_worker_stack : CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT;
+}
+
+/* How far a data stack was written: it grows up from its base. */
+static uint32_t mg_data_written(const uint8_t *base, size_t usable) {
+    size_t n = usable;
+    while (n && base[n - 1] == MG_FILL) n--;
+    return (uint32_t)n;
+}
+
+/* A worker's data stack as it is released, on the worker's own thread. */
+static void mg_report_release(const mg_guard_t *g) {
+    if (!mg_stack_report_on || g->owner == s_main_task) return;
+    uint32_t written = mg_data_written(g->base, g->usable);
+    taskENTER_CRITICAL(&s_lock);
+    if (written > s_wrk_data_max) s_wrk_data_max = written;
+    if (g->usable > s_wrk_data_size) s_wrk_data_size = (uint32_t)g->usable;
+    taskEXIT_CRITICAL(&s_lock);
+}
+
+/* A worker's native stack as the worker ends. Not every worker has a data
+   stack to release, so with the report on a worker's thread starts here,
+   and comes back here when its own function returns. */
+typedef struct { void *(*fn)(void *); void *arg; } mg_start_t;
+static void *mg_report_worker(void *p) {
+    mg_start_t st = *(mg_start_t *)p;
+    free(p);
+    void *r = st.fn(st.arg);
+    uint32_t left = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+    uint32_t size = mg_native_size(1), used = left < size ? size - left : size;
+    taskENTER_CRITICAL(&s_lock);
+    if (used > s_wrk_native_max) s_wrk_native_max = used;
+    s_wrk_ended++;
+    taskEXIT_CRITICAL(&s_lock);
+    return r;
+}
+
+void mg_stack_report_print(void) {
+    if (!s_main_task) return;
+    uint32_t msize = mg_native_size(0), mleft = (uint32_t)uxTaskGetStackHighWaterMark(s_main_task);
+    printf("[microgoose] stack report: bytes used, of bytes reserved\n");
+    printf("[microgoose]   main: native stack %u of %u", (unsigned)(msize - mleft), (unsigned)msize);
+    if (mleft < MG_NATIVE_NEAR) fputs(MG_NATIVE_NEAR_SAYS, stdout);
+    taskENTER_CRITICAL(&s_lock);
+    uint32_t started = s_wrk_started, ended = s_wrk_ended, native = s_wrk_native_max;
+    uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
+    taskEXIT_CRITICAL(&s_lock);
+    if (mg_stack_report_on) {
+        /* The main program's data stacks last as long as it does, so each is
+           read outside the lock: the k-th of its entries is found again
+           each time, with no copy of the table to keep. A worker's are
+           counted when it releases them. */
+        uint32_t size = 0;
+        printf("; data stacks");
+        for (int k = 0;; k++) {
+            const uint8_t *base = NULL;
+            size_t usable = 0;
+            taskENTER_CRITICAL(&s_lock);
+            for (int i = 0, seen = 0; i < s_nguards; i++) {
+                if (s_guards[i].owner != s_main_task || seen++ != k) continue;
+                base = s_guards[i].base;
+                usable = s_guards[i].usable;
+                break;
+            }
+            taskEXIT_CRITICAL(&s_lock);
+            if (!base) break;
+            printf(" %u", (unsigned)mg_data_written(base, usable));
+            if (usable > size) size = (uint32_t)usable;
+        }
+        printf(" of %u each\n", (unsigned)size);
+    } else {
+        printf("\n");
+    }
+    if (started) {
+        printf("[microgoose]   workers: %u started", (unsigned)started);
+        if (ended) {
+            printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
+                   (unsigned)mg_native_size(1));
+            if (native + MG_NATIVE_NEAR > mg_native_size(1)) fputs(MG_NATIVE_NEAR_SAYS, stdout);
+            if (mg_stack_report_on && dsize)
+                printf(", a data stack at most %u of %u", (unsigned)data, (unsigned)dsize);
+        }
+        printf("\n");
+    }
+    if (!mg_stack_report_on)
+        printf("[microgoose]   workers and data stacks aren't measured: build with --stack-report\n");
+    fflush(stdout);
+}
+
+/* A worker's data stack: a block whose hole can hold the next data stack
+   of its size.
+
+   An aligned allocation asks ESP-IDF's heap (TLSF) for the size plus the
+   alignment and a block header, then gives the extra back. The hole it
+   leaves is the size alone, and the same call doesn't fit it. And the heap
+   looks for a free block in the size class at or above the request's:
+   above 256 bytes there are 32 classes to each power of two, and a plain
+   allocation is given a block of the class's size. A 4 KB data stack
+   (4,160 bytes, aligned to 64) left a hole that the next 4 KB data stack
+   couldn't take. With the heap nearly full that ended the program: 13 to
+   19 workers on a WROOM, all ended and taken again at once, were refused
+   their data stacks with 14 to 29 KB free in holes of that size
+   (tests/stress/low_heap.goose, built with --worker-stack).
+
+   So a worker's stack is a plain block, with the stack placed at a 64-byte
+   boundary inside it and the block's own address in the word below the
+   stack, where munmap finds it. The heap gives it the class's size: 192
+   bytes more than the aligned call kept for a 4 KB stack, 448 for a 16 KB
+   one. The main program's stacks last as long as it does and leave no
+   hole to fill, so they stay aligned allocations (mmap), which take only
+   what they need. */
+#define MG_RAW_BYTES (MG_GUARD_BYTES + sizeof(void *))    /* room to align, and for that word */
+static size_t mg_block_size(size_t want) {
+    size_t n = want + MG_RAW_BYTES, step = 1;
+    while ((step << 6) <= n) step <<= 1;        /* a 32nd of the power of two at or below n */
+    return (n + step - 1) & ~(step - 1);
+}
+static uint8_t *mg_block(size_t want, uint32_t caps) {
+    uint8_t *raw = heap_caps_malloc(want + MG_RAW_BYTES, caps);
+    if (!raw) return NULL;
+    uint8_t *p = (uint8_t *)(((uintptr_t)raw + sizeof(void *) + MG_GUARD_BYTES - 1)
+                             & ~(uintptr_t)(MG_GUARD_BYTES - 1));
+    ((void **)p)[-1] = raw;
+    return p;
+}
+static void mg_block_free(void *p) { heap_caps_free(((void **)p)[-1]); }
+
+/* `plain`: a block as above, for a stack that will be released while the
+   program runs. */
+static uint8_t *mg_alloc_internal(size_t want, int plain) {
 #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+    if (plain) {
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
+            >= mg_block_size(want) + mg_internal_keep())
+            return mg_block(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        return NULL;
+    }
     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want &&
         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= want + mg_internal_keep())
         return heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 #endif
-    (void)want;
+    (void)want; (void)plain;
     return NULL;
 }
 
@@ -139,17 +305,18 @@ static volatile unsigned s_stack_waits;
 
 unsigned mg_stack_waits(void) { return s_stack_waits; }
 
-static uint8_t *mg_alloc(size_t want) {
+static uint8_t *mg_alloc(size_t want, int plain) {
     size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
     if (s_pool && s_pool_used + rounded <= s_pool_size) {
         uint8_t *p = s_pool + s_pool_used;
         s_pool_used += rounded;
         return p;
     }
-    uint8_t *p = mg_alloc_internal(want);
+    uint8_t *p = mg_alloc_internal(want, plain);
     if (p) return p;
 #if CONFIG_SPIRAM
-    p = heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    p = plain ? mg_block(want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+              : heap_caps_aligned_alloc(MG_GUARD_BYTES, want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (p) return p;
 #endif
     /* Refused, and a refused data stack ends the program. The workers that
@@ -162,7 +329,7 @@ static uint8_t *mg_alloc(size_t want) {
     s_stack_waits++;
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
-        p = mg_alloc_internal(want);
+        p = mg_alloc_internal(want, plain);
     }
     return p;
 }
@@ -180,6 +347,14 @@ static uint8_t *mg_alloc(size_t want) {
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    if (mg_stack_report_on && s_main_task) {    /* the program's threads: see mg_report_worker */
+        mg_start_t *st = malloc(sizeof *st);
+        if (st) {
+            *st = (mg_start_t){ fn, arg };
+            fn = mg_report_worker;
+            arg = st;
+        }
+    }
     int r = __real_pthread_create(t, attr, fn, arg);
     if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
         s_stack_waits++;
@@ -188,6 +363,8 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
             r = __real_pthread_create(t, attr, fn, arg);
         }
     }
+    if (!r && s_main_task) s_wrk_started++;     /* for the stack report; the program's threads only */
+    if (r && fn == mg_report_worker) free(arg);
     return r;
 }
 
@@ -200,13 +377,26 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
        the usable part plus the guard zone; the runtime then calls
        mprotect(p + usable, gap). */
     size_t want = len;
-    uint8_t *p = mg_alloc(want);
+    /* The main program's stacks are aligned allocations while the table
+       below has a slot to say so when one is released; any other stack is
+       a block (mg_block). */
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    int plain = me != s_main_task || s_nguards >= MG_MAX_GUARDS;
+    uint8_t *p = mg_alloc(want, plain);
     if (!p) { errno = ENOMEM; return MAP_FAILED; }
+    int aligned = !plain && !in_pool(p);
     taskENTER_CRITICAL(&s_lock);
-    if (s_nguards < MG_MAX_GUARDS) {
-        mg_guard_t *g = &s_guards[s_nguards++];
-        g->base = p; g->guard = NULL; g->usable = len; g->wp = -1; g->core = -1;
+    mg_guard_t *g = s_nguards < MG_MAX_GUARDS ? &s_guards[s_nguards++] : NULL;
+    if (g) *g = (mg_guard_t){ .base = p, .usable = len, .wp = -1, .core = -1, .owner = me,
+                              .aligned = (uint8_t)aligned };
+    taskEXIT_CRITICAL(&s_lock);
+    if (!g && aligned) {            /* the table filled meanwhile: a block in its place */
+        heap_caps_free(p);
+        p = mg_alloc(want, 1);
+        if (!p) { errno = ENOMEM; return MAP_FAILED; }
     }
+    if (mg_stack_report_on) memset(p, MG_FILL, want);
+    taskENTER_CRITICAL(&s_lock);
     s_bytes_reserved += want;
     taskEXIT_CRITICAL(&s_lock);
     return p;
@@ -273,7 +463,10 @@ int munmap(void *addr, size_t len) {
         esp_cpu_clear_watchpoint(copy.wp);
         s_wp_used[copy.core][copy.wp] = 0;
     }
-    if (!in_pool(addr)) heap_caps_free(addr);   /* pool regions live as long as the program */
+    if (copy.base) mg_report_release(&copy);
+    if (in_pool(addr)) return 0;                /* pool regions live as long as the program */
+    if (copy.aligned) heap_caps_free(addr);
+    else mg_block_free(addr);
     return 0;
 }
 

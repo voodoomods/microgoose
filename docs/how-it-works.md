@@ -47,7 +47,9 @@ MCUs have kilobytes of RAM and, mostly, no MMU. So MicroGoose:
 - **lets a worker's stacks have their own size.** A board commits every
   byte it reserves, so a program whose main stacks need 16 KB would pay
   16 KB for each stack of each `thread_spawn` worker too. `--worker-reserve`
-  sets what those reserve;
+  sets what those reserve, and `--worker-stack` the size of a worker's
+  native stack. On the ESP32s a worker's data stack is a block the heap
+  can give to the next worker's data stack once it is freed;
 - **guards the end of each stack** with what the chip has:
 
 | | First stacks | The rest |

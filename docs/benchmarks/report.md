@@ -61,6 +61,11 @@ worker, the same work on 1, 2 and 4 workers, a 1 ms timer with and
 without a busy worker, and a fault contained in a worker. Each run is 5 boots, and each table cell is
 the median of every sample from every boot.
 
+Four more benchmarks were added on 2026-12-04, in Goose and C only: a
+pin's edges, with and without a busy worker
+([Pin edges](#pin-edges)). They were run on their own, so the tables mark
+them †.
+
 Three things to keep in mind when reading a ratio:
 
 - **Equal priorities, not tuned C.** The C reference runs its tasks at
@@ -238,6 +243,34 @@ the run with 4 KB worker stacks.
   MicroGoose by a wide margin, the timer wake beside a busy worker, it is
   C at equal priorities.
 
+## Pin edges
+
+Added after the rest, on 2026-12-04, in Goose and C. A pin puts out a
+997 Hz wave and watches its own rising edges, so no wire or second task
+makes them. `pin_idle_wake` and `pin_busy_wake` are the time from an
+edge's timestamp, taken in its interrupt, to the program having the edge.
+The rows are in the tables above, and
+[Methodology](methodology.md#benchmarks) has the definitions.
+
+- **With nothing else running** an edge reaches the program in 10 µs on
+  the S3 and 12 on the WROOM, against C's 8 and 10: 1.25 and 1.20 times
+  C, the same 2 µs as the idle timer wake. On the H7 it takes 1 µs.
+- **Beside a busy worker** it takes 11, 12 and 5 µs. C at equal
+  priorities takes a median of 469.5 µs on the S3 and 598 on the WROOM,
+  with a slowest of 2 ms: its task waits for the time slice, as with the
+  timer. A C programmer would raise that task's priority.
+- **One edge in each boot was late on the S3:** 916 to 918 µs, one of
+  each boot's 1,000 beside a busy worker. An event that finds the worker
+  on the program's core waits for the scheduler's tick, and the port then
+  moves the worker to the idle core, so the ones after it aren't late
+  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)). On the
+  WROOM the slowest of 5,000 took 20 µs.
+- **Not measured:** C on the H7. The debug probe stopped answering after
+  the run's first boot, whose 1,000 edges are in no table. Rust, TinyGo
+  and MicroPython have no pin benchmark. And the time from the edge
+  itself to its interrupt isn't in these figures: the timestamp is taken
+  inside the interrupt.
+
 ## Memory and size
 
 Bytes, from each run's build log and its first boot:
@@ -371,11 +404,56 @@ wrong way. What is still true now:
    back.
 7. The idle timer wake on the ESP32s: 2 µs behind C's.
 
+## Since the report
+
+Three additions were made on 2026-12-04. The sections above stand as they
+were written, but for the pin rows in their tables and
+[Pin edges](#pin-edges).
+
+- **Pin edges are measured,** in Goose and C ([Pin edges](#pin-edges)).
+- **A program can see what its stacks use, and size a worker's native
+  stack** ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)).
+  `--stack-report` prints how far each data stack was written and how
+  much of each native stack was used, which was the fifth limit above.
+  `--worker-stack` sets a worker's native stack, 16 KB until now: on the
+  WROOM a waiting worker with 4 KB data stacks holds 8.8 KB with
+  `--worker-stack 4K` against 21 KB, and 19 fit where 8 did. A worker's
+  data stack takes 192 bytes more than it did at 4 KB, so that the heap
+  can give its memory to the next one.
+- **A thread can run ahead of the workers**
+  ([section 11](optimizations.md#11-events-ahead-of-the-workers)).
+  The last limit above was that with a worker computing on each core an
+  event waits for the scheduler's tick, as in C. `task_priority(1)` in
+  the thread that waits is what a C programmer does about it, and a Goose
+  program can now do it too: a tick or an edge then reaches the program
+  in 10 to 12 µs on the ESP32s with both cores busy, 17 at the slowest,
+  against a median of 0.8 to 1.1 ms. C with its task raised the same way
+  takes 8 to 10 µs.
+- **The suite was run again** on both ESP32s before and after these
+  two, at priority 0 as in the tables above. Nothing is slower. A spawn
+  takes 0.79 of its time on the S3 and 0.90 on the WROOM, because a
+  worker's data stack no longer has the heap walked for it. Those runs
+  are in `bench/results/before/` and `bench/results/dev/`, not in the
+  tables here.
+- **Main moved to Goose v2026.5 the same day.** The runs above were made
+  with v2026.4. On the merged code the stress tests and the conformance
+  samples pass again. One thing in this report changed with it:
+  `matmul_f32` takes 3,870 µs on the S3 and 4,976 on the WROOM, 2.3 to
+  2.5 times its time above, because the compiler now writes that sum in a
+  shape [section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)'s
+  change no longer applies to
+  ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)
+  has the account).
+- **The H7** has none of this measured on the board but the pin edges in
+  Goose: its debug probe stopped answering on 2026-12-04. Sections 10
+  and 11 ran there in the emulator.
+
 ## What this report doesn't cover
 
 - **One board of each kind,** and one toolchain version for each
   implementation. Results lists them.
-- **Interrupt latency from a pin** across the implementations,
+- **Interrupt latency from a pin** in Rust, TinyGo and MicroPython, and
+  in C on the H7 ([Pin edges](#pin-edges)),
   **allocation-heavy and string workloads**, **same-core against
   cross-core queues** as a controlled comparison, and **power**
   ([Methodology](methodology.md#what-this-suite-doesnt-cover-yet)).

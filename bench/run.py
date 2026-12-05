@@ -107,13 +107,14 @@ CONFIG_FILES = {
               "h7": ["ports/stm32h7/platformio.ini", "ports/stm32h7/include/FreeRTOSConfig.h",
                      "ports/stm32h7/freertos.py", "ports/stm32h7/hardfloat.py"]},
     "c": {"s3": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32s3",
-                 "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
+                 "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/esp/src/port_esp.c"],
           "esp32": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32",
-                    "bench/c/bench.c", "bench/c/esp/src/port_esp.c"],
+                    "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/esp/src/port_esp.c"],
           "h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
-                 "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
+                 "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/h7/src/port_h7.c"]},
     "c-fpu": {"h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
-                     "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/h7/src/port_h7.c"]},
+                     "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/bench_local.h",
+                     "bench/c/h7/src/port_h7.c"]},
     "rust": {"h7": ["bench/rust/h7/Cargo.toml", "bench/rust/h7/Cargo.lock",
                     "bench/rust/h7/.cargo/config.toml", "bench/rust/h7/memory.x",
                     "bench/rust/h7/src/main.rs", "bench/rust/common/src/lib.rs",
@@ -134,7 +135,7 @@ for _impl in ("micropython", "micropython-native"):
     CONFIG_FILES[_impl] = {
         t: [f"build/micropython/{_impl}-{t}/{f}" for f in ("main.py", "manifest.py", "sdkconfig")]
         + (["bench/micropython/rtt.py", *MPY_BOARD_H7] if t == "h7" else []) for t in ("s3", "esp32", "h7")}
-ONLY = ("compute", "threads", "scaling", "timers", "faults")
+ONLY = ("compute", "threads", "scaling", "timers", "pins", "events", "faults")   # events: timers and pins
 
 _HOME = Path.home()
 # as Windows, Python and WSL (/mnt/c/...) write it
@@ -154,14 +155,17 @@ def scrub(text: str) -> str:
 LINE = re.compile(r"^@(meta|v|check|heap|done)\b ?(.*)$")
 # What a boot is counted against. The console doesn't say how many samples
 # are coming, so the harness has to know: each benchmark's count, from the
-# suite's parameters (REPS, PING_ROUNDS * 5, SPAWN_N, TIMER_TICKS and FAULT_N
+# suite's parameters (REPS, PING_ROUNDS * 5, SPAWN_N, TIMER_TICKS, PIN_EDGES and FAULT_N
 # in bench/goose/bench.goose, the same in every implementation; a test holds
 # this table to that file), the one unit, and the values a line holds.
 TIMERS = ("timer_idle_gap", "timer_idle_wake", "timer_busy_gap", "timer_busy_wake")
+PINS = ("pin_idle_gap", "pin_idle_wake", "pin_busy_gap", "pin_busy_wake")
+EVENTS = TIMERS + PINS      # a missed event is counted in the check, not sampled
 COUNTS = {**dict.fromkeys(("clock_1000", "crc32", "heapsort", "mandel_f64", "mandel_f32",
                            "matmul_f32", "queue_2000", "scale_1w", "scale_2w", "scale_4w",
                            "scale_main"), 15),
           "pingpong": 1000, "spawn_wait": 50, **dict.fromkeys(TIMERS, 1000),
+          **dict.fromkeys(PINS, 1000),
           "fault_contained": 20}
 UNITS = ("us",)
 PER_LINE = 20
@@ -263,15 +267,38 @@ def board_usb(target: str) -> dict:
     return {"port": port}
 
 
-def goose_source(out: Path, only: str) -> Path:
+def goose_source(out: Path, only: str, prio_up: int = 0, busy: int = 1) -> Path:
     """The Goose source as built, kept with the results: bench.goose, with
-    its ONLY line set for --only."""
+    its ONLY, PRIO_UP and BUSY lines set for --only, --prio-up and --busy."""
     s = IMPLS["goose"]["source"].read_text(encoding="utf-8")
-    line = 'let ONLY = "";'
-    assert s.count(line) == 1, "bench.goose must have exactly one ONLY line"
+    for line, new in (('let ONLY = "";', f'let ONLY = "{only}";'),
+                      ("let PRIO_UP = 0;", f"let PRIO_UP = {prio_up};"),
+                      ("let BUSY = 1;", f"let BUSY = {busy};")):
+        assert s.count(line) == 1, f"bench.goose must have exactly one `{line}` line"
+        s = s.replace(line, new)
     dst = out / "bench.goose"
-    dst.write_text(s.replace(line, f'let ONLY = "{only}";'), encoding="utf-8", newline="")
+    dst.write_text(s, encoding="utf-8", newline="")
     return dst
+
+
+C_LOCAL = ROOT / "bench/c/bench_local.h"
+
+
+def c_local(only: str, prio_up: int = 0, busy: int = 1) -> None:
+    """What one run sets for the C suite, in a header bench.c includes when
+    it is there (git ignores it): --only's group, --prio-up and --busy.
+    Written only when it changes, so a build that changes nothing compiles
+    nothing."""
+    lines = ["/* Written by bench/run.py for one run. */"]
+    if only:
+        lines.append(f"#define BENCH_ONLY {only}")
+    if prio_up:
+        lines.append(f"#define BENCH_PRIO_UP {prio_up}")
+    if busy != 1:
+        lines.append(f"#define BENCH_BUSY {busy}")
+    text = "\n".join(lines) + "\n"
+    if not C_LOCAL.exists() or C_LOCAL.read_text(encoding="utf-8") != text:
+        C_LOCAL.write_text(text, encoding="utf-8", newline="\n")
 
 
 def cargo_run(proj: Path, script: str) -> subprocess.CompletedProcess:
@@ -478,8 +505,11 @@ def micropython_build(impl: str, target: str) -> tuple[subprocess.CompletedProce
 
 
 def build(impl: str, target: str, reserve: int, src: Path | None = None,
-          out: Path | None = None, worker_reserve: int = 0) -> tuple[Path, str, Path]:
-    """Builds; returns the ELF, the build log and the project directory."""
+          out: Path | None = None, worker_reserve: int = 0, only: str = "",
+          worker_stack: int = 0, prio_up: int = 0, busy: int = 1) -> tuple[Path, str, Path]:
+    """Builds; returns the ELF, the build log and the project directory.
+    `only` is for C, whose suite takes its group as a definition (BENCH_ONLY)
+    in a header this writes; Goose's is in `src`."""
     if impl == "rust":
         proj = IMPLS[impl]["project"][target]
         r, elf = cargo_build(target)
@@ -491,12 +521,15 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None,
         r, elf = micropython_build(impl, target)
     elif impl == "goose":
         mg.ensure_goose()
-        mg.emit(src, reserve, False, target, worker_reserve=worker_reserve)
+        mg.emit(src, reserve, False, target, worker_reserve=worker_reserve,
+                worker_stack=worker_stack)
         r = mg.pio(target, capture=True)
         proj, elf = mg.TARGETS[target]["project"], mg.elf(target)
     else:
         proj = IMPLS[impl]["project"][target]
         env = IMPLS[impl]["env"][target]
+        if impl.startswith("c"):
+            c_local(only, prio_up, busy)
         r = subprocess.run([sys.executable, "-m", "platformio", "run", "-d", str(proj), "-e", env],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         elf = proj / ".pio/build" / env / "firmware.elf"
@@ -595,14 +628,14 @@ def parse(raw: str) -> dict:
             out["damage"].append(f"line {no}: not a line the suite prints: "
                                  f"{text if len(text) <= 60 else text[:60] + '...'}")
     for name, want in COUNTS.items():
-        # the timers' check is under the timer's name: timer_idle for timer_idle_gap
-        group = name.rsplit("_", 1)[0] if name in TIMERS else name
+        # the timers' and pins' check is under the run's name: timer_idle for timer_idle_gap
+        group = name.rsplit("_", 1)[0] if name in EVENTS else name
         check, got = out["check"].get(group), len(out["samples"].get(name, []))
         if check is None and not got:
             continue
         if check is None:
             out["damage"].append(f"{name}: no @check line")
-        least = max(0, want - int(check)) if name in TIMERS and (check or "").isdigit() else want
+        least = max(0, want - int(check)) if name in EVENTS and (check or "").isdigit() else want
         if got < least:
             out["damage"].append(f"{name}: {got} samples, {least - got} short of {least}")
         elif got > want:
@@ -620,17 +653,28 @@ def main():
     ap.add_argument("--reserve", default="16K", help="Goose data stacks (as mg build)")
     ap.add_argument("--worker-reserve", default="",
                     help="Goose workers' data stacks (as mg build; default: as --reserve)")
+    ap.add_argument("--worker-stack", default="",
+                    help="Goose workers' native stacks (as mg build; default: the board's 16K)")
     ap.add_argument("--label", default="", help="appended to the run id")
     ap.add_argument("--only", choices=ONLY, default="",
-                    help="one group of benchmarks (Goose only): for boards short of memory")
+                    help="one group of benchmarks (Goose and C): for boards short of memory, "
+                    "and for a group newer than an implementation's full run")
+    ap.add_argument("--prio-up", type=int, default=0, choices=range(0, 4),
+                    help="the main program's priority, in steps above its workers' (Goose and C)")
+    ap.add_argument("--busy", type=int, default=1, choices=range(1, 5),
+                    help="how many workers spin beside timer_busy and pin_busy (Goose and C)")
     ap.add_argument("--no-build", action="store_true", help="reuse the last build")
     ap.add_argument("--dir", default="", help="a folder under bench/results for runs that aren't "
                     "part of the published tables (experiments); the report reads only the top level")
     a = ap.parse_args()
     if a.impl != "goose" and a.target not in IMPLS[a.impl]["project"]:
         sys.exit(f"--impl {a.impl} has no build for --target {a.target}")
-    if a.only and a.impl != "goose":
-        sys.exit("--only is for the Goose implementation")
+    if a.only and a.impl not in ("goose", "c", "c-fpu"):
+        sys.exit("--only is for the Goose and C implementations")
+    if (a.prio_up or a.busy != 1) and a.impl not in ("goose", "c", "c-fpu"):
+        sys.exit("--prio-up and --busy are for the Goose and C implementations")
+    if (a.prio_up or a.busy != 1) and not a.dir:
+        sys.exit("--prio-up and --busy runs aren't part of the published tables: give them a --dir")
     if a.only and not a.label:
         a.label = a.only
     if a.seconds is None:
@@ -656,9 +700,11 @@ def main():
         elif a.impl.startswith("micropython"):
             elf = ROOT / "build/micropython" / f"{a.impl}-{a.target}" / "firmware.elf"
     else:
-        src = goose_source(out, a.only) if a.impl == "goose" else None
+        src = goose_source(out, a.only, a.prio_up, a.busy) if a.impl == "goose" else None
         elf, log, proj = build(a.impl, a.target, mg.parse_size(a.reserve), src, out,
-                               mg.parse_size(a.worker_reserve) if a.worker_reserve else 0)
+                               mg.parse_size(a.worker_reserve) if a.worker_reserve else 0, a.only,
+                               mg.parse_size(a.worker_stack) if a.worker_stack else 0,
+                               a.prio_up, a.busy)
     (out / "build.log").write_text(scrub(log), encoding="utf-8")
     sizes = {k.lower(): {"used": int(u), "of": int(t)} for k, u, t in SIZE.findall(log)}
 
@@ -670,7 +716,9 @@ def main():
         "microgoose": MG_VERSION, "goose": GOOSE_VERSION if a.impl == "goose" else None,
         "reserve": a.reserve if a.impl == "goose" else None,
         "worker_reserve": (a.worker_reserve or None) if a.impl == "goose" else None,
+        "worker_stack": (a.worker_stack or None) if a.impl == "goose" else None,
         "only": a.only or None,
+        "prio_up": a.prio_up, "busy": a.busy,
         "elf": {"path": elf.relative_to(ROOT).as_posix(),
                 "sha256": hashlib.sha256(elf.read_bytes()).hexdigest(),
                 "toolchain": toolchain_strings(elf)},

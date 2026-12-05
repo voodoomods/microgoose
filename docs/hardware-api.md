@@ -447,6 +447,47 @@ late and the ones after it aren't. With both cores busy, every event
 waits for the tick. The measurements are in
 [Optimizations, section 8](benchmarks/optimizations.md#8-timer-wake-ups-on-the-esp32s).
 
+### Events ahead of the workers
+
+Every thread of a program starts at one priority, so a thread that waits
+for an event takes turns with the workers that are computing. A thread
+that must answer each event as it comes says so:
+
+```goose
+task_priority(1);                     // this thread now runs ahead of the workers
+let tick = timer_every(1000);
+while true {
+    let src = event_wait(-1);         // back here within microseconds of the event
+    ...                               // handle it, then wait again
+}
+```
+
+`task_priority(up)` puts the calling thread `up` steps above the priority
+threads start at, and `task_priority(0)` puts it back. It returns the
+level it set: at most 3 on the ESP32s and 1 on the STM32H7. The Pico 2 W
+doesn't have it yet, and returns 0. Any thread can call it, the main
+program or a worker.
+
+A thread one step up takes its core the moment an event's interrupt wakes
+it. With a worker computing on each core of an ESP32, a timer's tick or
+a pin's edge then reaches the program in 10 to 12 µs, 17 at the slowest,
+where at 0 it takes a median of 0.8 to 1.1 ms. C with its waiting task
+raised the same way takes 8 to 10 µs
+([Optimizations, section 11](benchmarks/optimizations.md#11-events-ahead-of-the-workers)).
+
+What it costs is the workers' time: while the raised thread runs, a
+worker on its core waits, for as long as it runs. So raise the thread
+that waits for events and does little with each one, and leave long
+computing at 0. Two threads at the same raised level take turns with each
+other, like any two threads of one priority. A raised thread that waits
+for a lock a worker holds, a queue's or the console's, waits for that
+worker like any other thread.
+
+On the STM32H7 a waiting thread already has its event at once, at 0 too.
+There the step decides what happens after: at 0 the thread takes turns
+with the workers again from the scheduler's next tick, and one step up it
+keeps the chip until it next waits.
+
 ## Sensors and system
 
 | Function | Returns | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
@@ -456,6 +497,15 @@ waits for the tick. The measurements are in
 | `free_heap()` | `i32` | bytes | bytes | bytes | bytes |
 | `cpu_mhz()` | `i32` | 240 | 240 | 400 | 150 |
 | `core_id()` | `i32` | 0 or 1 | 0 or 1 | 0 | 0 |
+| `task_priority(up: i32)` | `i32`: the level set | 0 to 3 | 0 to 3 | 0 or 1 | 0: not yet |
+| `stack_report()` | nothing | prints | prints | prints | says it can't yet |
+
+`task_priority` sets the calling thread's priority, in steps above the one
+every thread starts at: see [Events ahead of the workers](#events-ahead-of-the-workers).
+`stack_report` prints how much of each stack the program has used so far.
+A program built with `--stack-report` measures its data stacks and its
+workers' stacks for it
+([Measuring stacks](getting-started.md#measuring-stacks)).
 
 ## Adding a binding
 

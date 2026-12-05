@@ -26,13 +26,17 @@ Drawn from the same runs by `bench/charts.py`; the tables below hold every figur
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
 |---|---|---|---|---|---|
 | `goose` [20261202T155507Z-s3-goose-c704e27](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T155507Z-s3-goose-c704e27) | `c704e27` | 5 | yes | 261,607 / 60,156 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
+| `goose`, only pins † [20261204T194011Z-s3-goose-4746101-pins](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261204T194011Z-s3-goose-4746101-pins) | `4746101` | 5 | yes | — | — |
 | `goose @ perf-baseline` [20261129T203433Z-s3-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203433Z-s3-goose-d9d2275) | `d9d2275` | 5 | yes | 251,243 / 59,792 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
 | `c` [20261129T203932Z-s3-c-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203932Z-s3-c-d9d2275) | `d9d2275` | 5 | yes | 186,919 / 77,616 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 8.4.0 (crosstool-NG esp-2021r1) |
+| `c`, only pins † [20261204T195322Z-s3-c-4746101-pins](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261204T195322Z-s3-c-4746101-pins) | `4746101` | 5 | yes | — | — |
 | `micropython` [20261130T005609Z-s3-micropython-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T005609Z-s3-micropython-ea0bed6) | `ea0bed6` | 5 | yes | 1,727,627 / 53,164 B | MicroPython 1.29.0, GCC 14.2.0 (crosstool-NG esp-14.2.0_20251107), GCC 11.2.0 (crosstool-NG esp-2022r1), GCC 8.4.0 (crosstool-NG esp-2021r1), GCC 5.2.0 (crosstool-NG crosstool-ng-1.22.0-102-g8fa0e44) |
 | `micropython-native` [20261130T014656Z-s3-micropython-native-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T014656Z-s3-micropython-native-ea0bed6) | `ea0bed6` | 5 | yes | 1,729,859 / 53,164 B | MicroPython 1.29.0, GCC 14.2.0 (crosstool-NG esp-14.2.0_20251107), GCC 11.2.0 (crosstool-NG esp-2022r1), GCC 8.4.0 (crosstool-NG esp-2021r1), GCC 5.2.0 (crosstool-NG crosstool-ng-1.22.0-102-g8fa0e44) |
 | `rust` [20261129T225314Z-s3-rust-ba8db73](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T225314Z-s3-rust-ba8db73) | `ba8db73` | 5 | yes | 102,397 / 115,560 B | rustc 1.97.0-nightly |
 | `tinygo` [20261130T001255Z-s3-tinygo-06500d6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T001255Z-s3-tinygo-06500d6) | `06500d6` | 5 | yes | 82,876 / 78,400 B | TinyGo 0.44.0, clang 22.1.4 |
 | `tinygo-cores` [20261130T000101Z-s3-tinygo-cores-06500d6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T000101Z-s3-tinygo-cores-06500d6) | `06500d6` | 5 | yes | 92,016 / 78,564 B | TinyGo 0.44.0, clang 22.1.4 |
+
+† measured in a run of that group alone, on fresh boots, because the full run didn't get that far on this board, or was made before the group was added.
 
 | benchmark | unit | goose median | goose @ perf-baseline median | c median | micropython median | micropython-native median | rust median | tinygo median | tinygo-cores median | goose ÷ c | goose @ perf-baseline ÷ c | micropython ÷ c | micropython-native ÷ c | rust ÷ c | tinygo ÷ c | tinygo-cores ÷ c | goose ÷ perf-baseline |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -53,6 +57,10 @@ Drawn from the same runs by `bench/charts.py`; the tables below hold every figur
 | timer_idle_wake | us | 10 (p99 14, max 14) | 13 (p99 13, max 13) | 8 (p99 8, max 8) | 497 (p99 651, max 791) | 491 (p99 647, max 1,706) | 8 (p99 8, max 14) | 91,467 (p99 99,821, max 99,995) | 13 (p99 13, max 13) | 1.25 | 1.62 | 62.12 | 61.38 | 1.00 | 11433.38 | 1.62 | 0.77 |
 | timer_busy_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,002) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 12,000, max 12,997) | 1,000 (p99 13,000, max 13,003) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | no samples (check 1010) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | — | 1.00 |
 | timer_busy_wake | us | 10 (p99 13, max 13) | 147 (p99 1,554, max 1,554) | 1,385.5 (p99 1,884, max 1,885) | 8,048 (p99 15,865, max 15,967) | 7,954.5 (p99 15,855, max 16,003) | 261 (p99 345, max 349) | 68 (p99 129, max 131) | no samples (check 1010) | 0.01 | 0.11 | 5.81 | 5.74 | 0.19 | 0.05 | — | 0.07 |
+| pin_idle_gap | us | 1,003 (p99 1,004, max 1,006) † | not run | 1,003 (p99 1,004, max 1,004) † | not run | not run | not run | not run | not run | 1.00 | — | — | — | — | — | — | — |
+| pin_idle_wake | us | 10 (p99 13, max 15) † | not run | 8 (p99 11, max 13) † | not run | not run | not run | not run | not run | 1.25 | — | — | — | — | — | — | — |
+| pin_busy_gap | us | 1,003 (p99 1,004, max 1,007) † | not run | 1,003 (p99 1,004, max 1,005) † | not run | not run | not run | not run | not run | 1.00 | — | — | — | — | — | — | — |
+| pin_busy_wake | us | 11 (p99 14, max 918) † | not run | 469.5 (p99 1,970, max 1,989) † | not run | not run | not run | not run | not run | 0.02 | — | — | — | — | — | — | — |
 | fault_contained | us | 353.5 (p99 746, max 748) | 1,693 (p99 1,961, max 1,961) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.21 |
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:
@@ -71,18 +79,20 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 |---|---|---|---|---|---|
 | `goose` [20261202T161054Z-esp32-goose-c704e27](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161054Z-esp32-goose-c704e27) | `c704e27` | 5 | **no** | 242,682 / 57,624 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `goose`, only faults † [20261202T161424Z-esp32-goose-c704e27-faults](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161424Z-esp32-goose-c704e27-faults) | `c704e27` | 5 | yes | — | — |
+| `goose`, only pins † [20261204T200606Z-esp32-goose-a1070d9-pins](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261204T200606Z-esp32-goose-a1070d9-pins) | `a1070d9` | 5 | yes | — | — |
 | `goose`, only timers † [20261202T161320Z-esp32-goose-c704e27-timers](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161320Z-esp32-goose-c704e27-timers) | `c704e27` | 5 | yes | — | — |
 | `goose (worker-reserve-4k)` [20261202T161504Z-esp32-goose-c704e27-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T161504Z-esp32-goose-c704e27-worker-reserve-4k) | `c704e27` | 5 | yes | 242,682 / 57,624 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `goose @ perf-baseline` [20261129T204322Z-esp32-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T204322Z-esp32-goose-d9d2275) | `d9d2275` | 5 | **no** | 231,518 / 57,220 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `goose @ perf-baseline`, only faults † [20261129T205714Z-esp32-goose-d9d2275-faults](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T205714Z-esp32-goose-d9d2275-faults) | `d9d2275` | 5 | yes | — | — |
 | `goose @ perf-baseline`, only timers † [20261129T205621Z-esp32-goose-d9d2275-timers](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T205621Z-esp32-goose-d9d2275-timers) | `d9d2275` | 5 | yes | — | — |
 | `c` [20261129T204614Z-esp32-c-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T204614Z-esp32-c-d9d2275) | `d9d2275` | 5 | yes | 172,678 / 75,284 B | GCC 15.2.0 (crosstool-NG esp-15.2.0_20251204), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
+| `c`, only pins † [20261204T195425Z-esp32-c-4746101-pins](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261204T195425Z-esp32-c-4746101-pins) | `4746101` | 5 | yes | — | — |
 | `micropython` [20261130T010614Z-esp32-micropython-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T010614Z-esp32-micropython-ea0bed6) | `ea0bed6` | 5 | yes | 1,735,567 / 58,085 B | MicroPython 1.29.0, GCC 14.2.0 (crosstool-NG esp-14.2.0_20251107), GCC 11.2.0 (crosstool-NG esp-2022r1), GCC 5.2.0 (crosstool-NG crosstool-ng-1.22.0-78-g4b87650), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `micropython-native` [20261130T022958Z-esp32-micropython-native-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T022958Z-esp32-micropython-native-ea0bed6) | `ea0bed6` | 5 | yes | 1,737,795 / 58,085 B | MicroPython 1.29.0, GCC 14.2.0 (crosstool-NG esp-14.2.0_20251107), GCC 11.2.0 (crosstool-NG esp-2022r1), GCC 5.2.0 (crosstool-NG crosstool-ng-1.22.0-78-g4b87650), GCC 4.8.5 (crosstool-NG crosstool-ng-1.22.0-53-g46f160f-dirty) |
 | `rust` [20261129T225708Z-esp32-rust-ba8db73](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T225708Z-esp32-rust-ba8db73) | `ba8db73` | 5 | yes | 87,685 / 115,156 B | rustc 1.97.0-nightly |
 | `tinygo` [20261130T000111Z-esp32-tinygo-06500d6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T000111Z-esp32-tinygo-06500d6) | `06500d6` | 5 | yes | 85,400 / 78,888 B | TinyGo 0.44.0, clang 22.1.4 |
 
-† measured in a run of that group alone, on fresh boots, because the full run didn't get that far on this board.
+† measured in a run of that group alone, on fresh boots, because the full run didn't get that far on this board, or was made before the group was added.
 
 | benchmark | unit | goose median | goose (worker-reserve-4k) median | goose @ perf-baseline median | c median | micropython median | micropython-native median | rust median | tinygo median | goose ÷ c | goose (worker-reserve-4k) ÷ c | goose @ perf-baseline ÷ c | micropython ÷ c | micropython-native ÷ c | rust ÷ c | tinygo ÷ c | goose ÷ perf-baseline |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -103,6 +113,10 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 | timer_idle_wake | us | 12 (p99 12, max 12) † | 12 (p99 12, max 12) | 17 (p99 17, max 17) † | 10 (p99 10, max 10) | 1,349 (p99 2,469, max 4,676) | 1,370 (p99 2,548, max 4,395) | 11 (p99 12, max 18) | 91,467.5 (p99 99,824, max 100,006) | 1.20 | 1.20 | 1.70 | 134.90 | 137.00 | 1.10 | 9146.75 | 0.71 |
 | timer_busy_gap | us | 1,000 (p99 1,000, max 1,001) † | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,002) † | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 39,939, max 41,943) | 1,000 (p99 39,937, max 41,938) | 1,000 (p99 1,001, max 1,004) | 1,000 (p99 1,001, max 1,002) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | timer_busy_wake | us | 12 (p99 12, max 12) † | 12 (p99 19, max 19) | 17 (p99 17, max 18) † | 1,356.5 (p99 1,856, max 1,857) | 7,884 (p99 16,007, max 16,034) | 7,905.5 (p99 15,973, max 16,029) | 288 (p99 381, max 383) | 156 (p99 298, max 299) | 0.01 | 0.01 | 0.01 | 5.81 | 5.83 | 0.21 | 0.12 | 0.71 |
+| pin_idle_gap | us | 1,002 (p99 1,002, max 1,005) † | not run | not run | 1,002 (p99 1,002, max 1,005) † | not run | not run | not run | not run | 1.00 | — | — | — | — | — | — | — |
+| pin_idle_wake | us | 12 (p99 15, max 19) † | not run | not run | 10 (p99 12, max 14) † | not run | not run | not run | not run | 1.20 | — | — | — | — | — | — | — |
+| pin_busy_gap | us | 1,002 (p99 1,002, max 1,006) † | not run | not run | 1,002 (p99 1,002, max 1,006) † | not run | not run | not run | not run | 1.00 | — | — | — | — | — | — | — |
+| pin_busy_wake | us | 12 (p99 15, max 20) † | not run | not run | 598 (p99 1,974, max 1,986) † | not run | not run | not run | not run | 0.02 | — | — | — | — | — | — | — |
 | fault_contained | us | 336 (p99 1,690, max 1,690) † | 328 (p99 676, max 676) | 527 (p99 1,563, max 1,564) † | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.64 |
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:
@@ -120,6 +134,7 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 | run | revision | boots | complete | image (flash / static RAM) | compilers in the ELF |
 |---|---|---|---|---|---|
 | `goose` [20261202T144845Z-h7-goose-f1fc54f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261202T144845Z-h7-goose-f1fc54f) | `f1fc54f` | 5 | yes | 57,328 / 53,768 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
+| `goose`, only pins † [20261204T200714Z-h7-goose-a1070d9-pins](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261204T200714Z-h7-goose-a1070d9-pins) | `a1070d9` | 5 | yes | — | — |
 | `goose @ perf-baseline` [20261129T203433Z-h7-goose-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203433Z-h7-goose-d9d2275) | `d9d2275` | 5 | yes | 60,292 / 53,572 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
 | `c` [20261129T203650Z-h7-c-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203650Z-h7-c-d9d2275) | `d9d2275` | 5 | yes | 22,340 / 63,216 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
 | `c-fpu` [20261129T203904Z-h7-c-fpu-d9d2275](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T203904Z-h7-c-fpu-d9d2275) | `d9d2275` | 5 | yes | 18,492 / 63,216 B | GCC 7.2.1 (GNU Tools for Arm Embedded Processors 7-2017-q4-major) |
@@ -127,6 +142,8 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 | `micropython-native` [20261130T011358Z-h7-micropython-native-ea0bed6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261130T011358Z-h7-micropython-native-ea0bed6) | `ea0bed6` | 5 | yes | 322,348 / 280,368 B | MicroPython 1.29.0, GCC 13.2.1 (15:13.2.rel1-2) |
 | `rust` [20261129T225314Z-h7-rust-ba8db73](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T225314Z-h7-rust-ba8db73) | `ba8db73` | 5 | yes | 46,308 / 95,368 B | rustc 1.100.1 |
 | `tinygo` [20261129T235918Z-h7-tinygo-06500d6](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261129T235918Z-h7-tinygo-06500d6) | `06500d6` | 5 | yes | 83,400 / 80,368 B | TinyGo 0.44.0, clang 22.1.4 |
+
+† measured in a run of that group alone, on fresh boots, because the full run didn't get that far on this board, or was made before the group was added.
 
 | benchmark | unit | goose median | goose @ perf-baseline median | c median | c-fpu median | micropython median | micropython-native median | rust median | tinygo median | goose ÷ c | goose @ perf-baseline ÷ c | c-fpu ÷ c | micropython ÷ c | micropython-native ÷ c | rust ÷ c | tinygo ÷ c | goose ÷ perf-baseline | goose ÷ c-fpu |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -147,6 +164,10 @@ Free heap (bytes, first boot) at the start and after the run's lowest point:
 | timer_idle_wake | us | 1 (p99 1, max 1) | 1 (p99 1, max 1) | 2 (p99 2, max 2) | 2 (p99 3, max 3) | 169 (p99 171, max 655) | 171 (p99 173, max 674) | 1 (p99 1, max 2) | 4 (p99 5, max 5) | 0.50 | 0.50 | 1.00 | 84.50 | 85.50 | 0.50 | 2.00 | 1.00 | 0.50 |
 | timer_busy_gap | us | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,000, max 1,000) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1,000 (p99 1,000, max 1,001) | 1,000 (p99 1,001, max 1,001) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | timer_busy_wake | us | 4 (p99 5, max 5) | 4 (p99 4, max 5) | 663 (p99 965, max 965) | 514 (p99 717, max 717) | 4,444.5 (p99 8,773, max 8,898) | 4,415.5 (p99 8,759, max 8,905) | 32 (p99 42, max 43) | 15 (p99 26, max 27) | 0.01 | 0.01 | 0.78 | 6.70 | 6.66 | 0.05 | 0.02 | 1.00 | 0.01 |
+| pin_idle_gap | us | 1,003 (p99 1,003, max 1,003) † | not run | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | — | — |
+| pin_idle_wake | us | 1 (p99 1, max 2) † | not run | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | — | — |
+| pin_busy_gap | us | 1,003 (p99 1,003, max 1,004) † | not run | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | — | — |
+| pin_busy_wake | us | 5 (p99 5, max 6) † | not run | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | — | — |
 | fault_contained | us | 87 (p99 93, max 93) | 478 (p99 485, max 485) | not run | not run | not run | not run | not run | not run | — | — | — | — | — | — | — | 0.18 | — |
 
 Free heap (bytes, first boot) at the start and after the run's lowest point:

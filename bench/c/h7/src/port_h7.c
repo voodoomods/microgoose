@@ -4,7 +4,8 @@
    port (ports/stm32h7/src/mg_h7.c) sets up the chip: 400 MHz from the
    internal oscillator, both caches on, the RTT console at the start of
    DTCM, newlib's malloc over the rest of RAM, the suite as a task at
-   priority 1 on the DTCM stack, and a timer interrupt at priority 3. */
+   priority 1 on the DTCM stack, and a timer interrupt and a pin's at
+   priority 3. */
 #include <errno.h>
 #include <malloc.h>
 #include <stddef.h>
@@ -156,6 +157,54 @@ void bp_timer_stop(void) {
     TIM5->CR1 = 0;
     TIM5->DIER = 0;
     NVIC_DisableIRQ(TIM5_IRQn);
+}
+
+/* ---- the pin: PB0, TIM3's channel 3 puts the wave out, EXTI0 takes its
+   rising edges at priority 3. EXTI sees the pin's input in every mode. ---- */
+static QueueHandle_t s_edges;
+void EXTI0_IRQHandler(void) {
+    EXTI_D1->PR1 = 1u;
+    int64_t now = bp_now_us();
+    BaseType_t woke = pdFALSE;
+    xQueueSendFromISR(s_edges, &now, &woke);
+    portYIELD_FROM_ISR(woke);
+}
+int bp_pin_wave(uint32_t hz) {
+    if (!hz) { TIM3->CR1 = 0; TIM3->CCER = 0; return 1; }
+    RCC->APB1LENR |= RCC_APB1LENR_TIM3EN;
+    RCC->AHB4ENR |= RCC_AHB4ENR_GPIOBEN;
+    (void)RCC->AHB4ENR;
+    uint32_t period = 1000000u / hz;      /* APB1 timers run at 200 MHz: 1 MHz ticks */
+    TIM3->CR1 = 0;
+    TIM3->PSC = 200 - 1;
+    TIM3->ARR = period - 1;
+    TIM3->CCMR2 = (TIM3->CCMR2 & ~0xFFu) | (6u << 4) | (1u << 3);   /* channel 3: PWM mode 1, preload */
+    TIM3->CCR3 = period / 2;
+    TIM3->CCER = TIM_CCER_CC3E;
+    TIM3->EGR = TIM_EGR_UG;
+    GPIO_InitTypeDef gi = { .Pin = GPIO_PIN_0, .Mode = GPIO_MODE_AF_PP, .Pull = GPIO_NOPULL,
+                            .Speed = GPIO_SPEED_FREQ_HIGH, .Alternate = GPIO_AF2_TIM3 };
+    HAL_GPIO_Init(GPIOB, &gi);
+    TIM3->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+    return 1;
+}
+void bp_pin_watch(int on) {
+    if (!s_edges) s_edges = xQueueCreate(64, sizeof(int64_t));
+    EXTI_D1->IMR1 &= ~1u;
+    EXTI->RTSR1 &= ~1u;
+    EXTI_D1->PR1 = 1u;
+    xQueueReset(s_edges);
+    if (!on) { NVIC_DisableIRQ(EXTI0_IRQn); return; }
+    RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
+    (void)RCC->APB4ENR;
+    SYSCFG->EXTICR[0] = (SYSCFG->EXTICR[0] & ~0xFu) | 1u;           /* line 0: port B */
+    EXTI->RTSR1 |= 1u;
+    NVIC_SetPriority(EXTI0_IRQn, 3);
+    NVIC_EnableIRQ(EXTI0_IRQn);
+    EXTI_D1->IMR1 |= 1u;
+}
+int bp_pin_wait(int64_t *stamp_us, uint32_t timeout_ms) {
+    return xQueueReceive(s_edges, stamp_us, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
 }
 
 /* ---- the kernel's hooks, interrupts and faults ---- */

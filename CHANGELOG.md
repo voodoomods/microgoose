@@ -31,6 +31,10 @@
       board would have to allocate.
     - A worker's copy of the globals still comes from the port, now that
       v2026.5 allocates the desktop's in whole 128-byte cache lines.
+    - An in-order sum whose count is a whole number of blocks, such as
+      `for k in 64 { s += a[k] * b[k]; }`, runs as the compiler writes it.
+      v2026.5 writes such a sum as its blocked loop alone, and the board
+      builds turned that loop off: the sum came out as 0.
     - `os.random_seed()` and the new `os.random_bytes()` take the
       hardware random number generator's entropy on the ESP32s. The H7
       has none to give yet: `random_bytes` returns false there, and
@@ -39,6 +43,37 @@
   extension at the old compiler. `microgoose vscode PROGRAM --force` points
   it at v2026.5. The extension itself is unchanged, so there is nothing to
   reinstall.
+- `task_priority(up)`: a thread can run ahead of the program's other
+  threads. A thread that waits for events one step up has each one as it
+  comes, whatever the workers are doing: with a worker busy on each core
+  of an ESP32, a timer's tick or a pin's edge reaches it in 10 to 12 µs,
+  17 at the slowest, where it took a median of 0.8 to 1.1 ms. C with its
+  waiting task raised the same way takes 8 to 10 µs. Levels 0 to 3 on the ESP32s, 0 or 1 on
+  the STM32H7. See
+  [Events ahead of the workers](https://microgoose.dev/hardware-api/#events-ahead-of-the-workers).
+- `--worker-stack SIZE` gives each `thread_spawn` worker a native stack of
+  that size in place of 16 KB (at least 2K). On a WROOM-32, a waiting
+  worker with 4 KB data stacks holds 9 KB with `--worker-stack 4K`
+  against 21 KB, and 19 fit where 8 did. Measure before choosing a size:
+  on the ESP32s nothing stops a worker that runs past its native stack.
+- `--stack-report` builds a program that measures its own stacks: how far
+  each data stack was written and how much of each native stack was used.
+  It prints the report when the program ends and at the new
+  `stack_report()`. See
+  [Measuring stacks](https://microgoose.dev/getting-started/#measuring-stacks).
+- ESP32s: a crash with a thread's native stack nearly used up now says
+  `native call stack overflow, most likely`, and names `--worker-stack`
+  when the thread is a worker. Until now it showed only as the crash it
+  led to.
+- ESP32s: a worker's data stack is allocated so that the heap can give
+  its memory to the next worker's data stack. With the heap nearly full,
+  13 to 19 workers that ended and were started again at once were refused
+  their data stacks with 14 to 29 KB free. Each worker's data stack takes
+  192 bytes more at 4 KB and 448 more at 16 KB.
+- Benchmarks: pin-edge latency, in Goose and C. With nothing else running
+  an edge reaches a waiting program in 10 µs on the ESP32-S3, 12 on the
+  WROOM-32 and 1 on the STM32H7, against C's 8 and 10 on the ESP32s. See
+  [the report](https://microgoose.dev/benchmarks/report/#pin-edges).
 
 ## 0.2.2 (2026-12-04)
 

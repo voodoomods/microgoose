@@ -11,6 +11,7 @@
    and so do the interrupts below. */
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <malloc.h>
 #include <time.h>
@@ -923,3 +924,13 @@ int32_t mg_free_heap(void) {
 }
 int32_t mg_cpu_mhz(void) { return (int32_t)(clock_get_hz(clk_sys) / 1000000u); }
 int32_t mg_core_id(void) { return (int32_t)get_core_num(); }
+/* Not on this board yet. task_priority() returns the level it set, and here
+   that is always 0: every thread stays at GOOSE_PRIO. stack_report() says
+   so, and --stack-report stops the build (core.py looks for the switch a
+   port reads when it measures stacks, and this one has none). The H7's are
+   the ones to follow (mg_h7.c). */
+int32_t mg_task_priority(int32_t up) { (void)up; return 0; }
+void mg_stack_report(void) {
+    printf("[microgoose] stack report: this board doesn't measure its stacks yet\n");
+    fflush(stdout);
+}

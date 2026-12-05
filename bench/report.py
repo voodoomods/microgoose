@@ -31,7 +31,8 @@ BOARDS = {"s3": "ESP32-S3 (N16R8, 240 MHz, 2 cores)",
           "h7": "STM32H743 DevEBox (400 MHz, 1 core)"}
 # Where a run's tail is the point, the table shows p99 and max too.
 TAILS = {"pingpong", "spawn_wait", "timer_idle_gap", "timer_idle_wake", "timer_busy_gap",
-         "timer_busy_wake", "fault_contained"}
+         "timer_busy_wake", "pin_idle_gap", "pin_idle_wake", "pin_busy_gap", "pin_busy_wake",
+         "fault_contained"}
 # The revision that measured `perf-baseline`: the tag plus the benchmark code,
 # with no runtime changes. Its Goose runs are the "before" of every change.
 BASELINE_REV = "d9d2275"
@@ -41,7 +42,8 @@ BASELINE = "goose @ perf-baseline"
 EXTRA_RATIOS = [("goose", BASELINE), ("goose", "c-fpu")]
 ORDER = ["clock_1000", "crc32", "heapsort", "mandel_f64", "mandel_f32", "matmul_f32",
          "queue_2000", "pingpong", "spawn_wait", "scale_main", "scale_1w", "scale_2w", "scale_4w",
-         "timer_idle_gap", "timer_idle_wake", "timer_busy_gap", "timer_busy_wake", "fault_contained"]
+         "timer_idle_gap", "timer_idle_wake", "timer_busy_gap", "timer_busy_wake",
+         "pin_idle_gap", "pin_idle_wake", "pin_busy_gap", "pin_busy_wake", "fault_contained"]
 
 
 def runs() -> list[dict]:
@@ -115,7 +117,8 @@ def missing(r: dict, name: str) -> str:
 
 def latest_runs(rs: list[dict]) -> tuple[dict, dict, dict]:
     """The run each column shows on one board: the latest of each key, with
-    groups run alone (--only) filling in what it didn't get to. Returns
+    groups run alone (--only) filling in what it didn't get to, or what
+    was added to the suite after it. Returns
     (latest, parts, borrowed): columns, the group runs behind them, and which
     (column, benchmark) cells came from a group run."""
     latest, parts = {}, {}
@@ -163,7 +166,7 @@ def board_table(target: str, rs: list[dict]) -> list[str]:
     lines.append("")
     if borrowed:
         lines.append("† measured in a run of that group alone, on fresh boots, because the full run "
-                     "didn't get that far on this board.")
+                     "didn't get that far on this board, or was made before the group was added.")
         lines.append("")
     head = "| benchmark | unit |" + "".join(f" {k} median |" for k in cols)
     if ref:

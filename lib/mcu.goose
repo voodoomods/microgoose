@@ -215,3 +215,12 @@ extern fn hw_random() -> u32 = "mg_random";
 extern fn free_heap() -> i32 = "mg_free_heap";
 extern fn cpu_mhz() -> i32 = "mg_cpu_mhz";
 extern fn core_id() -> i32 = "mg_core_id";
+// Prints how much of each stack the program has used so far. Data stacks
+// are measured only in a build with --stack-report.
+extern fn stack_report() = "mg_stack_report";
+// The calling thread's priority, in steps above the one every thread of a
+// program starts at: 0, or 1 to 3 (1 on the H7) to run ahead of the threads
+// at 0 whenever it is ready. A thread that waits for events at 1 has each
+// one as it comes, whatever the workers at 0 are doing; while it runs, a
+// worker on its core waits. Returns the level set.
+extern fn task_priority(up: i32) -> i32 = "mg_task_priority";

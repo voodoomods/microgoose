@@ -291,6 +291,48 @@ def test_worker_reserve_is_whole_pages(tmp_path):
 
 
 @needs_goose
+def test_a_workers_native_stack_can_have_its_own_size(tmp_path):
+    """--worker-stack reaches the runtime as mg_worker_stack, defined in the
+    program's C (0 without it), and the runtime sets it on a worker's thread
+    attributes before the thread starts. Only a board's build sees either."""
+    src = tmp_path / "g.goose"
+    src.write_text(GLOBALS_PROGRAM, encoding="utf-8")
+    out = tmp_path / "g.c"
+    mg.generate_program(src, out, 16 * 1024)
+    assert "const unsigned long long mg_worker_stack = 0ull;" in out.read_text(encoding="utf-8")
+    mg.generate_program(src, out, 16 * 1024, worker_stack=4096)
+    c = out.read_text(encoding="utf-8")
+    assert "const unsigned long long mg_worker_stack = 4096ull;" in c
+    assert c.count("mg_worker_stack") == 1
+    rt = tmp_path / "rt.c"
+    mg.generate_runtime(rt)
+    r = rt.read_text(encoding="utf-8")
+    assert mg.NATIVE_MARK in r[:800]
+    assert r.index("failed = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);") \
+        < r.index("failed = pthread_attr_setstacksize(&attr, (size_t)mg_worker_stack);") \
+        < r.index("failed = pthread_create(&handle, &attr, gs_thread_main, t);")
+    host = re.sub(r"#ifdef MICROGOOSE\n[^#]*#endif\n", "", r)
+    assert "mg_worker_stack" not in host
+    assert mg.worker_native_stack(r) == r
+
+
+def test_worker_native_stack_refuses_an_unknown_runtime():
+    with pytest.raises(SystemExit):
+        mg.worker_native_stack("pthread_create(&handle, NULL, gs_thread_main, t);\n")
+
+
+def test_worker_stack_has_a_floor(tmp_path):
+    """A native stack under 2 KB, or not a multiple of 16 bytes, stops the
+    build before anything is written."""
+    src = tmp_path / "p.goose"
+    src.write_text("fn main() { print(1); }\n", encoding="utf-8")
+    for target, size in (("s3", 1024), ("esp32", 4100), ("h7", 2000)):
+        with pytest.raises(SystemExit) as e:
+            mg.emit(src, 16 * 1024, False, target, worker_stack=size)
+        assert "--worker-stack" in str(e.value)
+
+
+@needs_goose
 def test_sums_run_one_term_at_a_time(tmp_path):
     """Goose's in-order sums keep only their one-at-a-time copy on a board,
     where they have one: the blocked copy's condition is false, the rest of

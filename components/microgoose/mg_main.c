@@ -8,6 +8,7 @@
    buffers on the stack for os calls). */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
@@ -29,6 +30,7 @@ static void mg_report_exit(int code) {
     fflush(stdout);
     fflush(stderr);
     mg_check_guards();
+    if (mg_stack_report_on) mg_stack_report_print();
     printf("\n[microgoose] program exited with code %d (free heap %u", code,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     if (mg_stack_waits())
@@ -64,6 +66,32 @@ void __wrap_exit(int code) { __wrap__exit(code); }
 void __real_esp_panic_handler(panic_info_t *info);
 extern void (*mg_crash_hook)(const char *msg);             /* mg_fs_vfs.c */
 
+/* A task that ran past the end of its native stack. FreeRTOS fills a new
+   stack with 0xA5 and checks its last bytes when the task is switched out,
+   but a task that overflows usually crashes first, on what it overwrote or
+   on what overwrote it, and the crash names neither: a worker with a 2 KB
+   stack that wrote a file ended as an IllegalInstruction with a corrupted
+   backtrace. So when the board crashes, the task running on each core is
+   looked at: how many bytes at the low end of its stack still hold the
+   fill. That worker had 176: a call's frame doesn't write every byte it
+   takes, so a stack can be passed with its last bytes untouched. Fewer
+   than MG_NATIVE_CHECK left is reported as the likely cause. */
+#define MG_NATIVE_FILL 0xA5u        /* tasks.c's tskSTACK_FILL_BYTE */
+#define MG_NATIVE_CHECK 256
+static const char *mg_native_overflow(int *left) {
+    for (int core = 0; core < portNUM_PROCESSORS; core++) {
+        TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(core);
+        const uint8_t *lo = t ? (const uint8_t *)xTaskGetStackStart(t) : NULL;
+        int n = 0;
+        while (lo && n < MG_NATIVE_CHECK && lo[n] == MG_NATIVE_FILL) n++;
+        if (lo && n < MG_NATIVE_CHECK) {
+            *left = n;
+            return pcTaskGetName(t);
+        }
+    }
+    return NULL;
+}
+
 void __wrap_esp_panic_handler(panic_info_t *info) {
     int overflow = 0;
     if (info->exception == PANIC_EXCEPTION_DEBUG) {
@@ -81,11 +109,22 @@ void __wrap_esp_panic_handler(panic_info_t *info) {
             }
         }
     }
+    int left = 0;
+    const char *native = overflow ? NULL : mg_native_overflow(&left);
+    int worker = native && !strcmp(native, "pthread");      /* ESP-IDF's name for a pthread's task */
+    if (native)
+        esp_rom_printf("\ngoose runtime error: native call stack overflow, most likely (%s had "
+                       "%d bytes of its native stack untouched when the board crashed%s)\n",
+                       worker ? "a worker" : !strcmp(native, "goose") ? "the main program" : native,
+                       left, worker ? "; raise --worker-stack" : "");
     if (mg_crash_hook) {      /* the network console shows it after the restart */
-        char note[200];
+        char note[240];
         snprintf(note, sizeof note,
                  "\n%s[microgoose] the board crashed: %s (core %d). Rebooting...\n",
-                 overflow ? "goose runtime error: data stack overflow (raise --reserve)\n" : "",
+                 overflow ? "goose runtime error: data stack overflow (raise --reserve)\n"
+                 : worker ? "goose runtime error: native call stack overflow, most likely (raise "
+                            "--worker-stack)\n"
+                 : native ? "goose runtime error: native call stack overflow, most likely\n" : "",
                  info->reason ? info->reason : "unknown cause", info->core);
         mg_crash_hook(note);
     }
@@ -100,6 +139,7 @@ static void mg_guard_timer(void *arg) {
 static void goose_task(void *arg) {
     (void)arg;
     static char *argv[] = { "goose", NULL };
+    mg_stack_report_main(xTaskGetCurrentTaskHandle());
     int code = goose_main(1, argv);
     mg_report_exit(code);
     vTaskDelete(NULL);

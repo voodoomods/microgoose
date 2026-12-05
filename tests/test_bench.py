@@ -102,6 +102,7 @@ def test_counts_are_the_suites_parameters():
     assert run.COUNTS == {**dict.fromkeys(run.COUNTS, p["REPS"]),
                           "pingpong": p["PING_ROUNDS"] * 5, "spawn_wait": p["SPAWN_N"],
                           **dict.fromkeys(run.TIMERS, p["TIMER_TICKS"]),
+                          **dict.fromkeys(run.PINS, p["PIN_EDGES"]),
                           "fault_contained": p["FAULT_N"]}
     assert sorted(run.COUNTS) == sorted(report.ORDER)
     assert "if k == 20 { print(line);" in src and run.PER_LINE == 20

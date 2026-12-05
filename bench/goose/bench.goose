@@ -17,10 +17,16 @@
 import std;
 import mcu;
 
-// Which group to run: "" for all. bench/run.py --only rewrites this line
-// (in a copy it keeps with the results), for boards that can't hold every
-// group's memory at once.
+// Which group to run: "" for all, and "events" for timers and pins.
+// bench/run.py --only rewrites this line (in a copy it keeps with the
+// results), for boards that can't hold every group's memory at once.
 let ONLY = "";
+// The main program's priority, in steps above its workers' (task_priority):
+// bench/run.py --prio-up rewrites this line the same way. 0 in every
+// published table; the runs with 1 are in bench/results/priority.
+let PRIO_UP = 0;
+// How many workers spin beside timer_busy and pin_busy: --busy rewrites it.
+let BUSY = 1;
 
 let WARMUP = 2;          // repetitions run but not reported
 let REPS = 15;           // repetitions reported
@@ -39,6 +45,8 @@ let PING_ROUNDS = 200;
 let SPAWN_N = 50;
 let TIMER_TICKS = 1000;
 let TIMER_US = 1000;
+let PIN_EDGES = 1000;
+let PIN_HZ = 997;
 let FAULT_N = 20;
 let CLOCK_READS = 1000;
 
@@ -430,6 +438,19 @@ fn scaling() {
     print("@check scale_main ", serial);
 }
 
+// BUSY spinners, started and stopped around a "with a busy worker" run.
+var SPINNERS: i64[4] = [0; 4];
+
+fn busy_start() {
+    for k in BUSY { SPINNERS[k] = thread_spawn(spinner); }
+}
+
+fn busy_stop() {
+    for k in BUSY { qput(Stop { why: 0 }); }
+    for k in BUSY { qget<Spun>(); }
+    for k in BUSY { thread_wait(SPINNERS[k]); }
+}
+
 // A 1 ms timer: the interval between ticks' timestamps, and how long after
 // its timestamp the program got each tick.
 fn timer_run(name: u8[:]) {
@@ -462,12 +483,56 @@ fn timer_run(name: u8[:]) {
 fn timers() {
     timer_run("timer_idle");
     heap("timer_idle");
-    let s = thread_spawn(spinner);
+    busy_start();
     timer_run("timer_busy");
-    qput(Stop { why: 0 });
-    qget<Spun>();
-    thread_wait(s);
+    busy_stop();
     heap("timer_busy");
+}
+
+// A pin's rising edges: the interval between edges' timestamps, and how long
+// after its timestamp the program got each edge. The pin puts out a PWM wave
+// and watches itself, so no task makes the edges and no wire is needed. The
+// wave's period (1,003 us) doesn't divide the scheduler's 1 ms tick, so the
+// edges fall everywhere in it.
+fn pin_run(name: u8[:], pin: i32) {
+    var gaps: i64[>..] = [];
+    var wake: i64[>..] = [];
+    var missed = 0;
+    pin_watch(pin, RISING, 0);
+    var last: i64 = -1;
+    for i in PIN_EDGES + 10 {
+        let src = event_wait(100);
+        let now = micros();
+        if src != pin { missed++; continue; }
+        let at = event_us();
+        if i >= 10 {
+            wake.push(now - at);
+            if last >= 0 { gaps.push(at - last); }
+        }
+        last = at;
+    }
+    pin_watch(pin, 0, 0);
+    var gn: u8[>..] = [];
+    format(gn, name, "_gap");
+    var wn: u8[>..] = [];
+    format(wn, name, "_wake");
+    emit(gn[..], "us", gaps[..]);
+    emit(wn[..], "us", wake[..]);
+    print("@check ", name, " ", missed);
+}
+
+fn pins() {
+    var pin: i32 = 4;                  // ESP32s: GPIO4
+    if adc_bits() == 16 { pin = 16; }  // H7: PB0
+    pwm_start(pin, PIN_HZ);
+    pwm_duty(pin, 0.5);
+    pin_run("pin_idle", pin);
+    heap("pin_idle");
+    busy_start();
+    pin_run("pin_busy", pin);
+    busy_stop();
+    pwm_stop(pin);
+    heap("pin_busy");
 }
 
 // A contained worker that aborts: from the spawn to the supervisor knowing.
@@ -498,11 +563,14 @@ fn main() {
     print("@meta main_core ", core_id());
     print("@meta hardware_threads ", hardware_threads());
     print("@meta only ", ONLY);
+    print("@meta prio_up ", PRIO_UP, " busy ", BUSY);
+    if PRIO_UP > 0 { task_priority(PRIO_UP); }
     heap("start");
     if ONLY == "" || ONLY == "compute" { compute(); }
     if ONLY == "" || ONLY == "threads" { queue_tput(); pingpong(); spawn_wait(); }
     if ONLY == "" || ONLY == "scaling" { scaling(); }
-    if ONLY == "" || ONLY == "timers" { timers(); }
+    if ONLY == "" || ONLY == "timers" || ONLY == "events" { timers(); }
+    if ONLY == "" || ONLY == "pins" || ONLY == "events" { pins(); }
     if ONLY == "" || ONLY == "faults" { faults(); }
     print("@done");
 }
