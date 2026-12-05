@@ -322,7 +322,7 @@ def test_build_ota_does_not_look_for_the_board(tmp_path, monkeypatch):
     src.write_text("import std;\nfn main() {}\n")
     built = []
     monkeypatch.setattr(mg, "emit", lambda *a, **k: built.append(k["over_wifi"]))
-    monkeypatch.setattr(mg, "pio", lambda target: None)
+    monkeypatch.setattr(mg, "pio", lambda target, **k: None)
 
     def no_board(*a, **k):
         raise AssertionError("build --ota went looking for the board")

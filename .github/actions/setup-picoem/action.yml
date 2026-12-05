@@ -1,0 +1,19 @@
+name: Set up picoem
+description: Builds mg-picoem (ports/rp2350/picoem) from picoem's source at the commit build.py pins, with a pinned Rust, and sets MG_PICOEM.
+inputs:
+  rust:
+    description: Rust toolchain to build it with (picoem is edition 2024)
+    default: 1.100.1
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RUSTUP_TOOLCHAIN: ${{ inputs.rust }}
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python ports/rp2350/picoem/build.py "$RUNNER_TEMP/picoem" | tee "$RUNNER_TEMP/picoem-build.txt"
+        exe=$(tail -n 1 "$RUNNER_TEMP/picoem-build.txt")
+        test -x "$exe"
+        echo "MG_PICOEM=$exe" >> "$GITHUB_ENV"

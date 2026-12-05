@@ -72,7 +72,7 @@ all of them.
 | unit tests | regressions in the source fixes (`microgoose/core.py`) and the benchmark harness, compiler/runtime version mismatches, and benchmark report tables that no longer match the stored runs |
 | host 32-bit conformance | stock samples built with `gcc -m32` through the full pipeline and diffed against `goose run`; catches layout bugs without hardware |
 | firmware (s3, esp32, h7) | every example builds for every target |
-| emulate (s3, esp32, h7) | each target's firmware runs in [its emulator](boards.md#no-board-emulators) (QEMU for the ESP32s, Renode for the H7): every stock sample its board runs matches the PC, and a data stack overflow hits the hardware guard |
+| emulate (s3, esp32, h7, pico2w) | each target's firmware runs in [its emulator](boards.md#no-board-emulators) (QEMU for the ESP32s, Renode for the H7, picoem for the Pico 2 W): every stock sample its board runs matches the PC, and a data stack overflow hits the hardware guard (not on the Pico 2 W: picoem doesn't enforce the MPU) |
 | package | the sdist and wheel build, and the installed wheel fetches Goose and builds firmware |
 | docs | this site builds with no broken links (`mkdocs build --strict`) |
 

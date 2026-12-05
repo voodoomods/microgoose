@@ -4,7 +4,8 @@
    the Pico SDK. An early port: it runs the conformance samples.
 
    What it has:
-   - Console: the SDK's stdio (USB CDC on this board). fds 0-2 are the
+   - Console: the SDK's stdio (USB CDC on this board; UART0 in the
+     pico2w_uart build, MG_CONSOLE_UART, which `--emulate` runs). fds 0-2 are the
      console, 3 and up are files in the RAM tree (mg_fs.c), as on the H7. The
      SDK's own newlib calls are weak, so these replace them.
    - Time: the SDK's 64-bit microsecond timer.
@@ -35,7 +36,9 @@
 #include <signal.h>
 
 #include "pico/stdlib.h"
+#if !MG_CONSOLE_UART
 #include "pico/stdio_usb.h"
+#endif
 #include "pico/rand.h"
 #include "pico/time.h"
 #include "hardware/clocks.h"
@@ -690,8 +693,10 @@ static int report_last_boot(void) {
 
 static void goose_task(void *arg) {
     (void)arg;
+#if !MG_CONSOLE_UART   /* a UART has no one to wait for */
     while (!stdio_usb_connected() && time_us_64() < CONSOLE_WAIT_MS * 1000ull) vTaskDelay(pdMS_TO_TICKS(10));
     vTaskDelay(pdMS_TO_TICKS(50));  /* the PC's terminal settles after it opens */
+#endif
     if (report_last_boot())
         for (;;) vTaskDelay(portMAX_DELAY);
     printf("\n[microgoose] starting Goose program on RP2350 at %lu MHz\n",

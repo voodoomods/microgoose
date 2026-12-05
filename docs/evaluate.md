@@ -44,7 +44,8 @@ ready.
   MQTT, TCP and UDP, signed updates over WiFi, SSH and SFTP.
 - **Files that survive a reset** on the ESP32s, in LittleFS.
 - **Emulation:** the same firmware image runs in QEMU (ESP32s) and Renode
-  (STM32H7), in CI on every pull request.
+  (STM32H7), and the Pico 2 W's in picoem with its console on a UART, in CI
+  on every pull request.
 
 ### Not ready, or out of scope
 
@@ -130,7 +131,7 @@ Every pull request to `main` must pass:
 | Lint and unit tests | the source fixes and version checks behave |
 | 32-bit host conformance | Goose's samples, built with `gcc -m32` through the full pipeline, match `goose run` |
 | Firmware builds | every example builds for every target |
-| Emulated conformance | each target's firmware, in QEMU or Renode, prints what the PC prints, and an overflow hits the hardware guard |
+| Emulated conformance | each target's firmware, in QEMU, Renode or picoem, prints what the PC prints, and an overflow hits the hardware guard (not in picoem, which doesn't enforce the MPU) |
 | Package | the wheel installs, fetches Goose, and builds firmware |
 | Docs | this site builds with no broken links |
 

@@ -127,7 +127,7 @@ microgoose velxio lights/main.goose        # writes the firmware and circuit Vel
     ---
 
     CI builds every target, runs Goose's own samples on emulated chips
-    (QEMU and Renode), diffs them byte for byte against the PC, and checks
+    (QEMU, Renode and picoem), diffs them byte for byte against the PC, and checks
     the hardware overflow guards. [Contributing](contributing.md#what-ci-checks)
 
 </div>
@@ -198,8 +198,8 @@ log what each change gained and cost, and the
   boards, interrupts, UART, I2C and SPI, with output you can diff in CI.
 - **Firmware for teams that want a higher-level language** without a
   garbage collector or an interpreter on the chip.
-- **Evaluation without hardware**: the same firmware image runs in QEMU or
-  Renode, and in the [Velxio](boards.md#in-a-browser-velxio) browser
+- **Evaluation without hardware**: the same firmware image runs in QEMU,
+  Renode or picoem, and in the [Velxio](boards.md#in-a-browser-velxio) browser
   simulator with LEDs, buttons and servos.
 
 ## Status

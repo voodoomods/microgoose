@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 VoodooMods
 """The eFuse file `--emulate` gives Espressif's QEMU for the S3, and the
-command line that hands it over. No emulator runs here."""
+command line that hands it over; the build and flash image picoem gets for
+the Pico 2 W. No emulator runs here."""
 import csv
 
 import pytest
@@ -92,3 +93,22 @@ def test_the_classic_esp32_keeps_qemus_default_efuses(work):
     cmd = mg._qemu_cmd("esp32", spec, "qemu-system-xtensa", work, work / "esp32.console.txt")
     assert not any("efuse" in a for a in cmd)
     assert not (work / "esp32.efuse.bin").exists()
+
+
+def test_the_pico_builds_its_uart_console_firmware_for_picoem():
+    assert mg.pio_env("pico2w") == "pico2w"
+    assert mg.pio_env("pico2w", emulate=True) == "pico2w_uart"
+    assert mg.elf("pico2w", emulate=True).parent.name == "pico2w_uart"
+    # targets whose emulator runs the board's own build keep its environment
+    assert mg.pio_env("s3", emulate=True) == mg.TARGETS["s3"]["env"]
+
+
+def test_picoem_gets_the_flash_image_by_a_path_in_work(work, monkeypatch):
+    build = work / "build"
+    build.mkdir()
+    (build / "firmware.bin").write_bytes(b"\x00\x20\x08\x20image")
+    monkeypatch.setattr(mg, "elf", lambda target, emulate=False: build / "firmware.elf")
+    spec = mg.TARGETS["pico2w"]["emulator"]
+    cmd = mg._picoem_cmd("pico2w", spec, "mg-picoem", work, work / "pico2w.console.txt")
+    assert (work / "pico2w.flash.bin").read_bytes() == b"\x00\x20\x08\x20image"
+    assert cmd[:4] == ["mg-picoem", "pico2w.flash.bin", "--console", "pico2w.console.txt"]
