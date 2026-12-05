@@ -3,6 +3,8 @@ CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
+# A second task-notification slot: event_wait() sleeps on slot 1, mg_sync on slot 0.
+CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES=2
 # Goose runs pinned to core 1, and its thread_spawn workers use both cores;
 # let long compute loops there not trip the idle-task watchdog.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n

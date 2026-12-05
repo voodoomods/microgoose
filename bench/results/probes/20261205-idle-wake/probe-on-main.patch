@@ -1,0 +1,151 @@
+diff --git a/bench/c/esp/src/port_esp.c b/bench/c/esp/src/port_esp.c
+index 3d8e5fd..9552411 100644
+--- a/bench/c/esp/src/port_esp.c
++++ b/bench/c/esp/src/port_esp.c
+@@ -20,7 +20,16 @@
+ #include "freertos/queue.h"
+ #include "freertos/task.h"
+ 
++#define MG_WAKE_PROBE 1                 /* experiment: wake_probe.h */
++#ifdef MG_WAKE_PROBE
++#include "wake_probe.h"
++#endif
++
++#ifdef MG_WAKE_PROBE
++int64_t bp_now_us(void) { return wp_clock(); }
++#else
+ int64_t bp_now_us(void) { return esp_timer_get_time(); }
++#endif
+ int32_t bp_free_heap(void) { return (int32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT); }
+ int bp_core_id(void) { return esp_cpu_get_core_id(); }
+ int bp_cpu_mhz(void) { return CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ; }
+@@ -82,9 +91,18 @@ static int s_isr_service;
+ 
+ static IRAM_ATTR void on_edge(void *arg) {
+     (void)arg;
++#ifdef MG_WAKE_PROBE
++    uint32_t wp_in = WP_CYC();
++#endif
+     int64_t now = esp_timer_get_time();
++#ifdef MG_WAKE_PROBE
++    uint32_t wp_st = WP_CYC();
++#endif
+     BaseType_t woke = pdFALSE;
+     xQueueSendFromISR(s_edges, &now, &woke);
++#ifdef MG_WAKE_PROBE
++    wp_isr(wp_in, wp_st);
++#endif
+     if (woke) portYIELD_FROM_ISR();
+ }
+ 
+@@ -109,6 +127,10 @@ void bp_pin_watch(int on) {
+     gpio_isr_handler_remove(PIN);
+     gpio_intr_disable(PIN);
+     xQueueReset(s_edges);
++#ifdef MG_WAKE_PROBE
++    if (on) wp_reset();
++    else wp_dump("c", 10);
++#endif
+     if (!on) return;
+     gpio_set_intr_type(PIN, GPIO_INTR_POSEDGE);
+     gpio_isr_handler_add(PIN, on_edge, NULL);
+@@ -116,7 +138,16 @@ void bp_pin_watch(int on) {
+ }
+ 
+ int bp_pin_wait(int64_t *stamp_us, uint32_t timeout_ms) {
++#ifdef MG_WAKE_PROBE
++    /* waited: the queue was empty, so the receive blocked */
++    int waited = uxQueueMessagesWaiting(s_edges) == 0;
++    int got = xQueueReceive(s_edges, stamp_us, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
++    wp_woke();
++    if (got) wp_ret(waited);
++    return got;
++#else
+     return xQueueReceive(s_edges, stamp_us, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
++#endif
+ }
+ 
+ static void suite_task(void *arg) {
+diff --git a/components/microgoose/mg_hal.c b/components/microgoose/mg_hal.c
+index a16e9bb..65cf54c 100644
+--- a/components/microgoose/mg_hal.c
++++ b/components/microgoose/mg_hal.c
+@@ -45,6 +45,11 @@
+ 
+ #include "microgoose.h"
+ 
++#define MG_WAKE_PROBE 1                 /* experiment: wake_probe.h */
++#ifdef MG_WAKE_PROBE
++#include "wake_probe.h"
++#endif
++
+ static const char *TAG = "mg_hal";
+ 
+ /* ---- time ---------------------------------------------------------------- */
+@@ -66,7 +71,11 @@ void mg_delay_ms(int32_t ms) {
+     }
+ }
+ int64_t mg_millis(void) { return esp_timer_get_time() / 1000; }
++#ifdef MG_WAKE_PROBE
++int64_t mg_micros(void) { return wp_clock(); }
++#else
+ int64_t mg_micros(void) { return esp_timer_get_time(); }
++#endif
+ void mg_yield(void) { taskYIELD(); }
+ 
+ /* ---- GPIO ---------------------------------------------------------------- */
+@@ -914,8 +923,14 @@ static IRAM_ATTR void ev_push(int src, int level, int64_t us, int queue, BaseTyp
+ }
+ 
+ static IRAM_ATTR void pin_isr(void *arg) {
++#ifdef MG_WAKE_PROBE
++    uint32_t wp_in = WP_CYC();
++#endif
+     int pin = (int)(intptr_t)arg;
+     int64_t us = esp_timer_get_time();
++#ifdef MG_WAKE_PROBE
++    uint32_t wp_st = WP_CYC();
++#endif
+     int level = gpio_get_level((gpio_num_t)pin);
+     BaseType_t woken = pdFALSE;
+     portENTER_CRITICAL_ISR(&s_ev_mux);
+@@ -935,6 +950,9 @@ static IRAM_ATTR void pin_isr(void *arg) {
+         }
+     }
+     portEXIT_CRITICAL_ISR(&s_ev_mux);
++#ifdef MG_WAKE_PROBE
++    wp_isr(wp_in, wp_st);
++#endif
+     if (woken) portYIELD_FROM_ISR();
+ }
+ 
+@@ -970,6 +988,10 @@ uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us) {
+         else s_watch[pin].edges = 0;                              /* 0: stop; the count stays */
+         ev_purge(pin);
+         portEXIT_CRITICAL(&s_ev_mux);
++#ifdef MG_WAKE_PROBE
++        if (e) wp_reset();
++        else wp_dump("goose", 10);
++#endif
+         if (e) {
+             gpio_input_enable((gpio_num_t)pin);                  /* an output pin can watch itself */
+             ok = gpio_set_intr_type((gpio_num_t)pin, e == 1 ? GPIO_INTR_POSEDGE
+@@ -1145,12 +1167,18 @@ int32_t mg_event_wait(int32_t timeout_ms) {
+                 int64_t now = esp_timer_get_time();
+                 if (now - s_ev_last.us > EV_LATE_US) ev_hand_over(now);
+             }
++#ifdef MG_WAKE_PROBE
++            wp_ret(waited);
++#endif
+             return s_ev_last.src;
+         }
+         int64_t left = until - esp_timer_get_time();
+         if (left <= 0) return -1;
+         TickType_t t = timeout_ms < 0 ? portMAX_DELAY : (TickType_t)((left + 999) / 1000 / portTICK_PERIOD_MS + 1);
+         xSemaphoreTake(s_ev_sem, t);
++#ifdef MG_WAKE_PROBE
++        wp_woke();
++#endif
+         waited = 1;
+     }
+ }
