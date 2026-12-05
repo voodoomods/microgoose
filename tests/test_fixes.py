@@ -321,6 +321,86 @@ def test_worker_native_stack_refuses_an_unknown_runtime():
         mg.worker_native_stack("pthread_create(&handle, NULL, gs_thread_main, t);\n")
 
 
+@needs_goose
+def test_an_esp32_worker_starts_through_the_pool(tmp_path):
+    """On the ESP32s the runtime starts a worker through mg_worker_create,
+    which can hand it a parked thread; every other build keeps
+    pthread_create. The runtime's and a program's thread-locals are the
+    ones checked for a parked thread's reuse."""
+    rt = tmp_path / "rt.c"
+    mg.generate_runtime(rt)
+    r = rt.read_text(encoding="utf-8")
+    assert mg.POOL_MARK in r[:800] and mg.NATIVE_MARK in r[:800]
+    at = r.index("#if defined(MICROGOOSE) && defined(ESP_PLATFORM)\n")
+    block = r[at:r.index("#endif\n", at)]
+    assert "failed = mg_worker_create(&handle, &attr, gs_thread_main, t);" in block
+    assert block.index("#else\n") < block.index(
+        "failed = pthread_create(&handle, &attr, gs_thread_main, t);")
+    assert r.count("mg_worker_create(&handle") == 1
+    assert set(mg.thread_locals(r)) == mg.POOL_TLS_RUNTIME
+    assert mg.worker_pool(r) == r
+    src = tmp_path / "g.goose"
+    src.write_text(GLOBALS_PROGRAM, encoding="utf-8")
+    out = tmp_path / "g.c"
+    mg.generate_program(src, out, 16 * 1024)
+    c = out.read_text(encoding="utf-8")
+    entries = re.findall(r"^static void gs_tmain_\w+\(uint8_t \*p\) \{\n((?:.*\n){12})", c, re.M)
+    assert entries
+    for e in entries:
+        assert e.startswith("#if defined(MICROGOOSE) && defined(ESP_PLATFORM)\n")
+        for name in mg.thread_locals(c):
+            assert f"memset((void *)&{name}, 0, sizeof({name}));" in e
+
+
+def test_worker_pool_refuses_an_unknown_runtime():
+    with pytest.raises(SystemExit):
+        mg.worker_pool("pthread_create(&handle, NULL, gs_thread_main, t);\n")
+
+
+def test_worker_pool_stops_at_an_unchecked_thread_local():
+    """A thread-local the pool's check hasn't seen would carry from one
+    worker to the next on a parked thread: the build stops and names it."""
+    c = ("#define GS_TLS __thread\n"
+         "static GS_TLS gs_stack *gs_stks;\n"
+         "static GS_TLS uintptr_t gs_native_lo, gs_native_hi;\n"
+         "static GS_TLS int64_t gs_current_thread_id = -1;\n"
+         "static GS_TLS int gs_new_cache = 3;\n" + mg.NATIVE_AT)
+    assert mg.thread_locals(c) == {"gs_stks": None, "gs_native_lo": None, "gs_native_hi": None,
+                                   "gs_current_thread_id": "-1", "gs_new_cache": "3"}
+    with pytest.raises(SystemExit) as e:
+        mg.worker_pool(c)
+    assert "gs_new_cache" in str(e.value) and "gs_stks" not in str(e.value)
+    mg.check_thread_locals(c.replace("gs_new_cache", "gs_stks"), mg.POOL_TLS_RUNTIME, "runtime")
+
+
+def test_a_worker_starts_with_fresh_thread_locals():
+    """A worker that a parked thread runs starts with the program's
+    thread-locals at their initial values, as on a new thread: the reset
+    opens each worker's entry, on the ESP32s only."""
+    c = ("static GS_TLS int32_t gs_rf;\n"
+         "static GS_TLS gs_stack *gs_fdst_1_0;\n"
+         "static GS_TLS int64_t gs_lret_1_0 = -1, gs_other;\n"
+         "static void gs_tmain_w_g(uint8_t *p);\n"
+         "static void gs_tmain_w_g(uint8_t *p) {\n    gs_stack_block(0);\n}\n"
+         "static void gs_tmain_v_g(uint8_t *p) {\n    v_g();\n}\n")
+    f = mg.fresh_thread_locals(c)
+    assert f.startswith(mg.FRESH_MARK)
+    reset = ("#if defined(MICROGOOSE) && defined(ESP_PLATFORM)\n"
+             "    /* As a new thread has them: a parked one may run this worker. */\n"
+             "    memset((void *)&gs_fdst_1_0, 0, sizeof(gs_fdst_1_0));\n"
+             "    gs_lret_1_0 = -1;\n"
+             "    memset((void *)&gs_other, 0, sizeof(gs_other));\n"
+             "    memset((void *)&gs_rf, 0, sizeof(gs_rf));\n"
+             "#endif\n")
+    assert f.count(reset) == 2
+    assert "static void gs_tmain_w_g(uint8_t *p) {\n" + reset + "    gs_stack_block(0);" in f
+    assert "static void gs_tmain_w_g(uint8_t *p);\nstatic" in f
+    assert mg.fresh_thread_locals(f) == f
+    assert mg.fresh_thread_locals("int x;\n") == mg.FRESH_MARK + "int x;\n"
+    with pytest.raises(SystemExit):
+        mg.fresh_thread_locals("static GS_TLS void (*gs_hook)(void);\n" + c)
+
+
 def test_worker_stack_has_a_floor(tmp_path):
     """A native stack under 2 KB, or not a multiple of 16 bytes, stops the
     build before anything is written."""

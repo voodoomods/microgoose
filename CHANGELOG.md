@@ -129,6 +129,21 @@
   an edge reaches a waiting program in 10 µs on the ESP32-S3, 12 on the
   WROOM-32 and 1 on the STM32H7, against C's 8 and 10 on the ESP32s. See
   [the report](https://microgoose.dev/benchmarks/report/#pin-edges).
+- ESP32 boards with PSRAM (the ESP32-S3, the WROVER-E): `thread_spawn`
+  reuses a finished worker's thread. When a worker ends, its thread waits
+  up to a second for the next spawn, two at most, and the next spawn hands
+  it its worker instead of creating a thread. The benchmark suite's
+  `spawn_wait` takes 54 µs on the ESP32-S3, where it took 145: 0.67 of
+  C's 81. It takes 77 µs on the WROVER-E, where it took 160.
+  `fault_contained` takes 146.5 µs on the S3, against 233. A waiting thread
+  holds its native stack, about 16.5 KB of internal RAM, so `free_heap()`
+  reads lower for up to a second after a program's last spawn. A thread
+  waits only while 32 KB of internal RAM stays free, and a data stack, a
+  native stack or a worker's globals that can't be had sends the waiting
+  threads away first. The WROOM-32, with no PSRAM, still creates a thread
+  for each spawn: with threads waiting there, the suite ran out of memory
+  in 2 boots of 5. See
+  [Optimizations, section 15](https://microgoose.dev/benchmarks/optimizations/#15-spawning-a-parked-thread).
 - UART frames other than 8N1, inverted lines, breaks and RS-485, on every
   board: `uart_format` (5 to 8 data bits, 7 or 8 on the H7; even, odd or
   no parity; 1 or 2 stop bits), `uart_invert`, `uart_break` and

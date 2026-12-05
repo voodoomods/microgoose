@@ -31,6 +31,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_heap_caps.h"
 #include "esp_cpu.h"
 #include "esp_rom_sys.h"
@@ -279,6 +280,12 @@ static uint8_t *mg_alloc_internal(size_t want, int plain) {
     return NULL;
 }
 
+/* Ticks to let the idle tasks run before a data stack, a worker's native
+   stack or its globals are refused. */
+#define MG_REFUSE_RETRIES 5
+static volatile unsigned s_stack_waits;
+static void mg_unpark_all(void);
+
 /* The part of the program's globals a worker uses (mg_prefix.h): calloc
    puts a block over CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16 KB) in PSRAM,
    where zeroing 37 KB takes 1.1 ms on the S3, against 0.05 ms in internal
@@ -286,7 +293,8 @@ static uint8_t *mg_alloc_internal(size_t want, int plain) {
    stacks' terms: while it leaves MG_INTERNAL_KEEP. A thread entry reserves
    its data stacks before its globals, so a worker's own stacks come first.
    Without PSRAM (the WROOM's build has CONFIG_SPIRAM but finds none),
-   calloc is internal RAM already, and it's left to choose as before. */
+   calloc is internal RAM already, and it's left to choose as before. If
+   it is refused, it waits as a data stack does (mg_alloc). */
 void *mg_globals_alloc(size_t n) {
 #if CONFIG_SPIRAM && !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
     if (mg_has_psram() &&
@@ -295,15 +303,167 @@ void *mg_globals_alloc(size_t n) {
         if (p) return p;
     }
 #endif
-    return calloc(1, n);
+    void *p = calloc(1, n);
+    if (p || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return p;
+    /* Refused: parked threads, and finished ones not yet freed, may hold
+       what it needs. The data stacks' wait, below. */
+    s_stack_waits++;
+    mg_unpark_all();
+    for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
+        vTaskDelay(1);
+        p = calloc(1, n);
+    }
+    return p;
 }
 
-/* Ticks to let the idle tasks run before a data stack, or a worker's native
-   stack, is refused. */
-#define MG_REFUSE_RETRIES 5
-static volatile unsigned s_stack_waits;
-
 unsigned mg_stack_waits(void) { return s_stack_waits; }
+
+/* ---- parked workers ----------------------------------------------------------
+   Each thread_spawn used to create a pthread, which ended with its worker:
+   pthread_create took 76 to 92 us of a spawn before the worker ran
+   (docs/benchmarks/optimizations.md, section 4). Now a worker's thread that
+   has finished parks, while fewer than MG_PARKED are parked, and the next
+   spawn that asks for a native stack of its size hands it the new worker
+   and wakes it (mg_worker_create, which the runtime calls in place of
+   pthread_create: core.py's worker_pool).
+
+   A parked thread keeps its native stack and its task, about 16.5 KB of
+   internal RAM with the default stack, so free_heap() reads that much lower
+   while it waits. So a thread parks only while MG_PARK_ROOM of internal RAM
+   stays free, and ends after MG_PARK_MS with no spawn to take it: a
+   program's memory is back within a second of its last spawn. A data stack,
+   a native stack or a worker's globals that can't be had sends the parked
+   threads away first (mg_unpark_all), and the wait for the idle tasks to
+   free a finished thread's stack frees theirs too.
+
+   Only a board with PSRAM parks. Without it (the WROOM-32), a data stack
+   and every native stack come from the same internal RAM a parked thread
+   holds, and holding it changed how the heap was packed: with the pool,
+   tests/stress/low_heap.goose was refused a data stack, and 2 boots of 5 of
+   the benchmark suite were refused scale_4w's threads, where main got
+   through every round and every boot (docs/benchmarks/optimizations.md,
+   section 15).
+
+   Everything the Goose runtime keeps per thread is set as a worker starts
+   or given back as it ends: its data stacks, its globals, its id. core.py
+   stops the build if the runtime keeps something per thread that isn't on
+   the list it checked (worker_pool), and sets a program's own thread-locals
+   back at each worker's entry (fresh_thread_locals), so a parked thread
+   starts the next worker as a new thread would. Its priority, which
+   task_priority() may have changed, goes back to pthread's default before
+   it parks.
+
+   A build with --stack-report doesn't park: the report reads a worker's
+   native stack as its thread ends. */
+#define MG_PARKED 2
+#define MG_PARK_ROOM (32 * 1024)    /* internal RAM left free for a thread to park */
+#define MG_PARK_MS 1000             /* how long a parked thread waits for a spawn */
+typedef struct {
+    TaskHandle_t task;              /* parked here, or NULL: the slot is free */
+    pthread_t self;
+    size_t stack;                   /* its native stack's size */
+    void *(*fn)(void *);            /* the worker it is given */
+    void *arg;
+    uint8_t given, retire;
+    SemaphoreHandle_t go;
+    StaticSemaphore_t go_buf;
+} mg_park_t;
+static mg_park_t s_park[MG_PARKED];
+static portMUX_TYPE s_park_lock = portMUX_INITIALIZER_UNLOCKED;
+
+__attribute__((constructor)) static void mg_park_init(void) {
+    for (int i = 0; i < MG_PARKED; i++)
+        s_park[i].go = xSemaphoreCreateBinaryStatic(&s_park[i].go_buf);
+}
+static volatile unsigned s_parked_runs;    /* workers run on a parked thread */
+
+unsigned mg_parked_runs(void) { return s_parked_runs; }
+
+/* What a pool thread is created with: its first worker, and its stack's size. */
+typedef struct { void *(*fn)(void *); void *arg; size_t stack; } mg_job_t;
+
+static void *mg_pool_thread(void *p) {
+    mg_job_t job = *(mg_job_t *)p;
+    free(p);
+    for (;;) {
+        job.fn(job.arg);
+        vTaskPrioritySet(NULL, CONFIG_PTHREAD_TASK_PRIO_DEFAULT);
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < MG_PARK_ROOM)
+            return NULL;                    /* memory is short: this one ends */
+        mg_park_t *k = NULL;
+        taskENTER_CRITICAL(&s_park_lock);
+        for (int i = 0; i < MG_PARKED && !k; i++)
+            if (!s_park[i].task) k = &s_park[i];
+        if (k) {
+            k->task = xTaskGetCurrentTaskHandle();
+            k->self = pthread_self();
+            k->stack = job.stack;
+            k->given = k->retire = 0;
+        }
+        taskEXIT_CRITICAL(&s_park_lock);
+        if (!k) return NULL;                /* enough are parked: this one ends */
+        if (xSemaphoreTake(k->go, pdMS_TO_TICKS(MG_PARK_MS)) != pdTRUE) {
+            taskENTER_CRITICAL(&s_park_lock);
+            int taken = k->given || k->retire;
+            if (!taken) k->task = NULL;
+            taskEXIT_CRITICAL(&s_park_lock);
+            if (!taken) return NULL;        /* no spawn came: this one ends */
+            xSemaphoreTake(k->go, portMAX_DELAY);   /* given as it timed out */
+        }
+        taskENTER_CRITICAL(&s_park_lock);
+        int given = k->given;
+        job.fn = k->fn;
+        job.arg = k->arg;
+        k->task = NULL;
+        taskEXIT_CRITICAL(&s_park_lock);
+        if (!given) return NULL;            /* sent away */
+    }
+}
+
+/* Sends the parked threads away, so that their stacks can be freed: at the
+   idle tasks' next run, as for any thread that has ended. */
+static void mg_unpark_all(void) {
+    SemaphoreHandle_t go[MG_PARKED];
+    int n = 0;
+    taskENTER_CRITICAL(&s_park_lock);
+    for (int i = 0; i < MG_PARKED; i++)
+        if (s_park[i].task && !s_park[i].given && !s_park[i].retire) {
+            s_park[i].retire = 1;
+            go[n++] = s_park[i].go;
+        }
+    taskEXIT_CRITICAL(&s_park_lock);
+    while (n) xSemaphoreGive(go[--n]);
+}
+
+int mg_worker_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    if (mg_stack_report_on || !mg_has_psram()) return pthread_create(t, attr, fn, arg);
+    size_t want = 0;
+    if (pthread_attr_getstacksize(attr, &want)) return EINVAL;
+    mg_park_t *k = NULL;
+    taskENTER_CRITICAL(&s_park_lock);
+    for (int i = 0; i < MG_PARKED && !k; i++)
+        if (s_park[i].task && !s_park[i].given && !s_park[i].retire && s_park[i].stack == want)
+            k = &s_park[i];
+    if (k) {
+        k->fn = fn;
+        k->arg = arg;
+        k->given = 1;
+        *t = k->self;
+        s_parked_runs++;
+        if (s_main_task) s_wrk_started++;
+    }
+    taskEXIT_CRITICAL(&s_park_lock);
+    if (k) {
+        xSemaphoreGive(k->go);
+        return 0;
+    }
+    mg_job_t *j = malloc(sizeof *j);
+    if (!j) return ENOMEM;
+    *j = (mg_job_t){ fn, arg, want };
+    int r = pthread_create(t, attr, mg_pool_thread, j);
+    if (r) free(j);
+    return r;
+}
 
 static uint8_t *mg_alloc(size_t want, int plain) {
     size_t rounded = (want + MG_GUARD_BYTES - 1) & ~(size_t)(MG_GUARD_BYTES - 1);
@@ -327,6 +487,7 @@ static uint8_t *mg_alloc(size_t want, int plain) {
        each). So let the idle tasks run, a tick at a time, before refusing. */
     if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return NULL;
     s_stack_waits++;
+    mg_unpark_all();
     for (int i = 0; i < MG_REFUSE_RETRIES && !p; i++) {
         vTaskDelay(1);
         p = mg_alloc_internal(want, plain);
@@ -358,6 +519,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
     int r = __real_pthread_create(t, attr, fn, arg);
     if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
         s_stack_waits++;
+        mg_unpark_all();
         for (int i = 0; i < MG_REFUSE_RETRIES && (r == EAGAIN || r == ENOMEM); i++) {
             vTaskDelay(1);
             r = __real_pthread_create(t, attr, fn, arg);

@@ -178,6 +178,12 @@ static void sp_task(int64_t reps) {
     }
 }
 
+/* ---- the pool ------------------------------------------------------------
+   How many workers ran on a parked thread (mg_compat.c, on the ESP32s),
+   or -1 where the runtime has no pool. */
+extern unsigned mg_parked_runs(void) __attribute__((weak));
+static int64_t sp_parked_runs(void) { return mg_parked_runs ? (int64_t)mg_parked_runs() : -1; }
+
 /* ---- marks -------------------------------------------------------------- */
 extern volatile uint32_t mg_spawn_mark[16] __attribute__((weak));
 extern const uint32_t mg_spawn_mark_per_us __attribute__((weak));
