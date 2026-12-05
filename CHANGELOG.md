@@ -43,8 +43,9 @@
   [Events ahead of the workers](https://microgoose.dev/hardware-api/#events-ahead-of-the-workers).
 - `--worker-stack SIZE` gives each `thread_spawn` worker a native stack of
   that size in place of 16 KB (at least 2K). On a WROOM-32, a waiting
-  worker with 4 KB data stacks holds 8.8 KB with `--worker-stack 4K`
-  against 21 KB, and 19 fit where 8 did.
+  worker with 4 KB data stacks holds 9 KB with `--worker-stack 4K`
+  against 21 KB, and 19 fit where 8 did. Measure before choosing a size:
+  on the ESP32s nothing stops a worker that runs past its native stack.
 - `--stack-report` builds a program that measures its own stacks: how far
   each data stack was written and how much of each native stack was used.
   It prints the report when the program ends and at the new
