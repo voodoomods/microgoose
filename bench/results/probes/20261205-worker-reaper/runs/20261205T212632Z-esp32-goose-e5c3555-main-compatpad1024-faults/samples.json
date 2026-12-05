@@ -1,0 +1,237 @@
+[
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "prio_up": "0 busy 1",
+   "fault_heap_delta": "-620"
+  },
+  "samples": {
+   "fault_contained": [
+    1558,
+    271,
+    263,
+    267,
+    265,
+    270,
+    263,
+    268,
+    275,
+    268,
+    264,
+    267,
+    271,
+    268,
+    263,
+    268,
+    266,
+    268,
+    264,
+    272
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 128844,
+   "fault_contained": 128224
+  },
+  "done": true,
+  "damage": []
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "prio_up": "0 busy 1",
+   "fault_heap_delta": "-620"
+  },
+  "samples": {
+   "fault_contained": [
+    1558,
+    271,
+    263,
+    266,
+    265,
+    270,
+    263,
+    268,
+    276,
+    268,
+    264,
+    267,
+    272,
+    268,
+    264,
+    268,
+    268,
+    268,
+    264,
+    272
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 128844,
+   "fault_contained": 128224
+  },
+  "done": true,
+  "damage": []
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "prio_up": "0 busy 1",
+   "fault_heap_delta": "-620"
+  },
+  "samples": {
+   "fault_contained": [
+    1558,
+    271,
+    263,
+    267,
+    265,
+    270,
+    264,
+    268,
+    275,
+    268,
+    264,
+    267,
+    272,
+    267,
+    264,
+    268,
+    268,
+    268,
+    264,
+    272
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 128844,
+   "fault_contained": 128224
+  },
+  "done": true,
+  "damage": []
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "prio_up": "0 busy 1",
+   "fault_heap_delta": "-620"
+  },
+  "samples": {
+   "fault_contained": [
+    1558,
+    271,
+    263,
+    267,
+    265,
+    270,
+    263,
+    268,
+    275,
+    268,
+    264,
+    267,
+    271,
+    268,
+    263,
+    268,
+    266,
+    268,
+    264,
+    272
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 128844,
+   "fault_contained": 128224
+  },
+  "done": true,
+  "damage": []
+ },
+ {
+  "meta": {
+   "impl": "goose",
+   "cpu_mhz": "240",
+   "main_core": "1",
+   "hardware_threads": "2",
+   "only": "faults",
+   "prio_up": "0 busy 1",
+   "fault_heap_delta": "-620"
+  },
+  "samples": {
+   "fault_contained": [
+    1558,
+    271,
+    263,
+    266,
+    265,
+    270,
+    263,
+    268,
+    276,
+    267,
+    264,
+    268,
+    272,
+    267,
+    264,
+    268,
+    268,
+    268,
+    263,
+    272
+   ]
+  },
+  "unit": {
+   "fault_contained": "us"
+  },
+  "check": {
+   "fault_contained": "20"
+  },
+  "heap": {
+   "start": 128844,
+   "fault_contained": 128224
+  },
+  "done": true,
+  "damage": []
+ }
+]

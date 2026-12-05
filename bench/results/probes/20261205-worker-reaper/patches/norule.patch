@@ -1,0 +1,41 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 4345aeb..4b025de 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -64,7 +64,8 @@ static size_t s_bytes_reserved;
+    that leaves room for everything else that allocates there, then spill to
+    PSRAM. How much room depends on what the alternative is:
+      - With PSRAM, MG_INTERNAL_KEEP. A stack kept out of internal RAM still
+-       gets memory, only slower memory.
++       gets memory, only slower memory. A worker's is kept out too unless
++       the keep is left in one piece (mg_alloc_internal).
+      - With WiFi (a networked program), MG_INTERNAL_KEEP too, PSRAM or not:
+        WiFi and its servers allocate as they run, whatever the program does.
+      - With neither (a WROOM-32 running a program without networking), the
+@@ -410,12 +411,23 @@ static uint8_t *mg_block(size_t want, uint32_t caps) {
+ static void mg_block_free(void *p) { heap_caps_free(((void **)p)[-1]); }
+ 
+ /* `plain`: a block as above, for a stack that will be released while the
+-   program runs. */
++   program runs: a worker's. With PSRAM it takes internal RAM only from a
++   block that holds it and the MG_INTERNAL_KEEP beside it, so that what is
++   kept stays in one piece. A worker's native stack has to be in internal
++   RAM, in one piece of 16 KB, and the keep in small pieces doesn't hold
++   one. On the WROVER-E, once finished workers' stacks were freed as they
++   ended (the reaper, above), the next workers' data stacks took their
++   places, and a spawn found no room for its native stack with 59 KB of
++   internal RAM free, none of it in a piece over 15 KB
++   (tests/stress/low_heap.goose). Without PSRAM the alternative is to
++   refuse the stack, so the free total decides there, as before. */
+ static uint8_t *mg_alloc_internal(size_t want, int plain) {
+ #if !CONFIG_MICROGOOSE_STACKS_IN_PSRAM
+     if (plain) {
+-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
+-            >= mg_block_size(want) + mg_internal_keep())
++        size_t need = mg_block_size(want) + mg_internal_keep();
++        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= need &&
++            (!mg_has_psram() ||
++             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= need))
+             return mg_block(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+         return NULL;
+     }

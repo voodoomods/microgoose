@@ -1,0 +1,125 @@
+diff --git a/components/microgoose/mg_compat.c b/components/microgoose/mg_compat.c
+index 6bd888c..e041f7f 100644
+--- a/components/microgoose/mg_compat.c
++++ b/components/microgoose/mg_compat.c
+@@ -346,7 +346,89 @@ static uint8_t *mg_alloc(size_t want, int plain) {
+    waits. */
+ int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+ 
++/* ---- EXPERIMENT (not part of the change): internal RAM at each spawn ---- */
++#include "freertos/freertos_debug.h"
++#include "esp_memory_utils.h"
++#define MGX_CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
++static unsigned s_mgx_spawns, s_mgx_dumps;
++static void mgx_line(const char *what, unsigned n, int r) {
++    esp_rom_printf("@mgx %s %u r %d tasks %u int_free %u int_largest %u int_min %u psram_free %u\n",
++                   what, n, r, (unsigned)uxTaskGetNumberOfTasks(),
++                   (unsigned)heap_caps_get_free_size(MGX_CAPS),
++                   (unsigned)heap_caps_get_largest_free_block(MGX_CAPS),
++                   (unsigned)heap_caps_get_minimum_free_size(MGX_CAPS),
++                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
++}
++typedef struct { uintptr_t heap, p; uint32_t size; uint8_t used; } mgx_blk_t;
++#define MGX_MAX 200
++static mgx_blk_t s_mgx_blk[MGX_MAX];
++static unsigned s_mgx_nblk;
++#define MGX_HEAPS 8
++static uintptr_t s_mgx_heap[MGX_HEAPS], s_mgx_heap_end[MGX_HEAPS];
++static uint32_t s_mgx_sused[MGX_HEAPS], s_mgx_sn[MGX_HEAPS], s_mgx_sfree[MGX_HEAPS];
++static unsigned s_mgx_nheaps;
++static bool mgx_walk(walker_heap_into_t h, walker_block_info_t b, void *u) {
++    (void)u;
++    unsigned hi;
++    for (hi = 0; hi < s_mgx_nheaps && s_mgx_heap[hi] != (uintptr_t)h.start; hi++) {}
++    if (hi == s_mgx_nheaps && hi < MGX_HEAPS) {
++        s_mgx_heap[hi] = (uintptr_t)h.start;
++        s_mgx_heap_end[hi] = (uintptr_t)h.end;
++        s_mgx_nheaps++;
++    }
++    if (b.size >= 1024 && s_mgx_nblk < MGX_MAX)
++        s_mgx_blk[s_mgx_nblk++] = (mgx_blk_t){ (uintptr_t)h.start, (uintptr_t)b.ptr, (uint32_t)b.size, b.used };
++    else if (hi < MGX_HEAPS) {
++        if (b.used) { s_mgx_sused[hi] += b.size; s_mgx_sn[hi]++; }
++        else s_mgx_sfree[hi] += b.size;
++    }
++    return true;
++}
++/* Every internal 8-bit block of 1 KB or more, used or free, named where it
++   holds a task's stack or one of main's data stacks; smaller ones summed. */
++static void mgx_dump(const char *why, unsigned n) {
++    static TaskSnapshot_t snap[32];
++    vTaskSuspendAll();
++    UBaseType_t nt = uxTaskGetSnapshotAll(snap, 32, NULL);
++    xTaskResumeAll();
++    s_mgx_nblk = 0;
++    s_mgx_nheaps = 0;
++    memset(s_mgx_sused, 0, sizeof s_mgx_sused);
++    memset(s_mgx_sn, 0, sizeof s_mgx_sn);
++    memset(s_mgx_sfree, 0, sizeof s_mgx_sfree);
++    heap_caps_walk(MGX_CAPS, mgx_walk, NULL);
++    esp_rom_printf("@mgx dump %s at spawn %u: %u tasks, %u heaps\n", why, n, (unsigned)nt, s_mgx_nheaps);
++    for (unsigned h = 0; h < s_mgx_nheaps; h++)
++        esp_rom_printf("@mgx heap %x-%x small: used %u in %u blocks, free %u\n", (unsigned)s_mgx_heap[h],
++                       (unsigned)s_mgx_heap_end[h], (unsigned)s_mgx_sused[h], (unsigned)s_mgx_sn[h],
++                       (unsigned)s_mgx_sfree[h]);
++    for (unsigned i = 0; i < s_mgx_nblk; i++) {
++        const mgx_blk_t *b = &s_mgx_blk[i];
++        const char *what = "";
++        for (UBaseType_t k = 0; k < nt; k++) {
++            uintptr_t st = (uintptr_t)xTaskGetStackStart((TaskHandle_t)snap[k].pxTCB);
++            if (st >= b->p && st < b->p + b->size) { what = pcTaskGetName((TaskHandle_t)snap[k].pxTCB); break; }
++        }
++        for (int g = 0; !*what && g < s_nguards; g++)
++            if ((uintptr_t)s_guards[g].base >= b->p && (uintptr_t)s_guards[g].base < b->p + b->size)
++                what = s_guards[g].owner == s_main_task ? "main data stack" : "worker data stack";
++        if (!*what && s_pool && (uintptr_t)s_pool >= b->p && (uintptr_t)s_pool < b->p + b->size) what = "pool";
++        esp_rom_printf("@mgx blk heap %x at %x size %u %s %s\n", (unsigned)b->heap, (unsigned)b->p,
++                       (unsigned)b->size, b->used ? "used" : "FREE", what);
++    }
++    for (UBaseType_t k = 0; k < nt; k++) {
++        TaskHandle_t th = (TaskHandle_t)snap[k].pxTCB;
++        uintptr_t st = (uintptr_t)xTaskGetStackStart(th);
++        esp_rom_printf("@mgx task %s tcb %x stack %x %s\n", pcTaskGetName(th), (unsigned)(uintptr_t)th,
++                       (unsigned)st, esp_ptr_internal((void *)st) ? "int" : "ext");
++    }
++}
++/* ---- end of EXPERIMENT ---- */
++
+ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
++    unsigned mgx_n = ++s_mgx_spawns;
++    mgx_line("spawn", mgx_n, 0);
++    if (mgx_n == 1) mgx_dump("first", mgx_n);
+     if (mg_stack_report_on && s_main_task) {    /* the program's threads: see mg_report_worker */
+         mg_start_t *st = malloc(sizeof *st);
+         if (st) {
+@@ -356,6 +438,10 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
+         }
+     }
+     int r = __real_pthread_create(t, attr, fn, arg);
++    if (r) {
++        mgx_line("refused", mgx_n, r);
++        if (!s_mgx_dumps++) mgx_dump("refused", mgx_n);
++    }
+     if ((r == EAGAIN || r == ENOMEM) && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+         s_stack_waits++;
+         for (int i = 0; i < MG_REFUSE_RETRIES && (r == EAGAIN || r == ENOMEM); i++) {
+@@ -363,6 +449,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(
+             r = __real_pthread_create(t, attr, fn, arg);
+         }
+     }
++    mgx_line(r ? "gave_up" : "created", mgx_n, r);
+     if (!r && s_main_task) s_wrk_started++;     /* for the stack report; the program's threads only */
+     if (r && fn == mg_report_worker) free(arg);
+     return r;
+@@ -395,6 +482,11 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+         p = mg_alloc(want, 1);
+         if (!p) { errno = ENOMEM; return MAP_FAILED; }
+     }
++    esp_rom_printf("@mgx dstack %s %u at %x %s int_free %u int_largest %u\n",   /* EXPERIMENT */
++                   me == s_main_task ? "main" : "worker", (unsigned)want, (unsigned)(uintptr_t)p,
++                   in_pool(p) ? "pool" : esp_ptr_internal(p) ? "int" : "psram",
++                   (unsigned)heap_caps_get_free_size(MGX_CAPS),
++                   (unsigned)heap_caps_get_largest_free_block(MGX_CAPS));
+     if (mg_stack_report_on) memset(p, MG_FILL, want);
+     taskENTER_CRITICAL(&s_lock);
+     s_bytes_reserved += want;
