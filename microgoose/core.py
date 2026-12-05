@@ -658,10 +658,13 @@ SUMS_ALONE = re.compile(
 
 def sums_one_at_a_time(m: re.Match) -> str:
     """One blocks-only sum (SUMS_ALONE) as the loop v2026.4 wrote for the terms
-    left after the blocks: `for (; k < N; k++) { ...; s = (s + (TERM)); }`.
+    left after the blocks: `for (; k < N; k++) { ...; s = (s + (T)(TERM)); }`.
     Each term is worked out and added in the order the blocks took them, so
-    the sum, its rounding and its checks are the same. The block's counter
-    and array may appear nowhere else in the loop, or the loop is left."""
+    the sum, its rounding and its checks are the same. The cast to the
+    block's element type T does what storing the term in the block did (the
+    suite's mat_check adds f32 values to an f64 sum through an f64 block).
+    The block's counter and array may appear nowhere else in the loop, or
+    the loop is left."""
     i, k, n = m["i"], m["k"], m["n"]
     body, term = m["body"], m["term"]
     words = set(re.findall(r"\w+", body + term + n))
@@ -671,7 +674,7 @@ def sums_one_at_a_time(m: re.Match) -> str:
     return (f"{i}/* loop shape: sum terms in blocks of {m['b']}, run one at a time by microgoose */\n"
             f"{i}for (; {k} < {n}; {k}++) {{\n"
             f"{inner}"
-            f"{i}    {m['s']} = ({m['s']} + ({term}));\n"
+            f"{i}    {m['s']} = ({m['s']} + ({m['ty']})({term}));\n"
             f"{i}}}\n")
 
 

@@ -388,6 +388,9 @@ SUM_ALONE = """\
 """
 
 
+MATMUL_TERM = "((gs_f32)((gs_f32)(GS_GL->MA_g.e[t11])) * (gs_f32)(GS_GL->MB_g.e[t12]))"
+
+
 def test_a_sum_in_blocks_alone_runs_one_term_at_a_time():
     """matmul_f32's inner sum as Goose v2026.5 writes it, and as microgoose
     rewrites it: the loop v2026.4 wrote for the terms after the blocks, with
@@ -398,10 +401,32 @@ def test_a_sum_in_blocks_alone_runs_one_term_at_a_time():
             for (; k_g < t6; k_g++) {
                 t11 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(i_g), 32, gs_file0, 9)), k_g, gs_file0, 9);
                 t12 = gs_add_i64((gs_i64)(gs_mul_i64((gs_i64)(k_g), 32, gs_file0, 9)), j_g, gs_file0, 9);
-                s_g = (s_g + (((gs_f32)((gs_f32)(GS_GL->MA_g.e[t11])) * (gs_f32)(GS_GL->MB_g.e[t12]))));
+""" + f"                s_g = (s_g + (gs_f32)({MATMUL_TERM}));\n" + """\
             }
             GS_GL->MC_g.e[t14] = s_g;
 """
+
+
+def test_a_wider_block_keeps_its_conversion():
+    """mat_check's sum: f32 values into an f64 sum through an f64 block.
+    Each term is converted to the block's type, as storing it there did."""
+    widen = ("            int64_t t216 = 0;\n"
+             "            /* loop shape: sum terms in blocks of 8 */\n"
+             "            while ((1024) - t216 >= 8) {\n"
+             "                gs_f64 t220[8];\n"
+             "                for (int64_t t219 = 0; t219 < 8; t219++, t216++) {\n"
+             "                    v_g = GS_GL->MC_g.e[t216];\n"
+             "                    t220[t219] = v_g;\n"
+             "                }\n"
+             "                for (int64_t t221 = 0; t221 < 8; t221++) s_g_6 = s_g_6 + t220[t221];\n"
+             "            }\n")
+    assert mg.plain_sums(widen) == mg.SUMS_MARK + (
+        "            int64_t t216 = 0;\n"
+        "            /* loop shape: sum terms in blocks of 8, run one at a time by microgoose */\n"
+        "            for (; t216 < (1024); t216++) {\n"
+        "                v_g = GS_GL->MC_g.e[t216];\n"
+        "                s_g_6 = (s_g_6 + (gs_f64)(v_g));\n"
+        "            }\n")
 
 
 def test_a_sum_in_blocks_of_another_shape_keeps_running():
