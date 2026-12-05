@@ -545,34 +545,35 @@ stands as it was written.
     - **Two defects** in the port came up on the way, items 11 and 12
       above, and both are fixed: the published runs are with the fixes.
 - **The WROVER-E** (a classic ESP32 with 8 MB of PSRAM, 4 MB of it
-  mapped) ran the suite in MicroGoose and C, 5 boots each, on main at
-  `e38087e`
+  mapped) ran the suite in MicroGoose and C, 5 boots each: MicroGoose at
+  `e53e7d1`, with
+  [section 16](optimizations.md#16-finished-workers-stacks-freed-as-they-end)'s
+  change, and C on main at `e38087e`
   ([Results](results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram)). It
   runs the WROOM-32's images, and it has no baseline and no other
   language. Every MicroGoose result matches C's.
     - **The WROOM-32's speed** on compute and scaling: MicroGoose's
-      medians there are within 1.2% of the WROOM-32's, and a spawn's
-      within 2%. Against C: `mandel_f64` 1.00, `crc32` 0.89,
-      `queue_2000` 0.63, `matmul_f32` 1.37, `heapsort` 1.92 and a spawn
-      1.62.
-    - **The suite stops at `scale_4w`** in every boot, as built and with
-      `--worker-reserve 4K`, as in every WROVER-E run since
-      [section 4](optimizations.md#4-spawning-a-workers-copy-of-the-globals):
-      ESP-IDF can't create the fourth worker's task (`pthread: Failed
-      to create task`), with over 4 MB of the heap free, most of it
-      PSRAM. A task's stack comes from internal RAM. What takes that
-      RAM here, where the WROOM-32 now runs the whole suite, hasn't been
-      measured. `scale_main`, which comes after it, isn't measured on
-      this board, and its timer, pin and fault numbers come from runs of
-      those groups alone.
-    - **Waking:** a timer tick reaches the program in 11 µs against C's
+      medians there are within 0.9% of the WROOM-32's. Against C:
+      `mandel_f64` 1.00, `crc32` 0.89, `queue_2000` 0.64, `matmul_f32`
+      1.37, `heapsort` 1.92 and `scale_4w` 1.03.
+    - **A spawn** takes 84 µs, 0.85 of C's 99, where the WROOM-32's takes
+      157: on a board with PSRAM a finished worker's thread waits for
+      the next spawn
+      ([section 15](optimizations.md#15-spawning-a-parked-thread)).
+    - **The suite runs to its end** in every boot, as built and with
+      `--worker-reserve 4K`. Until section 16 it stopped at `scale_4w`
+      with over 4 MB of the heap free: a worker's native stack comes from
+      internal RAM, what is left of it here holds four, and a finished
+      worker's stack waited for an idle task, which didn't run while the
+      workers kept both cores. The port now frees it as the worker's
+      thread ends.
+    - **Waking:** a timer tick reaches the program in 12 µs against C's
       10, and a pin edge in 12 against 10. Beside a busy worker, 12 µs
       for both, where C at equal priorities waits for the time slice:
       medians of 1,416 and 535.5 µs.
-    - **Size:** a 266,390-byte image against C's 184,622, and less
-      static RAM than C, 59,956 bytes against
-      75,512. The suite starts with 4,320,403 bytes of heap free, PSRAM
-      included.
+    - **Size:** a 269,218-byte image against C's 184,622, and less
+      static RAM than C, 60,212 bytes against 75,512. The suite starts
+      with 4,320,147 bytes of heap free, PSRAM included.
 
 ## What this report doesn't cover
 

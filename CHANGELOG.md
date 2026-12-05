@@ -35,13 +35,9 @@
   on the [results](https://microgoose.dev/benchmarks/results/) page, in
   the chart of MicroGoose against C and in the README's table. Every
   result matches C's, and MicroGoose's compute and scaling medians are
-  within 1.2% of the WROOM-32's. The suite stops at `scale_4w` there in
-  every boot: ESP-IDF can't create the fourth worker's task, whose stack
-  comes from internal RAM, with over 4 MB of the heap free, most of it
-  PSRAM. Its timer, pin and
-  fault numbers come from runs of those groups alone. `bench/run.py
-  --target esp32 --label wrover` runs it, and the report tells its runs
-  from the WROOM-32's by that label.
+  within 0.9% of the WROOM-32's. The suite runs to its end there since
+  the change below. `bench/run.py --target esp32 --label wrover` runs it,
+  and the report tells its runs from the WROOM-32's by that label.
 - `--emulate` for the Pico 2 W, in
   [picoem](https://github.com/0x4d44/picoem)'s RP2350 model: `microgoose
   run --target pico2w --emulate` builds the `pico2w_uart` env (the same
@@ -144,6 +140,22 @@
   for each spawn: with threads waiting there, the suite ran out of memory
   in 2 boots of 5. See
   [Optimizations, section 15](https://microgoose.dev/benchmarks/optimizations/#15-spawning-a-parked-thread).
+- ESP32s with PSRAM (the S3 and the WROVER-E): a finished worker's native
+  stack is freed as its thread ends. ESP-IDF left it to an idle task, and
+  while other workers kept both cores busy an idle task didn't run. On
+  the WROVER-E, where four 16 KB native stacks fit in the internal RAM
+  left, that ended the benchmark suite at `scale_4w` in every boot, with
+  `cannot create thread` and over 4 MB of the heap free. A worker's
+  thread is now joined as it ends, by a task above the program's
+  priorities. The suite runs to its end on the WROVER-E, as built and
+  with `--worker-reserve 4K`. The joining task holds 2 KB of internal RAM
+  from the first worker on, and a detached pthread a program starts
+  itself is joined too: an empty one, created and waited for, takes 120
+  µs against 83 on the S3. The WROOM-32 frees them as before: joining
+  each thread there put its end on the next spawn's path. It runs none
+  of the new code, but its contained faults take 322 µs in the suite
+  against 242, and why wasn't found. See
+  [Optimizations, section 16](https://microgoose.dev/benchmarks/optimizations/#16-finished-workers-stacks-freed-as-they-end).
 - UART frames other than 8N1, inverted lines, breaks and RS-485, on every
   board: `uart_format` (5 to 8 data bits, 7 or 8 on the H7; even, odd or
   no parity; 1 or 2 stop bits), `uart_invert`, `uart_break` and

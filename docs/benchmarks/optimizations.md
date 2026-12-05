@@ -24,7 +24,7 @@ ranked the gaps. Each section gives:
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's, and [the report](report.md) sums up the first
-nine sections. Sections 10 to 15 came after it.
+nine sections. Sections 10 to 16 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -4759,3 +4759,458 @@ code unless named.
 - **The thread handle is reused.** The runtime starts its workers detached
   and never joins them, so nothing reads a worker's `pthread_t` after it
   ends.
+
+## 16. Finished workers' stacks, freed as they end
+
+**Cause.** On the WROVER-E every boot of the suite stopped at `scale_4w`,
+before [section 15](#15-spawning-a-parked-thread) and after it. ESP-IDF
+printed `E pthread: Failed to create task!` six or seven times, then the
+program ended with `goose runtime error: cannot create thread` and 4.25
+MB of heap free, nearly all of it PSRAM. A worker's native stack has to
+be in internal RAM. A probe on `e38087e`, before section 15, printed the
+internal RAM before each spawn, and at the first refused one every block
+of it and every task
+([its runs](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T173202Z-esp32-goose-e38087e-wrover-spawn-refused),
+with its `experiment.patch`). In boot 2 the refused spawn was the 149th,
+the fourth of a `scale_4w` round:
+
+- **Not a shortage.** 53,247 bytes of internal RAM were free, in four
+  blocks of 15,536, 14,648, 14,636 and 7,928 bytes. A native stack is
+  16,384.
+- **Room for four.** The one block that holds 16 KB stacks is the top
+  111 KB of the ESP32's data RAM. With PSRAM, ESP-IDF keeps the first 32
+  KB of it for DMA and for internal-only allocations
+  (`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`), as a heap of its own, and the
+  rest held four native stacks and 14,636 bytes. Three were the round's
+  running workers. The fourth was a worker of the round before:
+  finished, its task deleted, its stack not yet freed.
+- **Why it wasn't freed.** The runtime starts a worker as a detached
+  pthread, and on ESP-IDF a detached pthread deletes its own task when it
+  ends. A task can't free the stack it runs on, so FreeRTOS leaves that
+  to an idle task, which runs only when its core has nothing else to do.
+  Both idle tasks were ready and not running: the three workers, at
+  priority 5, kept both cores. The spawn's wait of up to five ticks
+  ([section 9](#9-the-wrooms-memory-rules)) ran out, and the stack was
+  freed just after the spawn had given up.
+- **Why not five.** Main's data stacks were in internal RAM too, six of
+  16 KB, and the sixth was in the 32 KB pool, which left 15,536 bytes of
+  it: without it the pool would have held a fifth native stack. The
+  workers' data stacks were in PSRAM. The WROOM has no PSRAM and no pool.
+- **With section 15's parked threads** two finished threads wait for the
+  next spawn, holding their stacks, and the rest end as before and wait
+  for an idle task. On main (`e5c3555`) the suite still stopped at
+  `scale_4w` in all 5 boots, and each boot's last line says a stack
+  waited.
+- **The same on the WROOM, less often.** Section 12 left two things there
+  unexplained: 4 boots in 20 with a spawn of 2,153 to 4,303 µs, and one
+  boot refused `scale_4w`'s threads. In the WROOM's runs since, every
+  spawn over 1,000 µs (2,025 to 4,303) came in a boot whose last line says
+  a stack waited, and no boot without one had such a spawn: 2 to 4 ticks
+  of waiting for an idle task. The refused boot had waited too.
+
+**Change.** Four commits in `components/microgoose/mg_compat.c`, for the
+ESP32s with PSRAM (the S3 and the WROVER-E), with `--wrap=pthread_exit`
+in the component's `CMakeLists.txt`. On the WROOM-32 the new code
+doesn't run: the last commit takes the first one off it, for what it
+cost there (below). A fifth, `79be83d`, changes only comments, so the
+runs below are of `e53e7d1`.
+
+- **Joined as it ends (`d7a8437`).** A thread the runtime asks for
+  detached is created joinable. When its function returns, it puts itself
+  on a list, takes priority 9 and wakes a reaper task at priority 9:
+  above the 5 to 8 the program's tasks take with `task_priority`, so busy
+  workers can't hold it off. `pthread_exit` then suspends the thread. Once
+  the thread runs on neither core, the reaper joins it, and
+  `pthread_join` deletes a task that isn't running, which frees its stack
+  and control block there and then. Any detached pthread is made
+  joinable this way, the program's own as well as the runtime's workers.
+- **Off both cores first.** Deleted while it still ran on the other core,
+  the task would be left to an idle task again. At priority 9 the thread
+  keeps its own core when it wakes the reaper, which runs on the other
+  and waits the microseconds the thread takes to stop: up to 200 µs of
+  spinning, then a tick at a time.
+- **Parked threads aren't joined.** A pool thread's function returns only
+  when the thread ends: when it doesn't park, when a refused allocation
+  sends it away, or after its second with no spawn. Only then is it
+  reaped. Counted (`patches/reaperstack.py` with `trace`), `spawn_costs`
+  on the WROVER-E ran 408 of its 410 spawns on a parked thread, and the
+  reaper joined 102 threads: the 100 empty detached pthreads the program
+  times, and two pool threads that ended.
+- **A refused allocation joins too.** A spawn, a data stack or a worker's
+  globals that finds no room first sends the parked threads away, as
+  before, then joins any stopped thread the reaper hasn't reached, then
+  waits up to five ticks as before. The count on the program's last line
+  is of the allocations that found no room at first, whether or not they
+  waited a tick.
+- **The reaper's cost.** It starts with the first worker, so a program
+  without workers doesn't pay for it: 2 KB of stack and a control block,
+  in internal RAM, from then on. A thread that ends through
+  `pthread_exit` is put on the list there.
+- **A worker's data stack keeps out of broken-up internal RAM
+  (`a47d689`).** With PSRAM, a worker's data stack took internal RAM while
+  the free total left 64 KB beside it. Now it also needs one block that
+  holds it and the 64 KB, and otherwise goes to PSRAM, as it did when the
+  free total was short. Without PSRAM nothing changes: there the
+  alternative is to refuse the stack. With the first commit alone,
+  `low_heap` on the WROVER-E was refused a native stack with 59 KB of
+  internal RAM free, none of it in a piece over 15 KB: the next workers'
+  data stacks had taken the places of the stacks just freed, where on
+  main those were still held (below).
+- **A parked thread reads its own handle before it parks (`259161d`).**
+  Section 15's pool thread called `pthread_self()` inside the critical
+  section it parks in. `pthread_self` takes pthread's own lock, a mutex,
+  and inside a critical section newlib can't wait for one: if another
+  task holds it at that moment, creating, joining or ending a pthread,
+  newlib aborts the program: `abort() was called`, with no message. With
+  the reaper joining threads as they end, `spawn_costs` aborted that way
+  in every run on the WROVER-E, within its first 205 spawns, and with the
+  reaper's stack at 2,560 bytes or more it didn't: it depends on timing.
+  The thread now reads its handle once, as it starts. Main has the same
+  code, but `spawn_costs` ran to its end there on the S3 and the
+  WROVER-E, the boards that park.
+- **Only with PSRAM (`e53e7d1`).** On the WROOM-32 the reaper joined
+  every worker's thread, since none park there, and the suite's
+  `spawn_wait` took 234 µs against main's 157. So on a board without
+  PSRAM a detached thread deletes itself as before, and a refused
+  allocation waits for an idle task, as on main.
+
+**Before and after.** 5 boots each, main (`e5c3555`) and the change
+(`e53e7d1`) built on the same day in worktrees of one path length. Main
+stopped at `scale_4w` in every boot on the WROVER-E, so 11 of its
+benchmarks have no "before" there.
+
+- **WROVER-E.** Before:
+  [20261205T180520Z-esp32-goose-e5c3555-wrover-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T180520Z-esp32-goose-e5c3555-wrover-main).
+  After:
+  [20261205T203655Z-esp32-goose-e53e7d1-wrover](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T203655Z-esp32-goose-e53e7d1-wrover),
+  and with `--worker-reserve 4K`
+  [20261205T204127Z-esp32-goose-e53e7d1-wrover-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T204127Z-esp32-goose-e53e7d1-wrover-worker-reserve-4k):
+  the board's columns in [Results](results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram)
+  and [the report](report.md#since-the-report) now.
+- **S3.** Before:
+  [20261205T180921Z-s3-goose-e5c3555-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T180921Z-s3-goose-e5c3555-main).
+  After:
+  [20261205T210501Z-s3-goose-e53e7d1](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-worker-reaper/runs/20261205T210501Z-s3-goose-e53e7d1).
+- **WROOM-32,** where the change runs main's code. Before:
+  [20261205T181531Z-esp32-goose-e5c3555-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T181531Z-esp32-goose-e5c3555-main).
+  After:
+  [20261205T204552Z-esp32-goose-e53e7d1](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-worker-reaper/runs/20261205T204552Z-esp32-goose-e53e7d1),
+  and with `--worker-reserve 4K`
+  [20261205T205012Z-esp32-goose-e53e7d1-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-worker-reaper/runs/20261205T205012Z-esp32-goose-e53e7d1-worker-reserve-4k).
+
+The S3's and the WROOM's runs stay with the probe's data, and Results and
+the report keep [section 13](#13-queues-nodes-for-a-backlog)'s runs for
+those boards. `÷ c` is against each board's published C.
+
+| WROVER-E, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,490 | 5,493 | 1.001 | 1.92 |
+| `mandel_f64` | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 2,824 | 2,873 | 1.017 | 0.64 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 77.5 | 84 | 1.084 | 0.85 |
+| `scale_main` | — | 647,585 | — | 1.03 |
+| `scale_1w` | 652,855 | 652,857 | 1.000 | 1.04 |
+| `scale_2w` | 355,405 | 355,397 | 1.000 | 1.03 |
+| `scale_4w` | — | 355,060 | — | 1.03 |
+| `timer_idle_gap` | — | 1,000 | — | 1.00 |
+| `timer_idle_wake` | — | 12 | — | 1.20 |
+| `timer_busy_gap` | — | 1,000 | — | 1.00 |
+| `timer_busy_wake` | — | 12 | — | 0.01 |
+| `pin_idle_gap` | — | 1,002 | — | 1.00 |
+| `pin_idle_wake` | — | 12 | — | 1.20 |
+| `pin_busy_gap` | — | 1,002 | — | 1.00 |
+| `pin_busy_wake` | — | 12 | — | 0.02 |
+| `fault_contained` | — | 234 | — | — |
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,735 | 4,735 | 1.000 | 1.96 |
+| `mandel_f64` | 166,166 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,452 | 7,451 | 1.000 | 1.03 |
+| `matmul_f32` | 1,688 | 1,688 | 1.000 | 1.31 |
+| `queue_2000` | 2,759 | 2,785 | 1.009 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 54 | 53 | 0.981 | 0.65 |
+| `scale_main` | 630,228 | 630,228 | 1.000 | 1.03 |
+| `scale_1w` | 625,762 | 625,757 | 1.000 | 1.02 |
+| `scale_2w` | 321,669 | 321,661 | 1.000 | 1.02 |
+| `scale_4w` | 322,438 | 322,481 | 1.000 | 1.02 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 9 | 10 | 1.111 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 10 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 11 | 11 | 1.000 | 0.02 |
+| `fault_contained` | 134 | 139 | 1.037 | — |
+
+| WROOM-32, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,701 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,490 | 5,490 | 1.000 | 1.92 |
+| `mandel_f64` | 171,316 | 171,316 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 2,925 | 2,928 | 1.001 | 0.62 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 157 | 159 | 1.013 | 1.62 |
+| `scale_main` | 647,585 | 647,585 | 1.000 | 1.03 |
+| `scale_1w` | 650,345 | 652,937 | 1.004 | 1.04 |
+| `scale_2w` | 355,188 | 355,176 | 1.000 | 1.03 |
+| `scale_4w` | 355,517 | 355,574 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 | 11 | 0.917 | 0.01 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `pin_busy_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_busy_wake` | 12 | 12 | 1.000 | 0.02 |
+| `fault_contained` | 242 | 322 | 1.331 | — |
+
+**What moved.**
+
+- **The WROVER-E runs the suite to its end** in 5 boots of 5, as built
+  and with `--worker-reserve 4K`, and no boot's last line says a stack
+  waited. Its compute and scaling medians are within 0.9% of the
+  WROOM-32's published ones, and `scale_4w` takes 355,060 µs, 1.03 of
+  C's. Of the 11 benchmarks main got through, only `queue_2000` and
+  `spawn_wait` moved by more than 0.1%. `queue_2000` moves from boot to
+  boot there: 2,728 to 2,971 µs a boot with the change, 2,767 to 2,972
+  on main.
+- **`spawn_wait` on the WROVER-E** takes 84 µs against 77.5, 1.084, and
+  84 with `--worker-reserve 4K`. In `spawn_costs` a spawn and wait takes
+  71 µs with both builds, 408 of its 410 spawns on a parked thread with
+  both, so the parked spawn itself costs no more. The suite's loop moved
+  from build to build when the `threads` group ran alone (in the probe's
+  `runs/`): 77 µs on main, 81 on `259161d` and 85 on `259161d` without
+  the placement rule. What makes the suite's 84 wasn't found.
+- **`fault_contained` on the WROVER-E** takes 234 µs, and 242 with
+  `--worker-reserve 4K`. Main never got there.
+- **The S3** moved by under 1% but for `fault_contained`, 139 µs against
+  134, which the same code gave as 125 in `259161d`'s run, and
+  `timer_idle_wake`, 10 µs against 9.
+- **The WROOM-32 runs main's code, and is slower at two things.**
+  `fault_contained` takes 322 µs against 242, in every boot, and 330 with
+  `--worker-reserve 4K` against the published run's 256. In `spawn_costs`
+  a spawn and wait takes 173 µs against 158, and an empty detached
+  pthread 125.2 against 109.6. The suite's `spawn_wait` takes 159 against
+  157. A thread started there goes through none of the change's new code,
+  only a check for PSRAM whose answer is kept. What makes the difference
+  wasn't found (below).
+- **The free heap** reads 2,200 bytes lower on the S3 and the WROVER-E
+  from the first worker on, the reaper's stack and control block: after
+  the `threads` group, 4,296,955 bytes against 4,299,155 on the
+  WROVER-E. At the start it's 12 to 16 bytes lower on every board.
+- **Size.** The image grows by 1,284 to 1,340 bytes and static RAM by 16,
+  on each board: 269,218 bytes on the WROVER-E against 267,934.
+
+**The WROOM-32's slower faults.** The `faults` group alone, 5 boots, and
+`spawn_costs`, on the WROOM, with things added to each build that its
+code never runs (`layout_pad.py`, `comppad.py`, `mainpad.py` and
+`nowrapexit.py` in the probe folder; the runs are in its `runs/`):
+
+| build | `fault_contained` (µs) | `spawn_costs`: a spawn and wait (µs) |
+|---|---|---|
+| main | 262 | 158 |
+| main, 256 unused `nop`s at the end of `mg_hal.c` | 265 | 158 |
+| main, 1,024 of them | 265 | 158 |
+| main, 1,024 at the top of `mg_compat.c` | 268 | 158 |
+| main, a thread-local pointer, as the change adds | 264 | 158 |
+| main, 16 bytes of static RAM, as the change adds | 266 | 158 |
+| the change | 334 | 173 |
+| the change, 256 unused `nop`s at the end of `mg_hal.c` | 337 | 173 |
+| the change, 1,024 of them | 337 | 173 |
+| the change, 1,024 at the top of `mg_compat.c` | 339 | 170 |
+| the change without `--wrap=pthread_exit` | 350 | 162 |
+
+Main stays at 262 to 268 µs a fault with each, and the change at 334 to
+350, 66 µs or more above any of main's. Section 14 saw the WROOM's `fault_contained`
+move between 256.5 and 332 µs in builds that added no instruction to it,
+and unused code didn't move it either. What the change does to it here
+isn't known.
+
+**The reaper on the WROOM-32.** Each column is one build on `259161d`, the
+change before its last commit, with the reaper as it was and in three
+other forms, each patched in for the trial (`patches/` in the probe
+folder). The suite's medians come from 5 boots; the rest is one run of
+each stress program.
+
+| WROOM-32 | main (`e5c3555`) | reaper at priority 9 (the change) | reaper at priority 1 (`lazy`) | `lazy` with its stack in static RAM (`lazystatic`) | ending at 9, reaper at 1, stack in static RAM (`hybrid`) |
+|---|---|---|---|---|---|
+| `spawn_wait` (µs) | 157 | 234 | 169 | | 174 |
+| `fault_contained` (µs) | 242 | 561 | 369.5 | | 360 |
+| `spawn_costs`: a spawn and wait (µs) | 158 | 225 | 190 | 189 | 182 |
+| `spawn_costs`: an empty detached pthread (µs) | 109.6 | 172.3 | 120.0 | 120.7 | 128.4 |
+| `spawn_reclaim`: lowest free heap, under its start | 82,668 | 18,972 | 68,596 | 83,048 | 66,456 |
+| `heap_needs`: kept after the first worker ends | 296 | 2,460 | 2,364 | 216 | 312 |
+| `low_heap` | passes | refused a data stack | refused a data stack | refused a data stack | refused a data stack |
+
+- **Every spawn pays for the join.** Joining a thread at priority 9 puts
+  its end, and `pthread_join`'s own work, on the core the program runs on
+  at the moment it ends, ahead of the next spawn. A reaper just above the
+  idle tasks costs less, since it joins when a core has nothing else to
+  do, but still 12 to 32 µs a spawn, and 118 to 128 in
+  `fault_contained`.
+- **`heap_needs`** finds the reaper's stack and control block, about 2
+  KB, held from the first worker on, except where its stack is in
+  static RAM.
+- **`spawn_reclaim`** fell 18,972 bytes under its start, against 82,668:
+  without a reaper at priority 9, several finished threads' stacks wait
+  for an idle task at once.
+- **`low_heap` was refused** a data stack taking its four workers again,
+  with every reaper. Its 2 KB isn't why: main holding 2,148 bytes of
+  internal RAM from its first spawn on, no reaper (`patches/mainfoot.py`,
+  `low_heap-esp32-main-2k.log`), passes, 384 bytes under its start. Why
+  the joins move the refusal there wasn't measured.
+- **On the WROVER-E the slower reapers don't do the job.** With `lazy`
+  and with `hybrid`, the suite stopped at `scale_4w` in 5 boots of 5,
+  after 7 to 13 `Failed to create task!` each, as on main. With workers
+  on both cores a reaper at priority 1 doesn't run, as the idle tasks
+  don't. A refused spawn joins the stopped threads itself, but a reaper
+  that takes the list and is then preempted keeps it from the spawn. That
+  is the likely way they fail, not checked.
+
+
+**`low_heap` on the WROVER-E.** The program is written for a board
+without PSRAM: it takes workers until internal RAM won't hold another,
+lets them go, takes as many again 20 times, and checks that the free heap
+ends where it started. On the WROVER-E it fails before the change and
+after it, at different places, and that is where the change's cost
+shows. Each line is one run, in the probe folder:
+
+| build | workers held | taken again 20 times | free heap at the end |
+|---|---|---|---|
+| main (`e5c3555`) | 5 | yes | 17,548 bytes under its start: fails |
+| the reaper alone (`d7a8437`) | 5 | refused a native stack | |
+| main with the placement rule alone | 8 | yes | 17,320 under: fails |
+| the same, holding 2,148 bytes from its first spawn on | 8 | refused a native stack | |
+| the change | 8 | refused a native stack | |
+| the change with `lazy`, `hybrid` or `lazystatic` | 8 | refused a native stack | |
+
+- **Main holds five** because a worker's data stack takes internal RAM
+  beside its native stack while the free total leaves 64 KB. With the
+  placement rule the data stacks go to PSRAM, since no block of internal
+  RAM holds one and 64 KB more (the largest is 77,824 bytes at the
+  start), and eight native stacks fit.
+- **The reaper alone** freed each finished worker's stacks at once, and
+  the next workers' data stacks took their places: the refused native
+  stack found 58,947 bytes free, the largest piece 15,360. That is what
+  the placement rule is for.
+- **The eighth worker isn't taken again** with the reaper's 2 KB in
+  internal RAM. Main with the placement rule and 2,148 bytes held from its
+  first spawn, no reaper (`patches/mainfoot.py`), is refused at the same
+  place, and so is a reaper whose stack is in static RAM, which comes out
+  of the same internal RAM. At the refusal, with the change, 60,635 bytes
+  were free and the largest piece was 14,848
+  (`low_heap-wrover-heapwalk.log`).
+- **Main's end check** comes 20 ms after its last workers end, while up
+  to two finished threads can still be parked
+  ([section 15](#15-spawning-a-parked-thread)), and finds 17,548 bytes
+  held where it allows 4,200. `low_heap` doesn't wait a second for them,
+  as `worker_globals` does.
+
+**Checks.** One board at a time, the S3 and the WROOM never awake
+together while either ran, with `e53e7d1` unless named.
+
+- **The reaper doesn't take a parked thread:** above, 102 joins in
+  `spawn_costs`' 410 spawns, 408 of them on a parked thread.
+- **Parking alone doesn't get the WROVER-E through:** main, which parks,
+  stopped at `scale_4w` in 5 boots of 5 (Cause, above).
+- **The WROVER-E's stress programs.** `spawn_reclaim` fell 19,048 bytes
+  under its start and no further (main: 16,772), the reaper's 2 KB more.
+  After `abort_records`'
+  200 waited aborts the free heap is where it was, as on main, and after
+  the unwaited and the plain ones 6,172 and 6,536 bytes under (main:
+  6,152 and 23,096). `worker_globals` loses 0 bytes over its 100 rounds
+  (main: 1,548). `contained_aborts` catches 3,000 of 3,000. In
+  `heap_needs` a worker that has ended keeps 19,048 bytes: its parked
+  thread, and the reaper's stack, started by that first worker (main:
+  16,856). `sync_stress`, `qnode_stress`, `event_prio` and `stack_use`
+  pass, and `qnode_flow` and `region_shrink` end as on main:
+  `region_shrink` with "cannot create thread", as its header says it does
+  on the ESP32s. `low_heap`: above.
+- **The S3's stress programs.** `spawn_reclaim` fell 18,952 bytes under
+  its start and no further, against 16,768: the reaper's 2 KB more. After
+  `abort_records`' waited, unwaited and plain aborts the free heap is 0,
+  6,152 and 6,536 bytes under (main: 0, 6,184 and 6,536).
+  `worker_globals` loses 1,548 bytes (main: 0), under its limit of 4,200:
+  its runs in this section's and section 15's probes lost 0 to 1,548, in
+  steps of 516, with main and with the change. `contained_aborts`
+  catches 3,000 of 3,000, `sync_stress`, `qnode_stress`, `event_prio` and
+  `stack_use` pass, and `qnode_flow` and `region_shrink` end as on main.
+- **The WROOM-32's stress programs** pass as on main. `low_heap` holds 4
+  workers, takes them again 20 times and ends 384 bytes under its start
+  (main: 900). `worker_globals` loses 516 bytes, as on main. In
+  `heap_needs` a worker that has ended keeps 312 bytes (main: 296).
+  `spawn_reclaim` fell 66,180 bytes under its start, against 82,668, and
+  `abort_records` gives other numbers than main's, in steps of one
+  finished worker's memory (16,492 bytes), as
+  [section 2](#2-queues-the-runtimes-locks) found they do from one run to
+  the next.
+- **Conformance in QEMU:** 24 of 24 samples on the S3 and 21 of 21 on the
+  WROOM, with the samples that don't fit skipped as before (one on the S3,
+  four on the WROOM).
+- **Unit tests:** 203 pass, 24 skipped, as on main. The change is in the
+  port's C, which the stress programs above check on the boards.
+- **Results** match C's in every boot of the runs above.
+- **Raw data.** Every log and run behind this section is in
+  [bench/results/probes/20261205-worker-reaper](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-worker-reaper),
+  with what each shows.
+
+**Not taken.**
+
+- **Native stacks in PSRAM.** ESP-IDF can put a task's stack in PSRAM
+  (`CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM`, off by default), but such
+  a task must not run while the flash cache is off, so a flash write from
+  the file tree or NVS would have to go through another task. It also
+  leaves the cause in place on every board.
+- **Main's sixth data stack out of the pool.** That gives the WROVER-E a
+  fifth place for a native stack, and the same race at five workers.
+- **A longer wait.** While workers keep both cores, no number of ticks
+  makes an idle task run.
+- **Joining in `thread_wait`.** It would put the join on main's path, and
+  a worker nobody waits for would still be freed only by an idle task.
+- **A reaper that waits for an idle core** (`lazy`, `hybrid`), with or
+  without its stack in static RAM: cheaper on the WROOM, but the
+  WROVER-E's suite stopped at `scale_4w` again (above).
+- **The reaper on the WROOM-32.** It made every spawn slower there and
+  broke `low_heap`, for a refusal seen in one boot of 15 and a slow
+  spawn in 4 boots of 20.
+
+**What it leaves.**
+
+- **The WROOM-32 still waits for an idle task.** A finished worker's
+  stack is freed there as before, so the slow spawns and the refusal
+  [section 12](#12-sums-in-blocks-alone-with-goose-v20265) saw can still
+  come: there, a spawn of 2 to 4 ms in 4 boots of 20, and `scale_4w`'s
+  threads refused in one boot of 15 as built.
+- **A program's own detached pthreads** are joined by the reaper too, on
+  the boards with PSRAM, and their creator pays for it: in `spawn_costs`
+  an empty one, created detached and waited for, takes 119.7 µs against 83.0 on the S3, and 175.5 and 195.3 in two runs
+  against 115.7 on the WROVER-E. The
+  runtime's workers there mostly run on parked threads, which aren't
+  joined.
+- **The WROOM-32's contained faults are slower,** 322 µs against 242 in
+  the suite, and its spawns in `spawn_costs` 173 against 158, with none
+  of the change's new code running there. Why wasn't found (above).
+- **2 KB of internal RAM** go to the reaper from the first worker on, on
+  the S3 and the WROVER-E. On the WROVER-E that is the eighth worker
+  `low_heap` can't take again.
+- **`low_heap` on the WROVER-E** still fails, at another place than
+  before: it's written for a board without PSRAM.
+- **Not measured:** why a reaper that waits for an idle core lets the
+  WROVER-E's `scale_4w` stop, and why every reaper tried made the WROOM's
+  `low_heap` refuse a data stack.
+- **Main has the race `259161d` fixes** until this change is merged: a
+  parked thread that reads its handle while another task creates, joins
+  or ends a pthread aborts the program. Main's runs didn't hit it.
