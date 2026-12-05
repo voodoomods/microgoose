@@ -9,9 +9,9 @@
 //      their node again. Every message arrives once, intact, and each
 //      producer's in the order it sent them.
 //   2. bursts: main sends itself messages before taking any, until the
-//      cache takes no more chunks (its share of the heap) and then OVER
-//      more, twice: the rest come from malloc, and every message comes back
-//      intact and in order.
+//      cache takes no more chunks (its share of the heap, or on the
+//      ESP32s its 8) and then OVER more, twice: the rest come from malloc,
+//      and every message comes back intact and in order.
 //   3. foreign frees: blocks the cache never gave out, some of a node's
 //      size, through the cache's free while it holds nodes.
 //   4. what the cache did, and on the ESP32s a check of the whole heap.

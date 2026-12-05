@@ -18,23 +18,32 @@
      empty it takes the whole shared list in one compare-and-swap.
      Nothing takes a single node off the shared list, which is what lets
      a lock-free list hand back a node that's in use (the ABA problem).
-   - When both are empty, it mallocs a chunk and cuts it into nodes. A
-     class's first chunk is MG_QNODE_FIRST bytes and each next one twice
-     the one before, up to MG_QNODE_BIG: a program that sends a few
-     messages of a size keeps 512 bytes for them, and a burst gets chunks
-     in proportion to how many of its messages wait at once.
-   - It takes no chunk that would make the chunks hold more than
-     1/MG_QNODE_SHARE of the memory that would be free without them:
-     internal RAM on ESP-IDF, where stacks come from, and mg_free_heap()
-     elsewhere. Nor more than MG_QNODE_CHUNKS chunks. Past either, nodes
-     come from malloc as before. Chunks are kept until reset, so the share
-     is what a burst can leave taken.
+   - When both are empty, it mallocs a chunk and cuts it into nodes. It
+     takes no chunk that would make the chunks hold more than
+     1/MG_QNODE_SHARE of the memory that would be free without them
+     (internal RAM on ESP-IDF, mg_free_heap() elsewhere), nor more than
+     MG_QNODE_CHUNKS chunks. Past either, nodes come from malloc as
+     before. Chunks are kept until reset.
 
-   Why it grows: on one core a worker that sends keeps the CPU while the
-   receiver waits at the same priority, so most of a burst waits at once.
-   In queue_2000 on the Pico 2 W, more than 1,280 nodes did, and when the
-   cache held only 128 of them, each of the others cost about 3.6 µs more
-   (bench/results/probes/20261205-pico-crc-queue).
+   How big the chunks are depends on the cores:
+
+   - One core (the H7, the Pico 2 W): a class's first chunk is
+     MG_QNODE_FIRST bytes and each next one twice the one before, up to
+     MG_QNODE_BIG. There a worker that sends keeps the CPU while the
+     receiver waits at the same priority, so most of a burst waits at
+     once: in queue_2000 on the Pico 2 W more than 1,280 nodes did, and
+     with the cache at 128 of them, each of the others cost about 3.6 µs
+     more (bench/results/probes/20261205-pico-crc-queue). A program that
+     sends a few messages of a size keeps 512 bytes for them; a burst can
+     leave up to the share taken.
+   - Two cores (the ESP32s): 8 chunks of 512 bytes, 4 KB in all. There
+     the receiver runs on the other core, so fewer messages wait at once,
+     and the internal RAM a bigger cache would keep is where workers' data
+     stacks and globals go while 64 KB of it stays free (mg_compat.c).
+     Grown as on one core, the cache kept 20 KB more of it in the
+     benchmark suite on the S3 and the WROOM, queue_2000 took 0.99 of its
+     time on both, and on the S3 spawn_wait took 1.27 times as long
+     (docs/benchmarks/optimizations.md, section 13).
 
    A free recognizes the cache's nodes by address: the runtime and the
    program free with mg_qnode_free (mg_qnode.h), and anything outside the
@@ -49,11 +58,18 @@
 #ifndef MG_QNODE_FIRST
 #define MG_QNODE_FIRST  512           /* bytes: a class's first chunk */
 #endif
+#ifdef ESP_PLATFORM                   /* two cores: 8 chunks of 512 bytes */
+#define QNODE_BIG       512
+#define QNODE_CHUNKS    8
+#else                                 /* one core: chunks that double */
+#define QNODE_BIG       8192
+#define QNODE_CHUNKS    32
+#endif
 #ifndef MG_QNODE_BIG
-#define MG_QNODE_BIG    8192          /* bytes: the largest chunk */
+#define MG_QNODE_BIG    QNODE_BIG     /* bytes: the largest chunk */
 #endif
 #ifndef MG_QNODE_CHUNKS
-#define MG_QNODE_CHUNKS 32            /* chunks in all */
+#define MG_QNODE_CHUNKS QNODE_CHUNKS  /* chunks in all */
 #endif
 #ifndef MG_QNODE_SHARE
 #define MG_QNODE_SHARE  4             /* at most a quarter of what would be free */
