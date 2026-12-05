@@ -171,6 +171,10 @@ measures the frequency and duty that way.
 | `uart_read_line(port: i32, line: u8[>..]&, timeout_ms: i32)` | one line, without its `\n` or `\r\n`; false on the timeout |
 | `uart_available(port: i32)` | the bytes waiting to be read |
 | `uart_close(port: i32)` | |
+| `uart_format(port: i32, bits: i32, parity: i32, stop_bits: i32) -> bool` | the frame: 5 to 8 data bits (7 or 8 on the H7), `PARITY_NONE`, `PARITY_EVEN` or `PARITY_ODD`, and 1 or 2 stop bits |
+| `uart_invert(port: i32, tx: bool, rx: bool) -> bool` | inverts the TX line, the RX line or both, so they idle low |
+| `uart_break(port: i32, us: i32) -> bool` | holds TX at a 0 bit's level for at least `us` µs, after what was written |
+| `uart_rs485(port: i32, pin: i32) -> bool` | drives `pin` high while the port sends, for an RS-485 transceiver; −1 stops |
 
 ```goose
 let gps = uart_open(17, 16, 9600);
@@ -216,6 +220,81 @@ flash and PSRAM (GPIO6–11 on the ESP32, and 16–17 in MicroGoose's ESP32
 firmware, which supports WROVER modules; GPIO26–32 on the S3, and 33–37
 with octal PSRAM): there, and on a pin another bus holds, every `*_open`
 call here returns −1.
+
+### Frames, inverted lines and breaks
+
+A port opens at 8N1: 8 data bits, no parity bit, 1 stop bit.
+`uart_format` sets another frame. It and `uart_invert` first wait for the
+bytes already written to go out, so those leave as they were written. Each
+call returns false on a closed port, or for a frame the board can't make:
+the H7 takes 7 or 8 data bits, the other boards 5 to 8. With fewer than 8,
+the bytes read have their top bits clear.
+
+```goose
+let bus = uart_open(17, 16, 19200);
+uart_format(bus, 8, PARITY_EVEN, 1);       // Modbus RTU's frame
+```
+
+`uart_invert` flips a line so it idles low and a 0 bit is high, as SBUS
+receivers send. An inverted RX pin gets a pull-down in place of its
+pull-up, so with nothing connected it still reads as idle. On the H7 a
+one-wire port can't be inverted: between bytes it lets go of the line, and
+the pull-up holds it high. There `uart_invert` returns false for anything
+but `false, false` on a one-wire port.
+
+```goose
+let rc = uart_open(-1, 16, 100000);
+uart_format(rc, 8, PARITY_EVEN, 2);        // SBUS: 100 kbaud, 8E2,
+uart_invert(rc, false, true);              // inverted
+```
+
+`uart_break` sends a break. Once what was written has gone out, TX holds
+the level of a 0 bit (low, or high when inverted) for at least `us`
+microseconds, then idles for a bit time, 12 µs at least, before the call
+returns. A DMX512 packet is a break of at least 92 µs, that idle, then the
+start code and 512 channels at 250 kbaud, 8N2:
+
+```goose
+let dmx = uart_open(17, -1, 250000);
+uart_format(dmx, 8, PARITY_NONE, 2);
+var packet: u8[>..] = [0];                 // the start code
+for i in 512 { packet.push(0); }
+packet[1] = 255;                           // channel 1 full on
+uart_break(dmx, 100);
+uart_write(dmx, packet);
+```
+
+### RS-485
+
+An RS-485 transceiver (a 3.3 V one, such as the MAX3485 or SP3485) puts a
+port on a two-wire bus that several devices share, one sending at a time.
+`uart_rs485(port, pin)` drives `pin`, wired to the transceiver's DE and
+/RE tied together, high from before the first start bit of each
+`uart_write` until its last stop bit is out, and through a break and the
+idle after it. The rest of the time the pin is low and the transceiver
+listens. With a direction pin, `uart_write` returns once its last byte is
+out. `uart_rs485(port, -1)` stops, and leaves the pin an output, low, as
+`uart_close` does. With /RE held low instead of tied to DE, the port hears
+its own bytes as it sends them.
+
+The pin goes low 6 µs after the last stop bit on the H7, 7 µs on the Pico 2
+W and 40 µs on the ESP32 (WROOM-32), where ESP-IDF reports the end of a
+send through an interrupt. A device that answers on the bus waits longer
+than that: Modbus RTU devices wait 3.5 characters, 1.75 ms or more.
+
+```goose
+let bus = uart_open(17, 16, 19200);
+uart_format(bus, 8, PARITY_EVEN, 1);
+uart_rs485(bus, 4);                        // DE and /RE
+let ask: u8[8] = [0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B];
+uart_write(bus, ask);                      // Modbus: device 1, 2 registers
+var answer: u8[9] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+let n = uart_read(bus, answer, 100);
+```
+
+[`tests/stress/uart_frames.goose`](https://github.com/voodoomods/microgoose/blob/main/tests/stress/uart_frames.goose)
+checks all of this on a board with no wiring: it reads each frame back
+from the TX pin's own edges, bit by bit.
 
 ## I2C
 

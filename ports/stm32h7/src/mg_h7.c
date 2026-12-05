@@ -1496,7 +1496,12 @@ static void cs_level(int32_t cs, int level) {
    prescaler for slow rates. Receiving is interrupt-driven into a 256-byte
    ring per port, so bytes wait for uart_read(); sending waits on the FIFO.
    tx == rx is single-wire half-duplex (HDSEL) on the TX pin, open-drain
-   with the pull-up: the port hears what it sends. */
+   with the pull-up: the port hears what it sends. The frame (M, PCE, PS,
+   STOP) and the inversion (TXINV, RXINV) change only with UE off, so
+   uart_format and uart_invert wait for the last byte out first. A break
+   takes the TX pin from the USART for its length, as a GPIO at the level
+   of a 0 bit. The RS-485 direction pin is a GPIO uart_write raises before
+   the first byte and lowers at TC, after the last stop bit. */
 #define UART_RING 256
 static USART_TypeDef *const k_uart[8] = { USART1, USART2, USART3, UART4, UART5, USART6, UART7, UART8 };
 static const IRQn_Type k_uart_irq[8] = { USART1_IRQn, USART2_IRQn, USART3_IRQn, UART4_IRQn,
@@ -1522,14 +1527,18 @@ static const af_pin_t k_uart_rx[] = {
     {64, 7, 8},                                           /* UART8: PE0 */
 };
 #define NELEM(a) (sizeof (a) / sizeof (a)[0])
-typedef struct { volatile uint16_t head, tail; uint8_t buf[UART_RING]; int8_t tx, rx; uint8_t open; } uart_t;
+typedef struct {
+    volatile uint16_t head, tail; uint8_t buf[UART_RING];
+    int8_t tx, rx, de; uint8_t open, inv, mask;    /* inv: 1 TX, 2 RX; mask: the data bits */
+    int32_t baud;
+} uart_t;
 static uart_t s_uart[8];
 
 static void uart_irq(int u) {
     USART_TypeDef *x = k_uart[u];
     uart_t *s = &s_uart[u];
     while (x->ISR & USART_ISR_RXNE_RXFNE) {
-        uint8_t b = (uint8_t)x->RDR;
+        uint8_t b = (uint8_t)x->RDR & s->mask;     /* 7 bits + parity: the parity is bit 7 */
         uint16_t next = (uint16_t)((s->head + 1) % UART_RING);
         if (next != s->tail) { s->buf[s->head] = b; s->head = next; }    /* full: dropped */
     }
@@ -1589,6 +1598,7 @@ int32_t mg_uart_open(int32_t tx, int32_t rx, int32_t baud) {
         x->CR3 = one ? USART_CR3_HDSEL : 0;
         s_uart[u].head = s_uart[u].tail = 0;
         s_uart[u].tx = (int8_t)tx; s_uart[u].rx = (int8_t)rx; s_uart[u].open = 1;
+        s_uart[u].de = -1; s_uart[u].inv = 0; s_uart[u].mask = 0xFF; s_uart[u].baud = baud;
         if (pt) af_set(tx, pt->af, one ? GPIO_MODE_AF_OD : GPIO_MODE_AF_PP, one ? GPIO_PULLUP : GPIO_NOPULL);
         if (pr) af_set(rx, pr->af, GPIO_MODE_AF_PP, GPIO_PULLUP);
         x->ICR = 0xFFFFFFFFu;
@@ -1607,9 +1617,15 @@ int32_t mg_uart_write(int32_t port, mg_sl_u8 data) {
     HAL_GUARD();
     if (!uart_port(port) || s_uart[port].tx < 0 || data.len < 0) return -1;
     USART_TypeDef *x = k_uart[port];
+    int de = data.len > 0 ? s_uart[port].de : -1;
+    if (de >= 0) mg_pin_write(de, 1);
     for (int64_t i = 0; i < data.len; i++) {
         while (!(x->ISR & USART_ISR_TXE_TXFNF)) {}
         x->TDR = data.data[i];
+    }
+    if (de >= 0) {
+        while (!(x->ISR & USART_ISR_TC)) {}                   /* the last stop bit is out */
+        mg_pin_write(de, 0);
     }
     return (int32_t)data.len;
 }
@@ -1645,6 +1661,108 @@ int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms) {
 void mg_uart_close(int32_t port) {
     HAL_GUARD();
     if (uart_port(port)) uart_free(port);
+}
+
+/* With the last byte out (TC), UE off for a change only it allows. */
+static void uart_quiet(USART_TypeDef *x) {
+    if (x->CR1 & USART_CR1_TE) while (!(x->ISR & USART_ISR_TC)) {}
+    x->CR1 &= ~USART_CR1_UE;
+}
+
+/* UE on again. A transmitter first sends an idle frame, with TC already
+   set (UE off reset the flags), so a break or a direction pin would take
+   it for done: wait the frame out, 12 bits at most. */
+static void uart_resume(int u) {
+    USART_TypeDef *x = k_uart[u];
+    x->CR1 |= USART_CR1_UE;
+    if (x->CR1 & USART_CR1_TE)
+        sleep_cycles((uint64_t)(12000000u / (uint32_t)s_uart[u].baud + 1) * (SystemCoreClock / 1000000u));
+}
+
+uint8_t mg_uart_format(int32_t port, int32_t bits, int32_t parity, int32_t stop_bits) {
+    HAL_GUARD();
+    if (!uart_port(port) || (bits != 7 && bits != 8) || parity < 0 || parity > 2
+        || (stop_bits != 1 && stop_bits != 2)) return 0;
+    USART_TypeDef *x = k_uart[port];
+    int word = bits + (parity ? 1 : 0);                        /* the parity bit counts: 7 to 9 */
+    uart_quiet(x);
+    x->CR1 = (x->CR1 & ~(USART_CR1_M0 | USART_CR1_M1 | USART_CR1_PCE | USART_CR1_PS))
+           | (word == 9 ? USART_CR1_M0 : word == 7 ? USART_CR1_M1 : 0)
+           | (parity ? USART_CR1_PCE : 0) | (parity == 2 ? USART_CR1_PS : 0);
+    x->CR2 = (x->CR2 & ~USART_CR2_STOP) | (stop_bits == 2 ? USART_CR2_STOP_1 : 0);
+    s_uart[port].mask = (uint8_t)((1u << bits) - 1);
+    uart_resume(port);
+    return 1;
+}
+
+uint8_t mg_uart_invert(int32_t port, uint8_t tx, uint8_t rx) {
+    HAL_GUARD();
+    if (!uart_port(port)) return 0;
+    uart_t *s = &s_uart[port];
+    /* A one-wire port (HDSEL) lets go of the line between bytes, and the
+       pull-up holds it high: it can't idle low. */
+    if (s->tx == s->rx && (tx || rx)) return 0;
+    USART_TypeDef *x = k_uart[port];
+    uart_quiet(x);
+    x->CR2 = (x->CR2 & ~(USART_CR2_TXINV | USART_CR2_RXINV))
+           | (tx ? USART_CR2_TXINV : 0) | (rx ? USART_CR2_RXINV : 0);
+    uart_resume(port);
+    s->inv = (uint8_t)((tx ? 1 : 0) | (rx ? 2 : 0));
+    if (s->rx >= 0 && s->rx != s->tx) {                        /* the pull holds an idle line */
+        GPIO_TypeDef *g = port_of(s->rx);
+        int n = s->rx % 16;
+        g->PUPDR = (g->PUPDR & ~(3u << 2 * n)) | ((rx ? 2u : 1u) << 2 * n);
+    }
+    return 1;
+}
+
+/* The idle after a break before the next byte: a bit time, and at least
+   DMX512's 12 us mark. */
+static int32_t break_mark_us(int32_t baud) {
+    int32_t bit = (1000000 + baud - 1) / baud;
+    return bit > 12 ? bit : 12;
+}
+
+uint8_t mg_uart_break(int32_t port, int32_t us) {
+    int32_t tx, de;
+    {
+        HAL_GUARD();
+        if (us < 0 || !uart_port(port) || s_uart[port].tx < 0) return 0;
+        USART_TypeDef *x = k_uart[port];
+        while (!(x->ISR & USART_ISR_TC)) {}
+        tx = s_uart[port].tx;
+        de = s_uart[port].de;
+        if (de >= 0) mg_pin_write(de, 1);
+        GPIO_TypeDef *g = port_of(tx);
+        int n = tx % 16;
+        g->BSRR = (s_uart[port].inv & 1) ? 1u << n : 1u << (n + 16);   /* a 0 bit's level */
+        g->MODER = (g->MODER & ~(3u << 2 * n)) | (1u << 2 * n);           /* a GPIO output */
+    }
+    sleep_cycles((uint64_t)us * (SystemCoreClock / 1000000u));
+    HAL_GUARD();
+    if (uart_port(port) && s_uart[port].tx == tx) {
+        GPIO_TypeDef *g = port_of(tx);
+        int n = tx % 16;
+        g->MODER = (g->MODER & ~(3u << 2 * n)) | (2u << 2 * n);           /* the USART's again */
+        sleep_cycles((uint64_t)break_mark_us(s_uart[port].baud) * (SystemCoreClock / 1000000u));
+        if (s_uart[port].de == de && de >= 0) mg_pin_write(de, 0);
+    }
+    return 1;
+}
+
+uint8_t mg_uart_rs485(int32_t port, int32_t pin) {
+    HAL_GUARD();
+    if (!uart_port(port)) return 0;
+    uart_t *s = &s_uart[port];
+    if (pin == s->de) return 1;
+    if (pin >= 0 && (!port_of(pin) || pin == s->tx || pin == s->rx)) return 0;
+    if (s->de >= 0) mg_pin_write(s->de, 0);
+    if (pin >= 0) {                                            /* low before it drives: no glitch */
+        mg_pin_write(pin, 0);
+        mg_pin_output(pin);
+    }
+    s->de = (int8_t)pin;
+    return 1;
 }
 
 /* ---- I2C: I2C1-I2C4, masters --------------------------------------------

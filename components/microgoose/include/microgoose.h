@@ -64,6 +64,10 @@ int32_t mg_uart_write(int32_t port, mg_sl_u8 data);            /* returns bytes 
 int32_t mg_uart_read(int32_t port, mg_sl_u8 out, int32_t timeout_ms);   /* returns bytes read */
 int32_t mg_uart_available(int32_t port);
 void mg_uart_close(int32_t port);
+uint8_t mg_uart_format(int32_t port, int32_t bits, int32_t parity, int32_t stop_bits);
+uint8_t mg_uart_invert(int32_t port, uint8_t tx, uint8_t rx);
+uint8_t mg_uart_break(int32_t port, int32_t us);
+uint8_t mg_uart_rs485(int32_t port, int32_t pin);   /* -1: off */
 int32_t mg_i2c_open(int32_t sda, int32_t scl, int32_t hz);      /* returns the bus, or -1 */
 uint8_t mg_i2c_write(int32_t bus, int32_t addr, mg_sl_u8 data);
 uint8_t mg_i2c_read(int32_t bus, int32_t addr, mg_sl_u8 out);

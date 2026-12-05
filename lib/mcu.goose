@@ -87,6 +87,26 @@ extern fn uart_read(port: i32, out: u8[:], timeout_ms: i32) -> i32 = "mg_uart_re
 extern fn uart_available(port: i32) -> i32 = "mg_uart_available";   // bytes waiting
 extern fn uart_close(port: i32) = "mg_uart_close";
 
+// The frame: `bits` data bits (5 to 8; 7 or 8 on the H7), a parity bit or
+// none, and 1 or 2 stop bits. A port opens at 8N1. False if the board
+// can't make that frame.
+let PARITY_NONE = 0;
+let PARITY_EVEN = 1;
+let PARITY_ODD = 2;
+extern fn uart_format(port: i32, bits: i32, parity: i32, stop_bits: i32) -> bool = "mg_uart_format";
+// Inverts the TX line, the RX line, or both, so they idle low, as SBUS
+// receivers send. Not a one-wire port on the H7: it lets go of the line
+// between bytes.
+extern fn uart_invert(port: i32, tx: bool, rx: bool) -> bool = "mg_uart_invert";
+// Sends a break: once what was written has gone out, holds TX at the level
+// of a 0 bit for at least `us` microseconds, then idle for a bit time (12
+// us at least) before it returns. DMX512 starts each packet with one.
+extern fn uart_break(port: i32, us: i32) -> bool = "mg_uart_break";
+// RS-485 through a transceiver: drives `pin` high while the port sends, and
+// through a break, and low otherwise; wire it to the transceiver's DE and
+// /RE, tied together. -1 stops, leaving the pin an output, low.
+extern fn uart_rs485(port: i32, pin: i32) -> bool = "mg_uart_rs485";
+
 // Reads one line into `line` (cleared first), without its "\n" or "\r\n".
 // False when timeout_ms passes before the line ends: `line` holds what came.
 fn uart_read_line(port: i32, line: u8[>..]&, timeout_ms: i32) -> bool {
