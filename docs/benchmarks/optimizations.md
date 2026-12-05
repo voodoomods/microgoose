@@ -1,8 +1,8 @@
 ---
 description: >-
-  Each MicroGoose performance change and its measured effect on ESP32 and
-  STM32H7: the H7's hardware FPU, queue locks, message nodes, worker
-  spawning, queue round trips, timer and pin wake-ups and workers'
+  Each MicroGoose performance change and its measured effect on ESP32,
+  STM32H7 and Pico 2 W: the H7's hardware FPU, queue locks, message nodes,
+  worker spawning, queue round trips, timer and pin wake-ups and workers'
   memory, losses included.
 seo_title: "Optimizations with measured results | MicroGoose"
 ---
@@ -24,7 +24,7 @@ ranked the gaps. Each section gives:
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's, and [the report](report.md) sums up the first
-nine sections. Sections 10 to 13 came after it.
+nine sections. Sections 10 to 14 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -4141,7 +4141,357 @@ and [the report](report.md)'s tables show Goose v2026.5 from here on.
   each multiply and add into one instruction; Goose rounds twice (section
   6).
 
-## 13. Events straight to the waiting thread
+## 13. Queues: nodes for a backlog
+
+**Cause.** On the Pico 2 W, `queue_2000` took 9,209 µs against C's 6,939,
+1.33 times, and its samples spread from 8,974 to 10,654 µs. On the H7 it
+took 2.33 times C's. A probe on the Pico 2 W
+([20261205-pico-crc-queue](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-pico-crc-queue))
+found:
+
+- **The cache was full.** Every one of `qnode_flow`'s 17 runs filled the
+  node cache, [section 3](#3-queues-the-message-nodes)'s 8 chunks of 512
+  bytes, and 770 to 987 of its 2,000 nodes came from `malloc`. With one
+  core, the worker that sends keeps the CPU while main waits at the same
+  priority, so most of the messages wait at once.
+- **A node from `malloc` cost about 3.6 µs more,** from a least-squares
+  line through the runs' times against their nodes from `malloc`
+  (r = 0.937). A `malloc` and `free` of 32 bytes take 3.7 to 4.0 µs
+  there, about 2.8 µs of it newlib's lock, which suspends the scheduler.
+  A node from the cache and back takes 0.9.
+- **A bigger cache closed the gap.** With 8 chunks of 8 KB, no node came
+  from `malloc`, and in the suite `queue_2000` took 6,215 µs, 0.90 of
+  C's, with 45 KB more kept until reset. With 128 chunks of 512 bytes the
+  runs got slower as chunks were added: `mg_qnode_free` went through the
+  chunk table one entry at a time.
+
+The H7 is the same case: on main, 1,360 to 1,744 of each `qnode_flow`
+run's 2,000 nodes come from `malloc` (below).
+
+**Change.** `components/microgoose/mg_qnode.c`, in four commits:
+`f156180`, `9b3ff3b`, `c8c2d20` and `c47a0bd`. The last two took the
+ESP32s back to section 3's cache.
+
+- **Chunks that double, on one core.** On the H7 and the Pico 2 W, a
+  size class's first chunk is 512 bytes, as before, and each next one
+  twice the one before, up to 8 KB, 32 chunks in all. A program that
+  sends a few messages of a size keeps 512 bytes for them, and a burst
+  gets chunks in proportion to how many of its messages wait at once.
+- **A share of the heap.** The cache takes no chunk that would make its
+  chunks more than a quarter of the memory that would be free without
+  them: `mg_free_heap()` on the H7 and the Pico 2 W, internal RAM on the
+  ESP32s. Past that, nodes come from `malloc` as before, and the next 64
+  nodes that would need a chunk go straight to `malloc` before the cache
+  looks at the heap again: the look takes newlib's lock. Chunks are still
+  kept until reset, so a quarter is what one burst can leave taken. A
+  quarter was chosen, not measured to be best: `queue_2000` needs 40 to
+  65 KB of chunks on these two boards, well under a quarter of the 341
+  and 362 KB they have free when the suite starts.
+- **The free, on one core.** `mg_qnode_free` looks first at the chunk
+  the last free found its node in, then through the table newest first:
+  a burst's nodes come back in the order they went out, mostly from one
+  chunk.
+- **The ESP32s keep 8 chunks of 512 bytes,** and a free that looks
+  through them oldest first, as on main (`c8c2d20`, `c47a0bd`). With two
+  cores the receiver runs on the other core, so fewer messages wait at
+  once: in `qnode_flow` on main, 14 of the S3's 17 runs and all 17 of the
+  WROOM's took no node from `malloc`. With the chunks that double there
+  too (`9b3ff3b`), `queue_2000` took 0.986 of its time on the S3 and
+  0.993 on the WROOM, and the cache kept 20 KB more internal RAM after
+  it: on the S3, the RAM a worker's data stack and globals get while
+  64 KB of it stays free (`mg_compat.c`). With chunks of one size, the
+  hint cost more than it saved (below).
+- **A fix on the way** (`9b3ff3b`): the count of nodes left before the
+  next look is read once. Read twice, as in `f156180`, the other core
+  could take it to 0 in between, and the count down would wrap it to
+  4 billion, which stops the cache from growing. Found by reading the
+  code, not in a run.
+
+For the H7 and the Pico 2 W, `mg_qnode.c` is the same at `9b3ff3b`,
+`c8c2d20` and `c47a0bd` once preprocessed (`arm-none-eabi-gcc -E -P`,
+compared byte for byte), so their runs at `9b3ff3b` stand for the
+change.
+
+**Before and after.** 5 boots each, built in git worktrees whose paths
+have the same length.
+
+- **Pico 2 W.** Before:
+  [dev/20261205T035545Z-pico2w-goose-81080b2-qnode-control](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T035545Z-pico2w-goose-81080b2-qnode-control),
+  the probe's control: main's node cache, built in the same worktree.
+  The commits from it to main changed the port only for the emulator's
+  build. After:
+  [20261205T042925Z-pico2w-goose-9b3ff3b](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T042925Z-pico2w-goose-9b3ff3b).
+- **H7.** Before:
+  [20261205T055054Z-h7-goose-932815d-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T055054Z-h7-goose-932815d-main).
+  After:
+  [20261205T055246Z-h7-goose-9b3ff3b](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T055246Z-h7-goose-9b3ff3b).
+- **S3.** Before:
+  [20261205T043509Z-s3-goose-932815d-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T043509Z-s3-goose-932815d-main).
+  After:
+  [20261205T070003Z-s3-goose-c47a0bd](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T070003Z-s3-goose-c47a0bd).
+- **WROOM.** Before:
+  [20261205T053049Z-esp32-goose-932815d-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T053049Z-esp32-goose-932815d-main).
+  After:
+  [20261205T070748Z-esp32-goose-c47a0bd](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T070748Z-esp32-goose-c47a0bd),
+  and with `--worker-reserve 4K`
+  [20261205T071903Z-esp32-goose-c47a0bd-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T071903Z-esp32-goose-c47a0bd-worker-reserve-4k).
+- **The ESP32s at `9b3ff3b` and `c8c2d20`,** and the runs of the
+  `threads` group alone below, are in `bench/results/dev/`.
+
+The runs on main match the latest published ones on each board (`181987f`)
+within 6 µs, but for `queue_2000` (4,202 µs against 4,281 on the H7,
+2,805 against 2,796 on the S3) and `fault_contained` on the WROOM (308
+against 292). These are now the latest runs on each board, so
+[Results](results.md) and [the report](report.md)'s tables show them.
+
+| Pico 2 W, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 200 | 200 | 1.000 | 1.04 |
+| `crc32` | 6,889 | 6,889 | 1.000 | 1.17 |
+| `heapsort` | 5,335 | 5,335 | 1.000 | 1.52 |
+| `mandel_f64` | 88,832 | 88,832 | 1.000 | 1.02 |
+| `mandel_f32` | 8,604 | 8,604 | 1.000 | 1.10 |
+| `matmul_f32` | 2,024 | 2,024 | 1.000 | 1.12 |
+| `queue_2000` | 9,233 | 6,026 | 0.653 | 0.87 |
+| `pingpong` | 21 | 21 | 1.000 | 1.05 |
+| `spawn_wait` | 845 | 816 | 0.966 | 1.01 |
+| `scale_main` | 328,330 | 328,330 | 1.000 | 1.02 |
+| `scale_1w` | 326,297 | 326,272 | 1.000 | 1.01 |
+| `scale_2w` | 327,568 | 327,522 | 1.000 | 1.01 |
+| `scale_4w` | 329,193 | 329,122 | 1.000 | 1.01 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 3 | 3 | 1.000 | 0.60 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 | 12 | 1.000 | 0.02 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 4 | 4 | 1.000 | 0.80 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 13 | 13 | 1.000 | 0.03 |
+| `fault_contained` | 989 | 980 | 0.991 | — |
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 122 | 122 | 1.000 | 0.50 |
+| `crc32` | 1,681 | 1,682 | 1.001 | 0.69 |
+| `heapsort` | 1,748 | 1,748 | 1.000 | 2.12 |
+| `mandel_f64` | 7,251 | 7,251 | 1.000 | 1.04 |
+| `mandel_f32` | 3,391 | 3,391 | 1.000 | 0.92 |
+| `matmul_f32` | 614 | 614 | 1.000 | 1.01 |
+| `queue_2000` | 4,202 | 2,492 | 0.593 | 1.35 |
+| `pingpong` | 8 | 8 | 1.000 | 1.00 |
+| `spawn_wait` | 65 | 62 | 0.954 | 0.66 |
+| `scale_main` | 26,480 | 26,480 | 1.000 | 1.04 |
+| `scale_1w` | 26,554 | 26,550 | 1.000 | 1.04 |
+| `scale_2w` | 26,630 | 26,625 | 1.000 | 1.03 |
+| `scale_4w` | 26,763 | 26,750 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 1 | 1 | 1.000 | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 4 | 5 | 1.250 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | — |
+| `pin_idle_wake` | 1 | 1 | 1.000 | — |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | — |
+| `pin_busy_wake` | 5 | 5 | 1.000 | — |
+| `fault_contained` | 85 | 82 | 0.965 | — |
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,659 | 4,659 | 1.000 | 1.93 |
+| `mandel_f64` | 166,166 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 1,689 | 1,688 | 0.999 | 1.31 |
+| `queue_2000` | 2,805 | 2,785 | 0.993 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 137 | 138.5 | 1.011 | 1.71 |
+| `scale_main` | 630,227 | 630,229 | 1.000 | 1.03 |
+| `scale_1w` | 625,843 | 625,860 | 1.000 | 1.02 |
+| `scale_2w` | 321,752 | 321,767 | 1.000 | 1.02 |
+| `scale_4w` | 322,895 | 322,929 | 1.000 | 1.02 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 10 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 11 | 11 | 1.000 | 0.02 |
+| `fault_contained` | 237 | 257 | 1.084 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,541 | 5,541 | 1.000 | 1.94 |
+| `mandel_f64` | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 2,868 | 2,862 | 0.998 | 0.61 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 156 | 157 | 1.006 | 1.60 |
+| `scale_main` | 647,585 | 647,585 | 1.000 | 1.03 |
+| `scale_1w` | 652,934 | 652,909 | 1.000 | 1.04 |
+| `scale_2w` | 355,140 | 355,144 | 1.000 | 1.03 |
+| `scale_4w` | 355,687 | 355,646 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 11 | 12 | 1.091 | 1.20 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 | 12 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `pin_busy_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_busy_wake` | 12 | 12 | 1.000 | 0.02 |
+| `fault_contained` | 308 | 249 | 0.808 | — |
+
+**What moved.**
+
+- **`queue_2000`** takes 0.653 of its time on the Pico 2 W, 6,026 µs, now
+  0.87 of C's, and 0.593 on the H7, 2,492 µs, 1.35 of C's against 2.28.
+  On the Pico 2 W its samples spread over 69 µs (5,993 to 6,062), where
+  they spread over 1.5 ms; on the H7 every boot's median is 2,492.
+- **Memory kept.** At the end of the suite the free heap is 44,928 or
+  53,128 bytes lower than before on the Pico 2 W (283,996 or 292,196
+  against 337,124) and 61,204 lower on the H7 (296,248 against 357,452):
+  the chunks `queue_2000`'s backlog took, kept until reset. How many
+  depends on the boot's backlog. C's `queue_2000` holds its messages in a
+  2,000-deep FreeRTOS queue of 32 KB. At the start the free heap is 376
+  bytes lower on the Pico 2 W and 252 on the H7: the larger chunk table.
+- **`spawn_wait`** is faster on both, in every boot: 816 µs against 845
+  on the Pico 2 W, 62 against 65 on the H7. On the Pico 2 W, the probe's
+  run with 8 KB chunks left it at 845, so it isn't the nodes. Why isn't
+  measured.
+- **`timer_busy_wake` on the H7** is 5 µs in every boot, against 4 in
+  four of main's five and in all five of the published run's: 1 µs
+  slower, in code the change doesn't touch. Not looked into.
+- **Late edges on the Pico 2 W.** Beside the busy worker, 17 of the
+  5,000 edges took 991 to 998 µs, two to four in every boot, against 8
+  in the run before and 6 and 7 in the probe's and the published runs:
+  an edge that waits for the scheduler's tick. The median stays at
+  13 µs. Not looked into. The run before had its own: in its first boot,
+  500 of the 1,000 timer ticks beside the busy worker took 998 µs, and
+  none did in the others or after.
+- **The scaling runs** are 0 to 71 µs faster on the two one-core boards,
+  0.02% at most. `fault_contained` is 9 µs faster on the Pico 2 W and 3 on
+  the H7.
+- **On the ESP32s,** with main's cache and free: `queue_2000` 2,785 µs
+  against 2,805 on the S3 (its boots' medians 2,740 to 2,984, against
+  2,802 to 2,818) and 2,862 against 2,868 on the WROOM. `spawn_wait`
+  138.5 against 137 on the S3 and 157 against 156 on the WROOM, and
+  `pingpong` 25 on both, as before. `fault_contained` takes 257 µs
+  against 237 on the S3, a loss, its boots at 243.5 to 275 against 228 to
+  241.5, and 249 against 308 on the WROOM: that one has moved from 274 to
+  316 µs between builds before
+  ([section 12](#12-sums-in-blocks-alone-with-goose-v20265)). The idle
+  timer wake on the WROOM is 12 µs against 11, its boots at 11 to 14. The
+  free heap is 48 bytes lower at the start on the S3 and 60 on the WROOM,
+  and lower by the same after `queue_2000`. With `--worker-reserve 4K`
+  the WROOM's run matches the published one (`181987f`) within 1 µs, but
+  for `queue_2000`, 2,814 against 3,004, and `fault_contained`, 256
+  against 309.
+- **The hint, on the ESP32s.** At `c8c2d20` the ESP32s had the one-core
+  free, hint and all. In the `threads` group alone `queue_2000` took
+  2,800 µs on the S3 (5 boots) and 2,798.5 on the WROOM (10 boots),
+  against 2,746 and 2,724.5 on main; the same code without the hint took
+  2,752 and 2,757.5. By the code, a run's nodes come back mixed from a
+  few chunks of one size, so the hint mostly misses, and then the free
+  looks through the table and writes the hint as well; the misses weren't
+  counted. `c47a0bd` takes the hint out there.
+- **Where the code lands, on the S3.** At `c8c2d20` the S3's suite had
+  `spawn_wait` at 178 µs against 137, `pingpong` at 28 against 25 and
+  `fault_contained` at 252.5 against 237. The code after the cache's sits
+  180 bytes further on in flash (`nm`). Main with 180 zero bytes added in
+  `mg_qnode_free`'s section, bytes that never run, puts 804 of the 808
+  functions after it where `c8c2d20` has them, and main without it none
+  (`place_check.py` in the probe folder), as
+  [section 5](#5-queues-the-round-trip) did for `sleep_on`. In the
+  `threads` group alone, 5 boots each, `spawn_wait` took 132 µs on main
+  (boots' medians 129 to 134), 172 with the padding (167 to 178.5), 156
+  at `c8c2d20` (151.5 to 165.5) and 141 without the hint (138 to 153).
+  `pingpong` was 25 in all four. So `spawn_wait` on the S3 moves by up to
+  a third with where the code after the cache lands, and that loss wasn't
+  the cache's work. `c8c2d20`'s comment and commit message gave it as a
+  reason to keep the ESP32s at 4 KB; `c47a0bd` corrects them.
+- **`queue_2000` in the WROOM's suite at `c8c2d20`** took 3,564 µs
+  against 2,868, four of its boots' medians at 3,367 to 3,814. Neither
+  that code's `threads` group alone (10 boots, 2,753 to 2,854) nor
+  `c47a0bd`'s suite (2,729 to 2,967) did so again. Why it did isn't
+  known. A boot can also start slow: one of `c47a0bd`'s, and two of
+  main's, began at 19 ms and came down within five samples.
+- **With the chunks that double on the ESP32s** (`9b3ff3b`): on the S3,
+  `queue_2000` 2,766 µs against 2,805 (0.986), `spawn_wait` 174 against
+  137 (1.270) and `fault_contained` 295 against 237 (1.245), and the free
+  heap 20,312 bytes lower after `queue_2000`. On the WROOM, `queue_2000`
+  2,848 against 2,868 (0.993) and 20,308 bytes lower after it,
+  `spawn_wait` 157 against 156, and `fault_contained` 233 against 308.
+  Every boot ran `scale_4w`. Its `spawn_wait` on the S3 is the placement
+  above.
+
+**Checks.**
+
+- **Results:** every benchmark's result matches C's, in every boot of the
+  after runs.
+- **`qnode_stress`** passes on all four boards, and in Renode and QEMU.
+  On the H7 and the Pico 2 W its bursts of 3,157 messages leave the cache
+  at 109,568 bytes, stopped by the share: the next 8 KB chunk would have
+  made it more than a quarter. On the ESP32s it stays at 8 chunks of 512
+  bytes, and each burst sends 117 to 132 messages. The WROOM's first run
+  on the board ended with the free heap 21,300 bytes under its start,
+  where the others end 4,808 to 4,828 under: by its size, most likely a
+  finished worker's native stack, which ESP-IDF frees only when an idle
+  task next runs (`mg_compat.c`). A second run ended 4,808 under.
+- **Other stress programs:** `sync_stress` and `worker_globals` pass on
+  the Pico 2 W (on the board), the H7 (in Renode) and both ESP32s (in
+  QEMU), `pingpong_costs` on the H7 and the ESP32s, and `low_heap` on the
+  WROOM. `worker_globals` ends with the free heap where it started on the
+  one-core boards, and 516 and 616 bytes under on the S3 and the WROOM:
+  a chunk, and on the WROOM a 96-byte semaphore too, which the program
+  allows for. `pingpong_costs` doesn't build
+  for the Pico 2 W (it uses a static FreeRTOS semaphore, which that
+  port's config leaves out), as before.
+- **Conformance:** 22 of 22 on the Pico 2 W in picoem and on the H7 in
+  Renode, each with one sample given longer than the default 60 s
+  (`23_mandelbrot_threads` takes about 4 minutes in picoem; `10_sudoku`
+  took 87 s in Renode beside ESP-IDF builds, and 58 to 62 s in Renode
+  before). At `c47a0bd` in QEMU, 24 of 24 run on the S3 and 21 of 21 on
+  the WROOM, with the samples that don't fit skipped as before (one on
+  the S3, four on the WROOM); `c8c2d20`'s runs gave the same.
+- **Unit tests:** 198 pass, 24 skipped.
+- **Raw data.** Every probe, stress and conformance log behind this
+  section is in
+  [bench/results/probes/20261205-qnode-growth](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-qnode-growth),
+  with what each shows.
+
+**What it leaves.**
+
+- **Memory kept until reset.** On the H7 and the Pico 2 W a burst can
+  leave up to a quarter of the free heap in the cache: `qnode_stress`'s
+  bursts of 3,157 messages left 109,568 bytes. The cache never gives a
+  chunk back, so a program that bursts once and later needs that memory
+  for stacks finds less of it.
+- **Frees of other blocks.** A free of a block that isn't a node but lies
+  between the lowest and the highest chunk goes through the chunk table,
+  up to 32 entries on one core.
+- **The ESP32s are where they were:** a backlog past 4 KB of nodes still
+  takes them from `malloc`, at 6 to 10 µs a node. In `qnode_flow`, the
+  11th of 17 runs on each ESP32 had such a backlog and took 444 and 332
+  of its nodes from `malloc`: 5,697 and 6,678 µs, against medians of
+  2,838 and 2,860. On the S3 each of the six runs after it took 1 to 27,
+  at 2,877 to 3,080 µs, and on the WROOM one took 8. Main's S3 run went
+  the same way: 268 in its 12th run, then 21 and 17 in two of the five
+  after it.
+- **`spawn_wait` on the S3** moves by up to a third with where code lands
+  in flash, above. Which function's place does it isn't known.
+- **`fault_contained` on the S3,** 257 µs against 237, above.
+- **`crc32` on the Pico 2 W** is still 1.17 times C's: Goose counts
+  `for k in 8` in a 64-bit integer, and GCC 14.2 then counts up and
+  compares, one cycle more a bit
+  ([the probe](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-pico-crc-queue)).
+  A fix belongs in the Goose compiler or in `core.py`'s rewrites.
+- **`timer_busy_wake` on the H7 and the late edges on the Pico 2 W,**
+  above.
+
+## 14. Events straight to the waiting thread
 
 **Cause.** With nothing else running, an event reached a Goose program
 2 µs after it reached C's on the ESP32s: `pin_idle_wake` and

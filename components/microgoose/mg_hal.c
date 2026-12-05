@@ -83,36 +83,191 @@ void mg_pin_input(int32_t pin, int32_t pull) {
 void mg_pin_write(int32_t pin, int32_t level) { gpio_set_level((gpio_num_t)pin, level ? 1 : 0); }
 int32_t mg_pin_read(int32_t pin) { return gpio_get_level((gpio_num_t)pin); }
 
-/* ---- WS2812 RGB LED via RMT ---------------------------------------------- */
-static rmt_channel_handle_t s_rmt;
-static rmt_encoder_handle_t s_enc;
+/* ---- LED strips (WS2812 and the like) via RMT ----------------------------
+   A TX channel and a bytes encoder per strip, all at 20 MHz (50 ns ticks;
+   channels in a group share a clock, so one resolution suits them all). The
+   S3's first strip takes its DMA channel, which no interrupt has to refill,
+   and the others a channel with one memory block each, so its 4 TX channels
+   make 4 strips. The ESP32 has 8 channels, so a strip takes two blocks (one
+   when they run out). An interrupt refills them as the bits go out, every
+   half block: 24 bits on the S3, 64 on the ESP32. rgb_init's LED is a strip
+   too. */
+#define LEDS_MAX 4
+#define LEDS_RES_HZ 20000000
+typedef struct {
+    rmt_channel_handle_t ch;
+    rmt_encoder_handle_t enc;
+    uint8_t *buf;
+    int32_t count, pin, reset_us;
+    int32_t t0h, t1h, bit;           /* in ticks */
+    int64_t ready_us;                /* the reset time is over */
+} strip_t;
+static strip_t s_strip[LEDS_MAX];
+static _lock_t s_leds_lock;
+static int s_rgb = -1;
 
-void mg_rgb_init(int32_t pin) {
-    if (s_rmt) return;
-    rmt_tx_channel_config_t ch = {
-        .gpio_num = (gpio_num_t)pin,
-        .clk_src = RMT_CLK_SRC_DEFAULT,
-        .resolution_hz = 10 * 1000 * 1000,   /* 0.1 us ticks */
-        .mem_block_symbols = 64,
-        .trans_queue_depth = 2,
-    };
-    if (rmt_new_tx_channel(&ch, &s_rmt) != ESP_OK) { ESP_LOGE(TAG, "rmt channel"); s_rmt = NULL; return; }
-    rmt_bytes_encoder_config_t bc = {
-        .bit0 = { .level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9 },
-        .bit1 = { .level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3 },
+static int32_t ns_ticks(int32_t ns) { return (int32_t)(((int64_t)ns * (LEDS_RES_HZ / 1000000) + 500) / 1000); }
+static int near10(int32_t ticks, int32_t ns) {
+    int64_t got = (int64_t)ticks * 1000 / (LEDS_RES_HZ / 1000000), d = got - ns;
+    return (d < 0 ? -d : d) * 10 <= ns;
+}
+static int leds_times_ok(int32_t t0h, int32_t t1h, int32_t bit, int32_t reset_us) {
+    return t0h >= 100 && t1h - t0h >= 100 && bit - t1h >= 100 && bit <= 1000000
+        && reset_us >= 0 && reset_us <= 1000000;
+}
+static rmt_bytes_encoder_config_t leds_symbols(const strip_t *s) {
+    return (rmt_bytes_encoder_config_t){
+        .bit0 = { .level0 = 1, .duration0 = (uint16_t)s->t0h, .level1 = 0, .duration1 = (uint16_t)(s->bit - s->t0h) },
+        .bit1 = { .level0 = 1, .duration0 = (uint16_t)s->t1h, .level1 = 0, .duration1 = (uint16_t)(s->bit - s->t1h) },
         .flags.msb_first = 1,
     };
-    rmt_new_bytes_encoder(&bc, &s_enc);
-    rmt_enable(s_rmt);
+}
+static strip_t *strip_at(int32_t n) {
+    return n >= 0 && n < LEDS_MAX && s_strip[n].ch ? &s_strip[n] : NULL;
+}
+
+static void strip_free(strip_t *s) {
+    rmt_disable(s->ch);
+    rmt_del_channel(s->ch);
+    rmt_del_encoder(s->enc);
+    free(s->buf);
+    int32_t pin = s->pin;
+    *s = (strip_t){ 0 };
+    mg_pin_write(pin, 0);
+    mg_pin_output(pin);
+}
+
+int32_t mg_leds_open(int32_t pin, int32_t count) {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin) || count < 1 || count > 65535) return -1;
+    _lock_acquire(&s_leds_lock);
+    int32_t got = -1;
+    for (int n = 0; n < LEDS_MAX; n++)                  /* the same pin again: open it anew */
+        if (s_strip[n].ch && s_strip[n].pin == pin) { strip_free(&s_strip[n]); if (s_rgb == n) s_rgb = -1; }
+    for (int n = 0; n < LEDS_MAX && got < 0; n++) {
+        strip_t *s = &s_strip[n];
+        if (s->ch) continue;
+        s->buf = calloc((size_t)count, 3);
+        if (!s->buf) break;
+        static const struct { uint8_t dma; uint16_t symbols; } k_try[] = {
+#if SOC_RMT_SUPPORT_DMA
+            { 1, 1024 },
+#else
+            { 0, 2 * SOC_RMT_MEM_WORDS_PER_CHANNEL },
+#endif
+            { 0, SOC_RMT_MEM_WORDS_PER_CHANNEL },
+        };
+        for (unsigned k = 0; k < sizeof k_try / sizeof k_try[0] && !s->ch; k++) {
+            rmt_tx_channel_config_t c = {
+                .gpio_num = (gpio_num_t)pin, .clk_src = RMT_CLK_SRC_DEFAULT,
+                .resolution_hz = LEDS_RES_HZ, .mem_block_symbols = k_try[k].symbols,
+                .trans_queue_depth = 1, .flags.with_dma = k_try[k].dma,
+            };
+            if (rmt_new_tx_channel(&c, &s->ch) != ESP_OK) s->ch = NULL;
+        }
+        s->t0h = ns_ticks(350); s->t1h = ns_ticks(700); s->bit = ns_ticks(1250);
+        s->reset_us = 300;
+        rmt_bytes_encoder_config_t bc = leds_symbols(s);
+        if (s->ch && rmt_new_bytes_encoder(&bc, &s->enc) == ESP_OK && rmt_enable(s->ch) == ESP_OK) {
+            s->count = count;
+            s->pin = pin;
+            s->ready_us = 0;
+            got = n;
+        } else {
+            if (s->ch) rmt_del_channel(s->ch);
+            if (s->enc) rmt_del_encoder(s->enc);
+            free(s->buf);
+            *s = (strip_t){ 0 };
+            break;
+        }
+    }
+    _lock_release(&s_leds_lock);
+    if (got < 0) ESP_LOGE(TAG, "leds_open(%d): no RMT channel or memory", (int)pin);
+    return got;
+}
+
+static uint8_t byte_of(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+uint8_t mg_leds_set(int32_t strip, int32_t i, int32_t r, int32_t g, int32_t b) {
+    _lock_acquire(&s_leds_lock);
+    strip_t *s = strip_at(strip);
+    uint8_t ok = s && i >= 0 && i < s->count;
+    if (ok) {
+        uint8_t *p = s->buf + 3 * i;
+        p[0] = byte_of(g); p[1] = byte_of(r); p[2] = byte_of(b);
+    }
+    _lock_release(&s_leds_lock);
+    return ok;
+}
+
+static uint8_t leds_send(strip_t *s, const uint8_t *data, size_t len) {
+    for (int64_t left; (left = s->ready_us - esp_timer_get_time()) > 0;) {
+        if (left > 2000) mg_delay_ms((int32_t)(left / 1000 - 1));
+        else esp_rom_delay_us((uint32_t)left);
+    }
+    if (!len) { s->ready_us = esp_timer_get_time() + s->reset_us; return 1; }
+    rmt_transmit_config_t tc = { .loop_count = 0 };
+    uint64_t ms = (uint64_t)len * 8 * (uint64_t)s->bit / (LEDS_RES_HZ / 1000) + 100;
+    uint8_t ok = rmt_transmit(s->ch, s->enc, data, len, &tc) == ESP_OK
+              && rmt_tx_wait_all_done(s->ch, ms > 0x7FFFFFFF ? -1 : (int)ms) == ESP_OK;
+    s->ready_us = esp_timer_get_time() + s->reset_us;
+    return ok;
+}
+
+uint8_t mg_leds_show(int32_t strip) {
+    _lock_acquire(&s_leds_lock);
+    strip_t *s = strip_at(strip);
+    uint8_t ok = s ? leds_send(s, s->buf, 3 * (size_t)s->count) : 0;
+    _lock_release(&s_leds_lock);
+    return ok;
+}
+
+uint8_t mg_leds_write(int32_t strip, mg_sl_u8 data) {
+    if (data.len < 0) return 0;
+    _lock_acquire(&s_leds_lock);
+    strip_t *s = strip_at(strip);
+    uint8_t ok = s ? leds_send(s, data.data, (size_t)data.len) : 0;
+    _lock_release(&s_leds_lock);
+    return ok;
+}
+
+uint8_t mg_leds_timing(int32_t strip, int32_t t0h_ns, int32_t t1h_ns, int32_t bit_ns, int32_t reset_us) {
+    if (!leds_times_ok(t0h_ns, t1h_ns, bit_ns, reset_us)) return 0;
+    int32_t t0h = ns_ticks(t0h_ns), t1h = ns_ticks(t1h_ns), bit = ns_ticks(bit_ns);
+    if (!near10(t0h, t0h_ns) || !near10(t1h, t1h_ns) || !near10(bit, bit_ns)
+        || t0h < 1 || t1h <= t0h || bit <= t1h) return 0;
+    _lock_acquire(&s_leds_lock);
+    strip_t *s = strip_at(strip);
+    uint8_t ok = 0;
+    if (s) {
+        strip_t was = *s;
+        s->t0h = t0h; s->t1h = t1h; s->bit = bit; s->reset_us = reset_us;
+        rmt_bytes_encoder_config_t bc = leds_symbols(s);
+        ok = rmt_bytes_encoder_update_config(s->enc, &bc) == ESP_OK;
+        if (!ok) *s = was;
+    }
+    _lock_release(&s_leds_lock);
+    return ok;
+}
+
+void mg_leds_close(int32_t strip) {
+    _lock_acquire(&s_leds_lock);
+    strip_t *s = strip_at(strip);
+    if (s) {
+        strip_free(s);
+        if (s_rgb == strip) s_rgb = -1;
+    }
+    _lock_release(&s_leds_lock);
+}
+
+void mg_rgb_init(int32_t pin) {
+    if (s_rgb >= 0) mg_leds_close(s_rgb);
+    s_rgb = mg_leds_open(pin, 1);
 }
 
 void mg_rgb(int32_t r, int32_t g, int32_t b) {
-    if (!s_rmt) return;
-    uint8_t grb[3] = { (uint8_t)g, (uint8_t)r, (uint8_t)b };
-    rmt_transmit_config_t tc = { .loop_count = 0 };
-    rmt_transmit(s_rmt, s_enc, grb, sizeof grb, &tc);
-    rmt_tx_wait_all_done(s_rmt, 100);
-    esp_rom_delay_us(60);   /* latch */
+    if (s_rgb < 0) return;
+    mg_leds_set(s_rgb, 0, r, g, b);
+    mg_leds_show(s_rgb);
 }
 
 /* ---- ADC -----------------------------------------------------------------
@@ -870,7 +1025,7 @@ void mg_spi_close(int32_t bus) {
    semaphore woke the task before, and it then took s_ev_mux to dequeue:
    2 us of a wake that took 10 on the S3 and 12 on the WROOM, where C's
    FreeRTOS queue took 8 and 10 (docs/benchmarks/optimizations.md,
-   section 13). Timers are hardware timers
+   section 14). Timers are hardware timers
    (GPTimer, one each, counting microseconds) whose alarm interrupts stamp
    and queue the same way. A timer's interrupt is taken on the core of the
    task that started it, which is the core of the task waiting when the

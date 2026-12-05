@@ -4,7 +4,7 @@
 // Whether every event reaches exactly one waiter. On the ESP32s an event
 // that finds a task asleep in event_wait is handed to that task, the first
 // to fall asleep, and only an event that finds none is queued
-// (docs/benchmarks/optimizations.md, section 13). A pin puts out a 997 Hz
+// (docs/benchmarks/optimizations.md, section 14). A pin puts out a 997 Hz
 // wave and watches its own rising edges for ROUND_MS; then the wave stops,
 // the waiters stop, what is left is taken with event_wait(0), and the
 // events the waiters got are counted against the edges the pin took

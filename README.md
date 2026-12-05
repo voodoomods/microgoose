@@ -142,7 +142,7 @@ fn main() {
 ```
 
 `import mcu;` provides time, GPIO, interrupts, PWM, UART, I2C, SPI and CAN,
-the RGB LED, the ADC and DAC, the chip temperature and system information.
+LED strips, the ADC and DAC, the chip temperature and system information.
 Each function is a one-line `extern fn` bound directly to C, so adding a
 peripheral, or one of your own C drivers, means one C function plus one
 line of Goose.
@@ -184,7 +184,7 @@ included. Goose's time divided by C's (lower is better):
 |---|---|---|---|---|
 | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 | 1.02 |
 | CRC-32 | 0.90 | 0.89 | 0.69 | 1.17 |
-| Typed queue, 2,000 messages | 0.81 | 0.61 | 2.33 | 1.33 |
+| Typed queue, 2,000 messages | 0.81 | 0.61 | 1.35 | 0.87 |
 | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 | 1.12 |
 | Heapsort | 1.93 | 1.94 | 2.12 | 1.52 |
 

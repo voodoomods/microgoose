@@ -136,9 +136,10 @@ fn main() {
     let end = free_heap();
     print("@end free ", end, " lost ", start - end);
     // The runtime's pools may grow as the rounds go: the queue's node cache
-    // by chunks of 512 bytes, 8 at most (mg_qnode.c), and a semaphore of
-    // 96 bytes for each wait going on at once (mg_sync.c). A leak of 6 bytes
-    // a spawn would pass that.
+    // by a chunk (mg_qnode.c: 512 bytes, 8 at most, on the ESP32s; on one
+    // core the chunks double, but here no more than two messages wait at
+    // once), and a semaphore of 96 bytes for each wait going on at once
+    // (mg_sync.c). A leak of 6 bytes a spawn would pass that.
     if start - end < 0 || start - end > 4200 {
         FAILS += 1;
         print("@FAIL the free heap ended ", start - end, " bytes lower");

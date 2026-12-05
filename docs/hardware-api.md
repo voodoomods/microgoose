@@ -1,7 +1,7 @@
 ---
 description: >-
-  The import mcu API for Goose on microcontrollers: time, GPIO, ADC, DAC,
-  PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
+  The import mcu API for Goose on microcontrollers: time, GPIO, LED strips,
+  ADC, DAC, PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
   information, the same on ESP32, STM32H7 and Raspberry Pi Pico 2 W.
 seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
 ---
@@ -47,12 +47,66 @@ reads 1. `pin_input(pin, PULL_DOWN)` brings the pin low when it's called,
 but a pin something drives and then releases needs a pull-down resistor of
 8.2 kΩ or less on the board, as the datasheet advises.
 
-## On-board RGB LED (WS2812)
+## LED strips (WS2812, NeoPixel)
 
 | Function | Notes |
 |---|---|
-| `rgb_init(pin: i32)` | ESP32s: drives a WS2812 through the RMT peripheral. H7 and Pico 2 W: no-op |
-| `rgb(r: i32, g: i32, b: i32)` | 0–255 each |
+| `leds_open(pin: i32, count: i32) -> i32` | a strip of `count` LEDs, all off until the first `leds_show`; returns the strip, or −1. A strip already on the pin closes first |
+| `leds_set(strip: i32, i: i32, r: i32, g: i32, b: i32) -> bool` | LED `i`'s colour, 0–255 each, sent at the next `leds_show` |
+| `leds_show(strip: i32) -> bool` | sends every LED's colour; returns when the last bit is out |
+| `leds_write(strip: i32, data: const u8[:]) -> bool` | sends `data` as it is: for another colour order, or a white byte |
+| `leds_timing(strip: i32, t0h_ns: i32, t1h_ns: i32, bit_ns: i32, reset_us: i32) -> bool` | the bit timing, for chips other than the WS2812 (below) |
+| `leds_close(strip: i32)` | the pin becomes an output again, low |
+| `rgb_init(pin: i32)` | one WS2812, such as the ESP32-S3 DevKitC-1's own (GPIO48 on v1.0, GPIO38 on v1.1): a strip of one LED |
+| `rgb(r: i32, g: i32, b: i32)` | its colour, 0–255 each |
+
+```goose
+let strip = leds_open(5, 30);          // 30 LEDs, data in on GPIO5
+for i: i32 in 30 {
+    leds_set(strip, i, 8 * i, 0, 255 - 8 * i);    // red to blue
+}
+leds_show(strip);
+```
+
+A WS2812 takes 24 bits per LED, green, red, blue, most significant bit
+first. Each bit is 1.25 µs: high for 350 ns for a 0, 700 ns for a 1, then
+low. A low of 300 µs, the reset time, makes the strip show what it took.
+`leds_show` returns when the last bit is out, and the next `leds_show` waits
+out the reset time first, so an animation can call it as fast as it likes.
+A frame takes 30 µs per LED: 3 ms for 100.
+
+Other chips:
+
+- **A strip in RGB order** (some WS2811s): swap `r` and `g` in `leds_set`.
+- **SK6812 RGBW:** four bytes per LED, green, red, blue, white, through
+  `leds_write`.
+- **WS2811 at 400 kHz:** `leds_timing(strip, 500, 1200, 2500, 300)`.
+
+The default timing, 350, 700, 1250 and 300, suits the WS2812B, the WS2813
+and the SK6812. `leds_timing` returns false unless `t0h`, `t1h − t0h` and
+`bit − t1h` are each 100 ns or more, the bit is 1 ms at most, the reset
+time 1 s at most, and the board comes within 10% of each time.
+
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | any output GPIO | any output GPIO | the PWM pins on TIM1–TIM4 (see [PWM](#pwm)) | any header GPIO |
+| Strips at once | 4 | 4 | 4, one per timer | 4 |
+| Sent by | RMT, the first strip with DMA | RMT | the pin's timer, fed by DMA | PIO, fed by DMA |
+| Timing steps | 50 ns | 50 ns | 5 ns | the bit's length / 3 to 48 |
+
+On the H7 the strip has its timer to itself: `pwm_start` on the timer's
+other pins returns −1, and `leds_open` returns −1 on a timer that PWM is
+using. `rgb_init`'s LED is one of the four strips.
+
+A WS2812 draws up to 60 mA at full white, so a long strip needs its own
+5 V supply, with its ground joined to the board's. Its data input expects
+0.7 × 5 V for a high: the 3.3 V of these boards usually works with a short
+wire to the first LED, and a level shifter such as a 74AHCT125 makes sure.
+
+[`tests/stress/leds_frames.goose`](https://github.com/voodoomods/microgoose/blob/main/tests/stress/leds_frames.goose)
+checks all of it with nothing wired. At a slow timing it reads each frame
+back from the data pin's own edges, bit for bit. At the WS2812 timing,
+which is too fast to watch, it checks that 200 more LEDs take 6000 µs more.
 
 ## ADC
 
@@ -278,8 +332,8 @@ out. `uart_rs485(port, -1)` stops, and leaves the pin an output, low, as
 its own bytes as it sends them.
 
 The pin goes low 6 µs after the last stop bit on the H7, 7 µs on the Pico 2
-W and 40 µs on the ESP32 (WROOM-32), where ESP-IDF reports the end of a
-send through an interrupt. A device that answers on the bus waits longer
+W, 40 µs on the ESP32 (WROOM-32) and 48 µs on the ESP32-S3, where ESP-IDF
+reports the end of a send through an interrupt. A device that answers on the bus waits longer
 than that: Modbus RTU devices wait 3.5 characters, 1.75 ms or more.
 
 ```goose

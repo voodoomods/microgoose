@@ -6,7 +6,7 @@
 // write, and lets only interrupts in internal RAM run meanwhile. The pin's
 // interrupt is one of them, so all it calls has to be in internal RAM
 // too: before 2026-12-05 it read the pin's level with gpio_get_level(),
-// which is in flash (docs/benchmarks/optimizations.md, section 13). A pin
+// which is in flash (docs/benchmarks/optimizations.md, section 14). A pin
 // puts out a 997 Hz wave and watches its own rising edges while the
 // program writes a file of about 7 KB under flash/, WRITES times, in two
 // rounds:

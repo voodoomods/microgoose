@@ -38,7 +38,8 @@ fn main() {
         thread_wait(id);
         print("@flow run ", r, " us ", dt, " worker_core ", core, " main_core ", core_id(),
               " sum ", sum, " cached ", qn_stats(3) - cached0, " from_malloc_full ",
-              qn_stats(4) - full0, " chunks ", qn_stats(0));
+              qn_stats(4) - full0, " chunks ", qn_stats(0),
+              " bytes ", qn_stats(2));
     }
     print("@done");
 }

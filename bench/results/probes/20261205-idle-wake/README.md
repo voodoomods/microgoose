@@ -1,7 +1,7 @@
-# Raw data for Optimizations, section 13: events straight to the waiting thread
+# Raw data for Optimizations, section 14: events straight to the waiting thread
 
 Every log and run behind
-[section 13](../../../../docs/benchmarks/optimizations.md#13-events-straight-to-the-waiting-thread),
+[section 14](../../../../docs/benchmarks/optimizations.md#14-events-straight-to-the-waiting-thread),
 taken on 2026-12-05 on the ESP32-S3 (COM5) and the WROOM-32 (COM3, `esp32`
 in names), one board at a time: the other was held in its ROM bootloader,
 since the two boards' GPIO4 pins are connected on this bench. In each log

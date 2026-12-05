@@ -1,0 +1,13 @@
+diff --git a/components/microgoose/mg_qnode.c b/components/microgoose/mg_qnode.c
+index 6fc7ea8..9ea98cc 100644
+--- a/components/microgoose/mg_qnode.c
++++ b/components/microgoose/mg_qnode.c
+@@ -35,7 +35,7 @@
+ #define MG_QNODE_CHUNK  512           /* bytes */
+ #endif
+ #ifndef MG_QNODE_CHUNKS
+-#define MG_QNODE_CHUNKS 8             /* 4 KB in all */
++#define MG_QNODE_CHUNKS 128           /* experiment: 64 KB in all */
+ #endif
+ #define MG_QNODE_MAX    128           /* bytes: a 16-byte header and the value */
+ #define CLASSES         (MG_QNODE_MAX / 16)
