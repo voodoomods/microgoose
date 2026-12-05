@@ -64,6 +64,7 @@ nav:
   - Under the hood:
       - How it works: how-it-works.md
       - Feasibility findings: findings.md
+      - Known issues in other projects: known-issues.md
   - Benchmarks:
       - Report: benchmarks/report.md
       - Methodology: benchmarks/methodology.md

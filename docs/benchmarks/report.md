@@ -459,6 +459,10 @@ were written, but for the pin rows in their tables and
   ([Methodology](methodology.md#what-this-suite-doesnt-cover-yet)).
 - **Networking.** No benchmark here has WiFi up.
 - **The WROVER-E** ran only section 4's follow-up.
+- **Issues in other projects** that MicroGoose works around: the
+  compilers, the Goose runtime, ESP-IDF, FreeRTOS and newlib. They are
+  gathered, with their measured effect, in
+  [Known issues in other projects](../known-issues.md).
 
 ## Checking it yourself
 

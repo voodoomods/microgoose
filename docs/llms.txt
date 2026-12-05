@@ -35,5 +35,6 @@ Key facts:
 ## Optional
 
 - [Feasibility findings](https://microgoose.dev/findings/): what it took, including an Xtensa GCC bug
+- [Known issues in other projects](https://microgoose.dev/known-issues/): Xtensa GCC, Goose, ESP-IDF, FreeRTOS and newlib issues that affect MicroGoose, with workarounds and upstream status
 - [Changelog](https://microgoose.dev/changelog/)
 - [Source code](https://github.com/voodoomods/microgoose)
