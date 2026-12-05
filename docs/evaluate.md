@@ -108,14 +108,14 @@ source revision, and the losses are published with the wins. The
   S3 (1.94× with two workers, as C's), and 1 ms timers (p99 exactly
   1,000 µs, idle or busy).
 - **Ahead of C:** CRC-32 (0.69 to 0.90), a stream of messages through a
-  typed queue on the ESP32s (0.62 to 0.81), spawning a worker on the H7
+  typed queue on the ESP32s (0.61 to 0.81), spawning a worker on the H7
   (0.69), and timer wake-up while a worker computes, compared at default
   priorities.
-- **Behind C:** heapsort (1.9 to 2.2×), `f32` matrix multiply on the
+- **Behind C:** heapsort (1.9 to 2.1×), `f32` matrix multiply on the
   ESP32s (1.3 to 1.4×, C's fused multiply-add), spawning a worker on the
-  ESP32s (1.9 to 2.2×), queues on the H7 (2.3×), and image size (the
-  suite's image is 39 KB larger than C's on the H7 and 70 to 75 KB on the
-  ESP32s).
+  ESP32s (1.6 to 1.7×), queues on the H7 (2.3×), and image size (the
+  suite's image is 45 KB larger than C's on the H7 and 94 to 96 KB on the
+  ESP32s, against C's last full run, made before the pin benchmarks).
 
 The [benchmark report](benchmarks/report.md) has every figure, before and
 after the performance work, with what it cost and what is left.

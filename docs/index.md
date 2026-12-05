@@ -171,10 +171,10 @@ better):
     |---|---|---|---|
     | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
     | CRC-32 | **0.90** | **0.89** | **0.69** |
-    | Typed queue, 2,000 messages | **0.81** | **0.62** | 2.32 |
+    | Typed queue, 2,000 messages | **0.81** | **0.61** | 2.33 |
     | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
-    | Heapsort | 1.93 | 1.94 | 2.15 |
-    | Spawn and join a worker | 1.89 | 2.22 | **0.69** |
+    | Heapsort | 1.93 | 1.94 | 2.12 |
+    | Spawn and join a worker | 1.69 | 1.59 | **0.69** |
 
 Where Goose is slower, the gap is published with it, with what is known
 of its cause. Heapsort takes about twice C's time on every board: Goose
