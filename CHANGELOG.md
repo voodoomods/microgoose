@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-05)
+
+An early port to the Raspberry Pi Pico 2 W, Goose v2026.5, LED strips and
+UART framing on every board, threads that run ahead of the workers,
+faster spawns and wake-ups on the ESP32s, and benchmarks on the Pico 2 W
+and the ESP32 WROVER-E.
+
+After upgrading, the first build downloads Goose v2026.5 and compiles
+everything again for each board, as after any upgrade. A folder set up
+for VS Code by an earlier release still points the Goose extension at the
+old compiler; `microgoose vscode PROGRAM --force` points it at v2026.5.
 
 - Raspberry Pi Pico 2 W, an early port: `--target pico2w` builds, flashes
   and runs a program over the board's USB port, with no BOOTSEL button to
