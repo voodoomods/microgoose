@@ -1,0 +1,148 @@
+$ python -m microgoose run qnode_stress.goose --target s3 --emulate --seconds 300 --include qnode_stress.h
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\firmware\src\app.c --stack-reserve 64K -O2 --include qnode_stress.h ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\build\stage\qnode_stress.goose
+[mg] qnode_stress.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\firmware -e esp32s3
+Processing esp32s3 (platform: espressif32@8.0.0; board: esp32-s3-devkitc-1; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-s3-devkitc-1.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 8MB Flash
+DEBUG: Current (esp-builtin) On-board (esp-builtin) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-riscv32-esp @ 15.2.0+20251204 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\esp32s3\src\app.c.o
+Archiving .pio\build\esp32s3\esp-idf\mbedtls\mbedtls\tf-psa-crypto\core\libtfpsacrypto.a
+Compiling .pio\build\esp32s3\esp_app_format\esp_app_desc.c.o
+Compiling .pio\build\esp32s3\mg_qnode.c.o
+Archiving .pio\build\esp32s3\esp-idf\esp_app_format\libesp_app_format.a
+Archiving .pio\build\esp32s3\esp-idf\microgoose\libmicrogoose.a
+Generating project linker script .pio\build\esp32s3\sections.ld
+Skipping linker fragment parsing, fragment files unchanged
+Linking .pio\build\esp32s3\firmware.elf
+Retrieving maximum program size .pio\build\esp32s3\firmware.elf
+Checking size .pio\build\esp32s3\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]   5.8% (used 18944 bytes from 327680 bytes)
+Flash: [=         ]  12.0% (used 244499 bytes from 2031616 bytes)
+Building .pio\build\esp32s3\firmware.bin
+esptool v5.4.0
+Creating ESP32-S3 image...
+Merged 3 ELF sections.
+Successfully created ESP32-S3 image.
+======================== [SUCCESS] Took 212.30 seconds ========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32s3        SUCCESS   00:03:32.299
+========================= 1 succeeded in 00:03:32.299 =========================
+[mg] console from qemu for up to 300s
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x14f0
+load:0x403c8700,len:0xde4
+load:0x403cb700,len:0x2fa0
+entry 0x403c88fc
+I (153) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (174) boot: compile time Dec  5 2026 00:46:28
+I (186) boot: Multicore bootloader
+I (208) boot: chip revision: v0.0
+I (220) boot: efuse block revision: v1.0
+I (237) boot.esp32s3: Boot SPI Speed : 80MHz
+I (243) boot.esp32s3: SPI Mode       : SLOW READ
+I (249) boot.esp32s3: SPI Flash Size : 16MB
+I (254) boot: Enabling RNG early entropy source...
+I (263) boot: Partition Table:
+I (267) boot: ## Label            Usage          Type ST Offset   Length
+I (276) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (286) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (297) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (409) boot:  3 ota_0            OTA app          00 10 00010000 001f0000
+I (511) boot:  4 ota_1            OTA app          00 11 00200000 001f0000
+I (526) boot:  5 storage          Unknown data     01 83 003f0000 00c10000
+I (535) boot: End of partition table
+I (542) boot: No factory image, trying OTA 0
+I (548) esp_image: segment 0: paddr=00010020 vaddr=3c020020 size=0c208h ( 49672) map
+I (563) esp_image: segment 1: paddr=0001c230 vaddr=3fc90c00 size=035c0h ( 13760) load
+I (573) esp_image: segment 2: paddr=0001f7f8 vaddr=40374000 size=00820h (  2080) load
+I (584) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1f954h (129364) map
+I (603) esp_image: segment 4: paddr=0003f97c vaddr=40374820 size=0c310h ( 49936) load
+I (614) esp_image: segment 5: paddr=0004bc94 vaddr=50000000 size=00024h (    36) load
+I (621) boot: Loaded app from partition at offset 0x10000
+I (628) boot: Set actual ota_seq=1 in otadata[0]
+I (634) boot: Disabling RNG early entropy source...
+I (649) octal_psram: vendor id    : 0x0d (AP)
+I (653) octal_psram: dev id       : 0x02 (generation 3)
+I (658) octal_psram: density      : 0x03 (64 Mbit)
+I (661) octal_psram: good-die     : 0x01 (Pass)
+I (664) octal_psram: Latency      : 0x01 (Fixed)
+I (669) octal_psram: VCC          : 0x00 (1.8V)
+I (674) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (680) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (683) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (686) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (690) octal_psram: DriveStrength: 0x00 (1/1)
+I (694) esp_psram: Found 8MB PSRAM device
+I (696) esp_psram: Speed: 40MHz
+I (698) cpu_start: Multicore app
+I (707) esp_psram: SPI SRAM memory test OK
+I (720) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+I (730) cpu_start: Pro cpu start user code
+I (758) cpu_start: cpu freq: 240000000 Hz
+I (767) app_init: Application information:
+I (771) app_init: Project name:     microgoose_app
+I (787) app_init: App version:      v0.2.2-56-gc47a0bd
+I (798) app_init: Compile time:     Dec  5 2026 01:18:13
+I (808) app_init: ELF file SHA256:  5022f0354...
+I (816) app_init: ESP-IDF:          6.1.0
+I (819) efuse_init: Min chip rev:     v0.0
+I (822) efuse_init: Max chip rev:     v0.99 
+I (825) efuse_init: Chip rev:         v0.0
+I (828) heap_init: Initializing. RAM available for dynamic allocation:
+I (832) heap_init: At 3FC95600 len 00054110 (336 KiB): RAM
+I (834) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (836) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+I (837) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM
+I (840) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (844) spi_flash: detected chip: issi
+I (845) spi_flash: flash io: dio
+I (847) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (848) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (853) main_task: Started on CPU0
+I (868) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (886) main_task: Calling app_main()
+[microgoose] flash/ is new: 12352 KB for files that survive a reset
+
+[microgoose] starting Goose program (free heap 8767979, internal 382067, psram 8385912)
+I (953) main_task: Returned from app_main()
+@qnode sizes small count 6000 want 6000 sum 8997000 want 8997000 bad 0 out_of_order 0
+@qnode sizes mid+edge+huge count 18000 want 18000 sum 26991000 want 26991000 bad 0 out_of_order 0
+@qnode burst 1 messages 132 from_malloc 101 bad 0 cache_bytes 4096 free_heap 8709351
+@qnode burst 2 messages 132 from_malloc 101 bad 0 cache_bytes 4096 free_heap 8709351
+@qnode foreign rounds 200 bad_bytes 0
+@qnode cache chunks 8 of 8 bytes 4096 nodes_cached 12264 from_malloc_full 7395 from_malloc_large 6529
+@qnode heap free_at_start 8714167 free_now 8709351 check 1
+@pass
+
+[microgoose] program exited with code 0 (free heap 8709351)

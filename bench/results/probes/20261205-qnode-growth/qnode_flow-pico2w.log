@@ -1,0 +1,156 @@
+$ python -m microgoose run qnode_flow.goose --target pico2w --seconds 300 --include qnode_stress.h
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350\src\app.c --stack-reserve 64K -O2 --include qnode_stress.h ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\build\stage\qnode_flow.goose
+[mg] qnode_flow.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350 -e pico2w
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/raspberrypi/rpipico2w.html
+PLATFORM: Raspberry Pi RP2040 (1.20.0+sha.caa384a) > Pico 2W
+HARDWARE: RP2350 150MHz, 512KB RAM, 4MB Flash
+DEBUG: Current (blackmagic) External (blackmagic, cmsis-dap, jlink, picoprobe, raspberrypi-swd)
+PACKAGES: 
+ - framework-picosdk @ 1.20301.0+sha.287a9540 
+ - framework-picosdk-freertos @ 11.3.3+sha.c807b6919 
+ - tool-picotool-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - tool-pioasm-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - toolchain-gccarmnoneeabi @ 1.140201.0 (14.2.1)
+Using known Pico-SDK board header for rpipico2w: pico2_w.h
+No stdio implementation defined, defaulting to USB.
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Compiling .pio\build\pico2w\src\app.o
+Linking .pio\build\pico2w\firmware.elf
+Generating UF2 image
+picotool uf2 convert -t elf ".pio\build\pico2w\firmware.elf" ".pio\build\pico2w\firmware.uf2" --abs-block
+RP2350-E9: Adding absolute block to UF2 targeting 0x10ffff00
+Retrieving maximum program size .pio\build\pico2w\firmware.elf
+Checking size .pio\build\pico2w\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   2.9% (used 15004 bytes from 524288 bytes)
+Flash: [          ]   1.6% (used 65964 bytes from 4190208 bytes)
+Building .pio\build\pico2w\firmware.bin
+========================= [SUCCESS] Took 17.86 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+pico2w         SUCCESS   00:00:17.858
+========================= 1 succeeded in 00:00:17.858 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\cranky-carson-8f571f\ports\rp2350 -e pico2w -t nobuild -t upload
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Configuring upload protocol...
+AVAILABLE: blackmagic, cmsis-dap, jlink, picoprobe, picotool, raspberrypi-swd
+CURRENT: upload_protocol = picotool
+Looking for upload port...
+Already found 1 device(s) RPxxxx device in BOOTSEL mode, not trying to do 1200bps reset.
+Uploading .pio\build\pico2w\firmware.elf
+Family id 'rp2350-arm-s' can be downloaded in absolute space:
+  00000000->02000000
+Loading into Flash: [                              ]  0%
+Loading into Flash: [=                             ]  6%
+Loading into Flash: [===                           ]  12%
+Loading into Flash: [=====                         ]  18%
+Loading into Flash: [=======                       ]  24%
+Loading into Flash: [=========                     ]  31%
+Loading into Flash: [===========                   ]  37%
+Loading into Flash: [============                  ]  43%
+Loading into Flash: [==============                ]  49%
+Loading into Flash: [================              ]  55%
+Loading into Flash: [==================            ]  62%
+Loading into Flash: [====================          ]  68%
+Loading into Flash: [======================        ]  74%
+Loading into Flash: [========================      ]  80%
+Loading into Flash: [=========================     ]  86%
+Loading into Flash: [===========================   ]  93%
+Loading into Flash: [============================= ]  99%
+Loading into Flash: [==============================]  100%
+
+Verifying Flash:    [                              ]  0%
+Verifying Flash:    [=                             ]  6%
+Verifying Flash:    [===                           ]  12%
+Verifying Flash:    [=====                         ]  18%
+Verifying Flash:    [=======                       ]  24%
+Verifying Flash:    [=========                     ]  31%
+Verifying Flash:    [===========                   ]  37%
+Verifying Flash:    [============                  ]  43%
+Verifying Flash:    [==============                ]  49%
+Verifying Flash:    [================              ]  55%
+Verifying Flash:    [==================            ]  62%
+Verifying Flash:    [====================          ]  68%
+Verifying Flash:    [======================        ]  74%
+Verifying Flash:    [========================      ]  80%
+Verifying Flash:    [=========================     ]  86%
+Verifying Flash:    [===========================   ]  93%
+Verifying Flash:    [============================= ]  99%
+Verifying Flash:    [==============================]  100%
+
+  OK
+
+The device was rebooted to start the application.
+========================= [SUCCESS] Took 8.54 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+pico2w         SUCCESS   00:00:08.535
+========================= 1 succeeded in 00:00:08.535 =========================
+[mg] monitoring COM9 for up to 300s
+
+
+[microgoose] starting Goose program on RP2350 at 150 MHz
+
+@flow run 0 us 6322 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 5 bytes 15872
+
+@flow run 1 us 6235 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 5 bytes 15872
+
+@flow run 2 us 6244 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 6 bytes 24064
+
+@flow run 3 us 6108 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 7 bytes 32256
+
+@flow run 4 us 6232 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 7 bytes 32256
+
+@flow run 5 us 6268 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 6 us 6178 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 7 us 6184 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 8 us 6134 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 9 us 6175 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 10 us 6185 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 11 us 6198 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 12 us 6261 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 13 us 6236 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 14 us 6189 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 15 us 6227 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@flow run 16 us 6120 worker_core 0 main_core 0 sum 5997000 cached 2001 from_malloc_full 0 chunks 8 bytes 40448
+
+@done
+
+
+
+[microgoose] program exited with code 0 (heap in use 98376)
+

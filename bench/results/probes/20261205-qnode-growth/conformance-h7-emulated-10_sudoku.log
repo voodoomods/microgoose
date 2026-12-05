@@ -1,0 +1,6 @@
+$ python tests/conformance.py 10_sudoku --target h7 --emulate --seconds 180
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\ports\stm32h7\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\build\stage\10_sudoku.goose
+[mg] 10_sudoku.goose: 4 data stacks, 5 main regions, 0 per worker; 16 KB each -> 80 KB for main
+10_sudoku        PASS  exit 0                                   differing lines:   0  app 48 KB  (87s)
+
+summary: 10_sudoku=PASS

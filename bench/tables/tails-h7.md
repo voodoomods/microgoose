@@ -2,10 +2,10 @@
 
 | benchmark | baseline: median, p99, max (µs) | now: median, p99, max (µs) | `c-fpu`: median, p99, max (µs) |
 |---|---|---|---|
-| `pingpong` | 16, 17, 21 | 8, 9, 13 | 8, 9, 9 |
-| `spawn_wait` | 455, 461, 462 | 65, 71, 71 | 94, 95, 95 |
+| `pingpong` | 16, 17, 21 | 8, 9, 12 | 8, 9, 9 |
+| `spawn_wait` | 455, 461, 462 | 62, 64, 64 | 94, 95, 95 |
 | `timer_idle_wake` | 1, 1, 1 | 1, 1, 1 | 2, 3, 3 |
-| `timer_busy_wake` | 4, 4, 5 | 4, 4, 4 | 514, 717, 717 |
+| `timer_busy_wake` | 4, 4, 5 | 5, 5, 5 | 514, 717, 717 |
 | `pin_idle_wake` | — | 1, 1, 2 | — |
 | `pin_busy_wake` | — | 5, 5, 6 | — |
-| `fault_contained` | 478, 485, 485 | 85, 93, 94 | — |
+| `fault_contained` | 478, 485, 485 | 82, 89, 90 | — |

@@ -1,0 +1,241 @@
+$ python -m microgoose run pingpong_costs.goose --target h7 --emulate --seconds 300 --include pingpong_costs.h
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\ports\stm32h7\src\app.c --stack-reserve 64K -O2 --include pingpong_costs.h ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\build\stage\pingpong_costs.goose
+[mg] pingpong_costs.goose: 1 data stacks, 1 main regions, 0 per worker; 16 KB each -> 16 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\qnode-emu-9b3ff3b\ports\stm32h7 -e h743
+Processing h743 (platform: ststm32@19.0.0; board: devebox_h743vitx; framework: stm32cube)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/ststm32/devebox_h743vitx.html
+PLATFORM: ST STM32 (19.0.0) > DevEBox H743VITX
+HARDWARE: STM32H743VIT6 480MHz, 512KB RAM, 2MB Flash
+DEBUG: Current (stlink) External (blackmagic, cmsis-dap, jlink, stlink)
+PACKAGES: 
+ - framework-stm32cubeh7 @ 1.12.1 
+ - tool-ldscripts-ststm32 @ 0.2.0 
+ - toolchain-gccarmnoneeabi @ 1.70201.0 (7.2.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 62 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Common
+Building in release mode
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_adc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_adc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_cec.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_comp.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_cordic.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_cortex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_crc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_crc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_cryp.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_cryp_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dac.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dac_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dcmi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dfsdm.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dfsdm_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dma.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dma2d.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dma_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dsi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_dts.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_eth.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_eth_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_exti.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_fdcan.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_flash.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_flash_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_fmac.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_gfxmmu.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_gpio.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_hash.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_hash_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_hcd.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_hrtim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_hsem.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_i2c.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_i2c_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_i2s.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_i2s_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_irda.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_iwdg.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_jpeg.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_lptim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_ltdc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_ltdc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_mdios.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_mdma.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_mmc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_mmc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_nand.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_nor.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_opamp.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_opamp_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_ospi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_otfdec.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_pcd.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_pcd_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_pssi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_pwr.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_pwr_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_qspi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_ramecc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rcc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rcc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rng.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rng_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rtc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_rtc_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sai.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sai_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sd.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sd_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sdio.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sdram.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_smartcard.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_smartcard_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_smbus.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_smbus_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_spdifrx.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_spi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_spi_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_sram.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_swpmi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_tim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_tim_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_uart.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_uart_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_usart.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_usart_ex.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_hal_wwdg.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_adc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_bdma.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_comp.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_cordic.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_crc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_crs.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_dac.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_delayblock.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_dma.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_dma2d.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_exti.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_fmac.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_fmc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_gpio.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_hrtim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_i2c.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_lptim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_lpuart.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_mdma.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_opamp.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_pwr.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_rcc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_rng.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_rtc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_sdmmc.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_spi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_swpmi.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_tim.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_usart.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_usb.o
+Compiling .pio\build\h743\FrameworkHALDriver\Src\stm32h7xx_ll_utils.o
+Compiling .pio\build\h743\src\app.o
+Compiling .pio\build\h743\src\goose_runtime.o
+Compiling .pio\build\h743\src\mg_fs.o
+Compiling .pio\build\h743\src\mg_fs_image.o
+Compiling .pio\build\h743\src\mg_h7.o
+Compiling .pio\build\h743\src\mg_qnode.o
+Compiling .pio\build\h743\src\mg_sync.o
+Compiling .pio\build\h743\FreeRTOS\list.o
+Compiling .pio\build\h743\FreeRTOS\portable\GCC\ARM_CM4F\port.o
+Compiling .pio\build\h743\FreeRTOS\queue.o
+Compiling .pio\build\h743\FreeRTOS\tasks.o
+Compiling .pio\build\h743\FrameworkCMSISDevice\gcc\startup_stm32h743xx.o
+Compiling .pio\build\h743\FrameworkCMSISDevice\system_stm32h7xx.o
+Archiving .pio\build\h743\libFreeRTOS.a
+Archiving .pio\build\h743\libFrameworkCMSISDevice.a
+Linking .pio\build\h743\firmware.elf
+Checking size .pio\build\h743\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [=         ]  10.1% (used 52820 bytes from 524288 bytes)
+Flash: [          ]   2.8% (used 59496 bytes from 2097152 bytes)
+Building .pio\build\h743\firmware.bin
+========================= [SUCCESS] Took 81.23 seconds =========================
+[mg] console from renode for up to 300s
+
+[microgoose] starting Goose program on STM32H743 at 16 MHz (heap 451 KB free)
+@pp board 2 cores 1 main_core 0 modes 0 xqueue 1 notify 2 mg 3 sem 4 notify_value; where 0 unpinned 1 main_core 2 other_core
+@rt goose_bench round 0 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 1000000 mean 87000
+@core goose_bench round 0 worker_at_ready 0 main 0
+@rt goose round 0 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part goose round 0 mode -1 where -1 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core goose round 0 worker_at_ready 0 main 0
+@rt goose_cores round 0 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@core goose_cores round 0 worker_at_ready 0 main 0 rounds_core0 1000 rounds_core1 0
+@rt c round 0 mode 0 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 0 mode 0 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 0 mode 0 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 1 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 0 mode 1 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 0 mode 1 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 2 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 0 mode 2 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 0 mode 2 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 3 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 0 mode 3 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 0 mode 3 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 0 mode 4 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 0 mode 4 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 0 mode 4 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 0 ns_per 500
+@piece goose_qput_qget round 0 ns_per 15500
+@piece critical_enter_exit round 0 ns_per 2000
+@piece notify_give_take_self round 0 ns_per 8000
+@piece xqueue_send_receive round 0 ns_per 17000
+@piece mg_box_put_get round 0 ns_per 5500
+@piece qnode_alloc_free round 0 ns_per 5000
+@piece cas round 0 ns_per 1000
+@piece cas_inline round 0 ns_per 500
+@piece mask_unmask round 0 ns_per 500
+@piece sem_give_take_self round 0 ns_per 9500
+@piece sem_static_create_delete round 0 ns_per 7500
+@rt goose_bench round 1 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 1000000 mean 91000
+@core goose_bench round 1 worker_at_ready 0 main 0
+@rt goose round 1 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part goose round 1 mode -1 where -1 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core goose round 1 worker_at_ready 0 main 0
+@rt goose_cores round 1 mode -1 where -1 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@core goose_cores round 1 worker_at_ready 0 main 0 rounds_core0 1000 rounds_core1 0
+@rt c round 1 mode 0 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 1 mode 0 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 1 mode 0 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 1 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 1 mode 1 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 1 mode 1 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 2 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 1 mode 2 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 1 mode 2 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 3 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 1 mode 3 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 1 mode 3 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@rt c round 1 mode 4 where 0 n 1000 p10 0 median 0 p90 0 max 0 mean 0
+@part c round 1 mode 4 where 0 send_median 0 send_mean 0 wait_median 0 wait_mean 0
+@core c round 1 mode 4 where 0 main 0 rounds_core0 1001 rounds_core1 0
+@piece c_loop round 1 ns_per 500
+@piece goose_qput_qget round 1 ns_per 15500
+@piece critical_enter_exit round 1 ns_per 2000
+@piece notify_give_take_self round 1 ns_per 8500
+@piece xqueue_send_receive round 1 ns_per 16500
+@piece mg_box_put_get round 1 ns_per 5500
+@piece qnode_alloc_free round 1 ns_per 5000
+@piece cas round 1 ns_per 1000
+@piece cas_inline round 1 ns_per 1000
+@piece mask_unmask round 1 ns_per 1000
+@piece sem_give_take_self round 1 ns_per 9500
+@piece sem_static_create_delete round 1 ns_per 7000
+@pp wrong 0 failures 0
+@pass
+
+[microgoose] program exited with code 0 (heap in use 18396)

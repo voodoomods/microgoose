@@ -184,7 +184,7 @@ included. Goose's time divided by C's (lower is better):
 |---|---|---|---|---|
 | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 | 1.02 |
 | CRC-32 | 0.90 | 0.89 | 0.69 | 1.17 |
-| Typed queue, 2,000 messages | 0.81 | 0.61 | 2.33 | 1.33 |
+| Typed queue, 2,000 messages | 0.81 | 0.61 | 1.35 | 0.87 |
 | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 | 1.12 |
 | Heapsort | 1.93 | 1.94 | 2.12 | 1.52 |
 
