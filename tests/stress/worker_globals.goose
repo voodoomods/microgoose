@@ -126,13 +126,16 @@ fn main() {
     NAME.append("abc");
     // The first round makes the allocations that stay: the queue's nodes
     // and the runtime's locks. A finished worker's native stack is freed
-    // when an idle task next runs, hence the waits.
+    // when an idle task next runs, hence the waits. On an ESP32 with PSRAM
+    // (the S3) a finished worker's thread can stay parked for the next spawn
+    // for up to a second, holding its native stack (mg_compat.c), so they
+    // last longer.
     one_round(0);
-    delay_ms(20);
+    delay_ms(1200);
     let start = free_heap();
     print("@start free ", start);
     for n in ROUNDS { one_round(n + 1); }
-    delay_ms(20);
+    delay_ms(1200);
     let end = free_heap();
     print("@end free ", end, " lost ", start - end);
     // The runtime's pools may grow as the rounds go: the queue's node cache

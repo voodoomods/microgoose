@@ -22,8 +22,9 @@ import report  # noqa: E402
 
 OUT = report.ROOT / "bench/tables"
 BOARDS = [("s3", "c"), ("esp32", "c"), ("h7", "c-fpu")]
-# The sizes table has the Pico 2 W too: it has no baseline or other languages.
-SIZE_BOARDS = [*BOARDS, ("pico2w", "c")]
+# The sizes table has the WROVER-E and the Pico 2 W too: they have no
+# baseline or other languages.
+SIZE_BOARDS = [("s3", "c"), ("esp32", "c"), ("wrover", "c"), ("h7", "c-fpu"), ("pico2w", "c")]
 WR4K = "goose (worker-reserve-4k)"
 OTHERS = ["rust", "tinygo", "tinygo-cores", "micropython-native", "micropython"]
 # A blank line after it, so the table under it is a block of its own.
@@ -54,7 +55,7 @@ def boots(run, name):
 
 
 def board_runs(target):
-    rs = [r for r in report.runs() if r["env"]["target"] == target]
+    rs = [r for r in report.runs() if report.board(r) == target]
     return report.latest_runs(rs)
 
 
@@ -138,7 +139,7 @@ def languages(target, cref):
 
 
 def sizes():
-    head = ["", "ESP32-S3", "ESP32 WROOM-32", "STM32H743", "Pico 2 W"]
+    head = ["", "ESP32-S3", "ESP32 WROOM-32", "ESP32 WROVER-E", "STM32H743", "Pico 2 W"]
     lines = [NOTE, "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     per = {t: board_runs(t)[0] for t, _ in SIZE_BOARDS}
 

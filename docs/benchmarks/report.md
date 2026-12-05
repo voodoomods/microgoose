@@ -544,6 +544,35 @@ stands as it was written.
       341,340 bytes of heap free.
     - **Two defects** in the port came up on the way, items 11 and 12
       above, and both are fixed: the published runs are with the fixes.
+- **The WROVER-E** (a classic ESP32 with 8 MB of PSRAM, 4 MB of it
+  mapped) ran the suite in MicroGoose and C, 5 boots each, on main at
+  `e38087e`
+  ([Results](results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram)). It
+  runs the WROOM-32's images, and it has no baseline and no other
+  language. Every MicroGoose result matches C's.
+    - **The WROOM-32's speed** on compute and scaling: MicroGoose's
+      medians there are within 1.2% of the WROOM-32's, and a spawn's
+      within 2%. Against C: `mandel_f64` 1.00, `crc32` 0.89,
+      `queue_2000` 0.63, `matmul_f32` 1.37, `heapsort` 1.92 and a spawn
+      1.62.
+    - **The suite stops at `scale_4w`** in every boot, as built and with
+      `--worker-reserve 4K`, as in every WROVER-E run since
+      [section 4](optimizations.md#4-spawning-a-workers-copy-of-the-globals):
+      ESP-IDF can't create the fourth worker's task (`pthread: Failed
+      to create task`), with over 4 MB of the heap free, most of it
+      PSRAM. A task's stack comes from internal RAM. What takes that
+      RAM here, where the WROOM-32 now runs the whole suite, hasn't been
+      measured. `scale_main`, which comes after it, isn't measured on
+      this board, and its timer, pin and fault numbers come from runs of
+      those groups alone.
+    - **Waking:** a timer tick reaches the program in 11 µs against C's
+      10, and a pin edge in 12 against 10. Beside a busy worker, 12 µs
+      for both, where C at equal priorities waits for the time slice:
+      medians of 1,416 and 535.5 µs.
+    - **Size:** a 266,390-byte image against C's 184,622, and less
+      static RAM than C, 59,956 bytes against
+      75,512. The suite starts with 4,320,403 bytes of heap free, PSRAM
+      included.
 - **An event goes straight to the thread that waits for it** on the
   ESP32s ([section 14](optimizations.md#14-events-straight-to-the-waiting-thread)),
   the last of the remaining opportunities above. With nothing else
@@ -563,7 +592,6 @@ stands as it was written.
   cross-core queues** as a controlled comparison, and **power**
   ([Methodology](methodology.md#what-this-suite-doesnt-cover-yet)).
 - **Networking.** No benchmark here has WiFi up.
-- **The WROVER-E** ran only section 4's follow-up.
 - **Issues in other projects** that MicroGoose works around: the
   compilers, the Goose runtime, ESP-IDF, FreeRTOS and newlib. They are
   gathered, with their measured effect, in

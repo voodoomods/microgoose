@@ -1,0 +1,237 @@
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\idle-main\firmware\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\idle-main\build\stage\abort_records.goose
+[mg] abort_records.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\idle-main\firmware -e esp32
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\esp32\src\app.c.o
+Linking .pio\build\esp32\firmware.elf
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   4.9% (used 16204 bytes from 327680 bytes)
+Flash: [=         ]  11.7% (used 215390 bytes from 1835008 bytes)
+Building .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Creating ESP32 image...
+Merged 3 ELF sections.
+Successfully created ESP32 image.
+========================= [SUCCESS] Took 7.32 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:00:07.325
+========================= 1 succeeded in 00:00:07.325 =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\idle-main\firmware -e esp32 -t upload --upload-port COM8
+Processing esp32 (platform: espressif32@8.0.0; board: esp32dev; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32dev.html
+PLATFORM: Espressif 32 (8.0.0) > Espressif ESP32 Dev Module
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 4.60100.0 (6.1.0) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptool @ 2.50400.0 (5.4.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-mkfatfs @ 2.0.1 
+ - tool-mklittlefs @ 1.203.210628 (2.3) 
+ - tool-mkspiffs @ 2.230.0 (2.30) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-xtensa-esp-elf @ 15.2.0+20251204
+Reading CMake configuration...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Retrieving maximum program size .pio\build\esp32\firmware.elf
+Checking size .pio\build\esp32\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   4.9% (used 16204 bytes from 327680 bytes)
+Flash: [=         ]  11.7% (used 215390 bytes from 1835008 bytes)
+Configuring upload protocol...
+AVAILABLE: cmsis-dap, esp-bridge, esp-prog, espota, esptool, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa
+CURRENT: upload_protocol = esptool
+Looking for upload port...
+Using manually specified: COM8
+Uploading .pio\build\esp32\firmware.bin
+esptool v5.4.0
+Serial port COM8:
+Connecting....
+Connected to ESP32 on COM8:
+Chip type:          ESP32-D0WD-V3 (revision v3.1)
+Features:           Wi-Fi, BT, Dual Core + LP Core, 240MHz, Vref calibration in eFuse, Coding Scheme None
+Crystal frequency:  40MHz
+MAC:                xx:xx:xx:xx:xx:xx
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 460800...
+Changed.
+
+Configuring flash size...
+
+Writing '~\Projects\microgoose\.claude\worktrees\idle-main\firmware\.pio\build\esp32\bootloader.bin' at 0x00001000...
+SHA digest in image updated.
+Flash will be erased from 0x00001000 to 0x00007fff...
+Compressed 26240 bytes to 16672...
+Writing at 0x0000750f =============================   98.3% 16.00kB/16.28kB [0s] 
+Writing at 0x00007680 ============================== 100.0% 16.28kB/16.28kB [0s] 
+Wrote 26240 bytes (16672 compressed) at 0x00001000 in 0.8 seconds (262.1 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\idle-main\firmware\.pio\build\esp32\partitions.bin' at 0x00008000...
+Flash will be erased from 0x00008000 to 0x00008fff...
+Compressed 3072 bytes to 145...
+Writing at 0x00008c00 ============================== 100.0% 145B/145B [0s] 
+Wrote 3072 bytes (145 compressed) at 0x00008000 in 0.1 seconds (368.9 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '~\Projects\microgoose\.claude\worktrees\idle-main\firmware\.pio\build\esp32\ota_data_initial.bin' at 0x0000d000...
+Flash will be erased from 0x0000d000 to 0x0000efff...
+Compressed 8192 bytes to 31...
+Writing at 0x0000f000 ============================== 100.0% 31B/31B [0s] 
+Wrote 8192 bytes (31 compressed) at 0x0000d000 in 0.1 seconds (488.6 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '.pio\build\esp32\firmware.bin' at 0x00010000...
+Flash will be erased from 0x00010000 to 0x00044fff...
+Compressed 215856 bytes to 135365...
+Writing at 0x0001ba68 ===>                            12.1% 16.00kB/132.19kB [0s] 
+Writing at 0x0002332f =======                         24.2% 32.00kB/132.19kB [0s] 
+Writing at 0x000282d4 ==========>                     36.3% 48.00kB/132.19kB [1s] 
+Writing at 0x0002d1bf ==============>                 48.4% 64.00kB/132.19kB [1s] 
+Writing at 0x00032615 ==================              60.5% 80.00kB/132.19kB [1s] 
+Writing at 0x00037c75 =====================>          72.6% 96.00kB/132.19kB [2s] 
+Writing at 0x0003d68d =========================       84.7% 112.00kB/132.19kB [2s] 
+Writing at 0x00042f7f =============================   96.8% 128.00kB/132.19kB [2s] 
+Writing at 0x00044b30 ============================== 100.0% 132.19kB/132.19kB [3s] 
+Wrote 215856 bytes (135365 compressed) at 0x00010000 in 3.1 seconds (550.9 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Staying in bootloader.
+========================= [SUCCESS] Took 12.54 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+esp32          SUCCESS   00:00:12.545
+========================= 1 succeeded in 00:00:12.545 =========================
+[mg] monitoring COM8 for up to 240s
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x1b (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6272
+load:0x40078000,len:15896
+load:0x40080400,len:3988
+entry 0x4008063c
+I (27) boot: ESP-IDF 6.1.0 2nd stage bootloader
+I (27) boot: compile time Dec  5 2026 09:41:41
+I (28) boot: Multicore bootloader
+I (29) boot: chip revision: v3.1
+I (31) boot.esp32: SPI Speed      : 40MHz
+I (35) boot.esp32: SPI Mode       : DIO
+I (39) boot.esp32: SPI Flash Size : 4MB
+I (42) boot: Enabling RNG early entropy source...
+I (47) boot: Partition Table:
+I (49) boot: ## Label            Usage          Type ST Offset   Length
+I (56) boot:  0 nvs              WiFi data        01 02 00009000 00004000
+I (62) boot:  1 otadata          OTA data         01 00 0000d000 00002000
+I (69) boot:  2 phy_init         RF data          01 01 0000f000 00001000
+I (75) boot:  3 ota_0            OTA app          00 10 00010000 001c0000
+I (82) boot:  4 ota_1            OTA app          00 11 001d0000 001c0000
+I (88) boot:  5 storage          Unknown data     01 83 00390000 00070000
+I (95) boot: End of partition table
+I (98) boot: No factory image, trying OTA 0
+I (102) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0bf50h ( 48976) map
+I (127) esp_image: segment 1: paddr=0001bf78 vaddr=3ffb0000 size=02bbch ( 11196) load
+I (132) esp_image: segment 2: paddr=0001eb3c vaddr=40080000 size=014dch (  5340) load
+I (134) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=19228h (102952) map
+I (175) esp_image: segment 4: paddr=00039250 vaddr=400814dc size=0b888h ( 47240) load
+I (195) esp_image: segment 5: paddr=00044ae0 vaddr=50000000 size=00028h (    40) load
+I (202) boot: Loaded app from partition at offset 0x10000
+I (248) boot: Set actual ota_seq=1 in otadata[0]
+I (248) boot: Disabling RNG early entropy source...
+I (258) quad_psram: This chip is ESP32-D0WD
+I (258) esp_psram: Found 8MB PSRAM device
+I (258) esp_psram: Speed: 40MHz
+I (258) esp_psram: PSRAM initialized, cache is in low/high (2-core) mode.
+W (265) esp_psram: Virtual address not enough for PSRAM, map as much as we can. 4MB is mapped
+I (274) cpu_start: Multicore app
+I (1134) esp_psram: SPI SRAM memory test OK
+I (1142) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+I (1142) cpu_start: Pro cpu start user code
+I (1142) cpu_start: cpu freq: 240000000 Hz
+I (1144) app_init: Application information:
+I (1148) app_init: Project name:     microgoose_app
+I (1153) app_init: App version:      v0.2.2-66-ge38087e
+I (1158) app_init: Compile time:     Dec  5 2026 09:40:46
+I (1163) app_init: ELF file SHA256:  daf2d43b8...
+I (1167) app_init: ESP-IDF:          6.1.0
+I (1171) efuse_init: Min chip rev:     v0.0
+I (1175) efuse_init: Max chip rev:     v3.99 
+I (1179) efuse_init: Chip rev:         v3.1
+I (1183) heap_init: Initializing. RAM available for dynamic allocation:
+I (1189) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+I (1195) heap_init: At 3FFB3F50 len 0002C0B0 (176 KiB): DRAM
+I (1200) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+I (1205) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+I (1211) heap_init: At 4008CD64 len 0001329C (76 KiB): IRAM
+I (1217) esp_psram: Adding pool of 4096K of PSRAM memory to heap allocator
+I (1224) spi_flash: detected chip: generic
+I (1227) spi_flash: flash io: dio
+I (1231) main_task: Started on CPU0
+I (1232) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (1240) main_task: Calling app_main()
+
+[microgoose] starting Goose program (free heap 4483935, internal 369751, psram 4191780)
+I (1257) main_task: Returned from app_main()
+@heap settled 4429723
+@abort_after_ids round 0 ids_so_far 4000 heap_before 4413231 cost 496
+@abort_after_ids round 1 ids_so_far 8000 heap_before 4412735 cost 544
+@abort_after_ids round 2 ids_so_far 12000 heap_before 4412223 cost 1056
+@abort_after_ids round 3 ids_so_far 16000 heap_before 4411199 cost 68
+@waited_aborts 200 heap_delta -16492
+@unwaited_aborts 50 heap_delta -38380
+@plain_waited_aborts 50 heap_delta 10692
+@done
+
+[microgoose] program exited with code 0 (free heap 4416495)

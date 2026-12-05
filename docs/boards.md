@@ -53,7 +53,12 @@ seo_title: "Boards: ESP32-S3, ESP32, STM32H743 and Pico 2 W | MicroGoose"
 - **WROVER-E:** 8 MB PSRAM, of which ESP-IDF maps 4 MB. PSRAM on the classic
   ESP32 is a 40 MHz quad SPI bus, so keep data that's used often in internal
   RAM. A cache-hostile sieve over 200 KB of PSRAM took 720 ms, against 12 ms
-  in the H7's SRAM.
+  in the H7's SRAM. In the
+  [benchmarks](benchmarks/results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram)
+  it computes as fast as the WROOM-32. A worker's native stack still
+  comes from internal RAM, and the suite's four-worker step stops there
+  with "cannot create thread"
+  ([the report](benchmarks/report.md#since-the-report) has what is known).
 - **No temperature sensor:** `chip_temp_c()` returns −273.
 
 ## STM32H743

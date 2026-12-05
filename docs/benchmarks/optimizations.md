@@ -24,7 +24,7 @@ ranked the gaps. Each section gives:
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's, and [the report](report.md) sums up the first
-nine sections. Sections 10 to 14 came after it.
+nine sections. Sections 10 to 15 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -1219,8 +1219,8 @@ H7's C is `c-fpu`, which spawns as fast as `c`.
 WROVER-E runs the WROOM's image, but it has 8 MB of PSRAM on a 40 MHz
 quad SPI bus. So it's the one board where this change's PSRAM path runs
 on the classic ESP32. Its boot log shows ESP-IDF finding the PSRAM. It
-isn't one of the boards in [Results](results.md), so its runs are in
-`bench/results/dev/`.
+wasn't one of the boards in [Results](results.md) then, so its runs are
+in `bench/results/dev/`.
 
 - **The probe gains.** `spawn_costs`, in µs:
 
@@ -1795,8 +1795,8 @@ H7's C is `c-fpu`. On the S3, TinyGo's run with goroutines on both cores
   [bench/results/probes/20261201-pingpong](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261201-pingpong).
 
 **The WROVER-E.** It runs the WROOM's image, with 8 MB of PSRAM
-(section 4). It isn't one of the boards in [Results](results.md), so its
-runs are in `bench/results/dev/`: 5 boots each, before
+(section 4). It wasn't one of the boards in [Results](results.md) then,
+so its runs are in `bench/results/dev/`: 5 boots each, before
 ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T032003Z-esp32-goose-5856189-wrover-main))
 and after
 ([`528e4b2`](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261201T032803Z-esp32-goose-528e4b2-wrover)).
@@ -4802,3 +4802,271 @@ its bootloader, from the change's code unless named.
 - **The H7 and the Pico 2 W** have paths of their own: an event reaches
   the program in under 1 µs on the H7, and in 3 to 4 µs on the Pico 2 W
   against C's 5. They weren't profiled here.
+
+## 15. Spawning: a parked thread
+
+**Cause.** On main (`e38087e`) `spawn_wait` took 145 µs on the S3 and 157
+on the WROOM, against C's 81 and 98.
+[Section 4](#4-spawning-a-workers-copy-of-the-globals) timed a spawn's
+steps, and the longest was from `pthread_create` until the worker ran: 76
+µs on the S3 and 92 on the WROOM. In `tests/stress/spawn_costs.goose` on
+main, an empty pthread created and waited for takes 82 and 100 µs, and an
+empty FreeRTOS task 69 and 81. C's spawn does that work too:
+`bench/c/bench.c` creates a FreeRTOS task for each spawn and deletes it at
+the join. A thread that is already there skips it.
+
+**Change.** In `components/microgoose/mg_compat.c` and
+`microgoose/core.py`, for the ESP32s, and only on a board with PSRAM (the
+WROOM's runs below show why).
+
+- **A finished worker's thread parks.** When a worker ends, its pthread
+  waits for the next spawn instead of ending, two at most. A spawn that
+  asks for a native stack of the same size hands the parked thread its
+  worker and wakes it with a binary semaphore; otherwise it creates a
+  pthread as before. `core.py` turns the runtime's one `pthread_create`
+  for a worker into a call to `mg_worker_create`, under
+  `#if defined(MICROGOOSE) && defined(ESP_PLATFORM)`, and stops the build
+  if the call isn't where it expects.
+- **Memory comes first.** A parked thread keeps its native stack and its
+  task, about 16.5 KB of internal RAM with the default stack. A thread
+  parks only while 32 KB of internal RAM stays free, and ends after 1 s
+  with no spawn to take it, so a program's memory is back within a second
+  of its last spawn. A data stack, a native stack or a worker's globals
+  that can't be had sends the parked threads away first, then waits for
+  the idle tasks to free their stacks, as it waited for finished threads'
+  before.
+- **A parked thread starts a worker as a new one would.** It keeps its
+  thread-locals. The runtime's, in Goose v2026.5, are each set as a
+  worker starts or given back as it ends (its data stacks, globals,
+  contained fault, id, regions and native stack bounds), checked by
+  reading the runtime. `core.py` lists them and stops the build if the
+  runtime has one that isn't on the list. A program's own thread-locals,
+  which the compiler makes for each program (for a `return ... from`, for
+  one), are set back to their first values at each worker's entry. The
+  thread's priority, which `task_priority()` may have changed, goes back
+  to pthread's default before it parks.
+- **Not with `--stack-report`:** the report reads each worker's native
+  stack as its thread ends
+  ([section 10](#10-a-workers-native-stack-and-a-stack-report)).
+- **The H7 and the Pico 2 W** don't build the new code: it's all under
+  `ESP_PLATFORM`.
+
+**C with a parked task.** To see how far the same idea goes in C,
+`c_parked.py` (in the probe folder) patches `bench/c/bench.c` so that a
+joined task waits for the next spawn, two at most, as the change does. It
+isn't the suite's C.
+
+**Before and after.** 5 boots each, main and the change built on the same
+day in worktrees of one path length:
+
+- **S3.** Before:
+  [20261205T160200Z-s3-goose-e38087e-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T160200Z-s3-goose-e38087e-main).
+  After:
+  [20261205T163135Z-s3-goose-e38087e-full-final](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-spawn-pool/runs/20261205T163135Z-s3-goose-e38087e-full-final).
+- **WROOM.** Before:
+  [20261205T161602Z-esp32-goose-e38087e-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T161602Z-esp32-goose-e38087e-main).
+  After:
+  [20261205T164200Z-esp32-goose-e38087e-full-final](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-spawn-pool/runs/20261205T164200Z-esp32-goose-e38087e-full-final),
+  which doesn't park.
+- **C,** the `threads` group alone (`--only threads`), from `e38087e`: the
+  suite's C and C with a parked task, on each board, in the probe's
+  `runs/` (labelled `c-threads` and `c-parked`).
+
+The runs are of the change before it was committed, so they stay with the
+probe's data, and [Results](results.md) and [the report](report.md) keep
+section 13's runs. They don't have section 14's change.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,735 | 4,735 | 1.000 | 1.96 |
+| `mandel_f64` | 166,166 | 166,167 | 1.000 | 1.00 |
+| `mandel_f32` | 7,449 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 1,688 | 1,688 | 1.000 | 1.31 |
+| `queue_2000` | 2,789 | 2,780 | 0.997 | 0.80 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 145 | 54 | 0.372 | 0.67 |
+| `scale_main` | 630,228 | 630,228 | 1.000 | 1.03 |
+| `scale_1w` | 625,874 | 625,763 | 1.000 | 1.02 |
+| `scale_2w` | 321,783 | 321,667 | 1.000 | 1.02 |
+| `scale_4w` | 322,104 | 322,438 | 1.001 | 1.02 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 10 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 11 | 11 | 1.000 | 0.02 |
+| `fault_contained` | 233 | 146.5 | 0.629 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,490 | 5,490 | 1.000 | 1.92 |
+| `mandel_f64` | 171,317 | 171,316 | 1.000 | 1.00 |
+| `mandel_f32` | 8,425 | 8,425 | 1.000 | 1.08 |
+| `matmul_f32` | 1,961 | 1,961 | 1.000 | 1.37 |
+| `queue_2000` | 2,903 | 2,887 | 0.994 | 0.61 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 157 | 157 | 1.000 | 1.60 |
+| `scale_main` | 647,585 | 647,585 | 1.000 | 1.03 |
+| `scale_1w` | 652,936 | 652,955 | 1.000 | 1.04 |
+| `scale_2w` | 355,155 | 355,168 | 1.000 | 1.03 |
+| `scale_4w` | 355,660 | 355,669 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 | 12 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `pin_busy_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_busy_wake` | 12 | 12 | 1.000 | 0.02 |
+| `fault_contained` | 252 | 254 | 1.008 | — |
+
+**`spawn_wait` against C.** Medians, µs:
+
+| `spawn_wait` | S3 | WROOM | WROVER-E |
+|---|---|---|---|
+| MicroGoose, main | 145 | 157 | 160 |
+| MicroGoose, the change | 54 | 157 | 77 |
+| MicroGoose with the pool on the WROOM, not kept (below) | | 77 | |
+| C, a task for each spawn (the suite's) | 81 | 98 | |
+| C, a parked task | 22 | 31 | |
+
+**What moved.**
+
+- **`spawn_wait` on the S3** takes 0.372 of its time, 54 µs in every
+  boot: 0.67 of C's, where it was 1.79. In `spawn_costs` a spawn and wait
+  took 51 µs, against 109 on main, and 204 of its 205 spawns ran on a
+  parked thread: the first one made it.
+- **C with a parked task is ahead,** at 22 µs on the S3 and 31 on the
+  WROOM: 2.5 times faster than the change on the S3. What's left of a
+  Goose spawn is mostly what section 4 timed after the thread starts: the
+  worker's data stack (36 µs on the S3 there), its globals, and its
+  release and completion (34 µs). It wasn't timed again here.
+- **`fault_contained` on the S3** takes 146.5 µs against 233, 0.629:
+  each contained fault starts a worker. A first build of the change,
+  whose code on the S3 differs only by the PSRAM check, had it at 136
+  ([its run](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-spawn-pool/runs/20261205T160736Z-s3-goose-e38087e-full-after)).
+  Where the code lands in flash moves it on the S3, as
+  [section 13](#13-queues-nodes-for-a-backlog) found for `spawn_wait`,
+  and section 14 measured it moving between 216.5 and 332.5 µs with code
+  that never runs.
+- **The free heap** reads lower while a thread is parked. After the
+  `threads` benchmarks the suite reads it 16,560 to 33,360 bytes lower
+  than main on the S3, one or two parked threads, and 16,780 lower after
+  `fault_contained`. At the start it's 240 bytes lower: the table of
+  parked threads and their semaphores.
+- **Nothing else moved** by more than 0.3%: `queue_2000` 2,780 µs against
+  2,789 and `scale_4w` 322,438 against 322,104 on the S3.
+
+**The WROOM keeps creating a thread.** The first build parked on every
+ESP32. On the WROOM, `spawn_wait` took 77 µs, 0.49 of main's and 0.79 of
+C's, and `fault_contained` 181 against 252
+([its run](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-spawn-pool/runs/20261205T162042Z-esp32-goose-e38087e-full-after)).
+But it ran out of memory where main doesn't:
+
+- **2 of the suite's 5 boots stopped** at `scale_4w` with
+  "cannot create thread", 40,696 bytes free. Main got through all 5. With
+  two threads parked the suite read the free heap at 91,284 bytes after
+  `scale_2w`, against main's 124,656.
+- **`low_heap` was refused a data stack** ("cannot reserve data stack
+  address space") once it had held 4 workers and let them go. Main passes.
+- **`heap_needs`:** a worker that has ended kept 16,864 of its 16,984
+  bytes: its parked thread.
+
+The WROOM has no PSRAM, so a worker's data stack, its native stack and
+its globals all come from the internal RAM a parked thread holds, 129 KB
+of it free when the suite starts. Holding it changed how the heap was
+packed, and the 32 KB a thread leaves free to park wasn't enough. A larger
+margin wasn't tried. So `mg_worker_create` creates a thread as before on a
+board without PSRAM. The WROOM's logs with the pool are the `-pool` ones
+in the probe folder.
+
+**The WROVER-E parks.** It runs the WROOM's image, but it has 8 MB of
+PSRAM, so its threads park. 5 boots of the suite with main and with the
+change, built in the same two worktrees as the S3's and the WROOM's, are
+in the probe's `runs/` (labelled `wrover-main` and `wrover-final`).
+[Results](results.md) has its runs of main from before this change.
+
+- **`spawn_wait`** takes 77 µs against 160, 0.481. Main's had a tail: its
+  99th percentile was 2,201 µs and its slowest 2,276. With the change
+  they are 99 and 129. In `spawn_costs` a spawn and wait took 71 µs
+  against 149, and 203 of its 205 spawns ran on a parked thread.
+- **Every boot of both builds stopped at `scale_4w`** with "cannot create
+  thread": ESP-IDF couldn't create a worker's task there, as in every
+  WROVER-E run since [section 4](#4-spawning-a-workers-copy-of-the-globals).
+  So the benchmarks after it didn't run on this board. Of the 11 before
+  it, all but `spawn_wait` are within 0.5% of main's: `queue_2000` 2,911
+  µs against 2,897, `pingpong` 25 in both. With threads parked, the free
+  heap read 16,816 bytes lower than main's after the `threads` group, and
+  33,380 lower after `scale_2w`.
+- **Its stress programs** went as on the S3: `spawn_reclaim` fell 16,772
+  bytes under its start and no further (main: 33,228); after
+  `abort_records`' 200 waited aborts the free heap is where it was (main:
+  16,492 under); `worker_globals` loses 0 bytes; `contained_aborts`
+  catches 3,000 of 3,000; and in `heap_needs` a worker that has ended
+  keeps 16,856 of its 16,976 bytes, its parked thread. `event_prio` and
+  `stack_use` pass, and `qnode_flow` and `region_shrink` end as on the
+  other ESP32s.
+
+**Checks.** One board at a time, with the other ESP32 held in its
+bootloader; the S3 with the pool, the WROOM without it, from the final
+code unless named.
+
+- **`spawn_costs`:** above. Its `memset` check passes.
+- **`spawn_reclaim`** spawns and waits in a loop and records how far the
+  free heap falls under its start. On the S3 it fell 16,768 bytes at the
+  first spawn and never further, against 49,676 on main, where up to three
+  finished threads' stacks waited for the idle tasks at once.
+- **`abort_records`** on the S3: after its 200 waited aborts the free heap
+  is where it was (main: 16,492 bytes under), and after the unwaited and
+  the plain ones 5,404 and 5,796 under (main: 21,896 and 22,284): a
+  finished thread's native stack less in each.
+- **`worker_globals`** loses 0 bytes over its 100 rounds on the S3, now
+  with 1.2 s waits before its baseline and at its end, so that no thread
+  is parked at either.
+- **`contained_aborts`** catches 3,000 of 3,000 on the S3.
+- **`event_prio`** passes on the S3: a worker that raised its priority
+  with `task_priority()` doesn't hand it to the next.
+- **`stack_use`** (with `--stack-report`, which doesn't park) passes, and
+  `qnode_flow` and `region_shrink` end as before: `region_shrink` with
+  "cannot create thread", as its header says it does on the ESP32s.
+- **The WROOM, which doesn't park now,** passes the same programs, and
+  `heap_needs` and `low_heap`: `low_heap` holds 4 workers and ends 804
+  bytes under its start, against 288 on main, within what it allows for
+  the runtime's pools. `spawn_costs` takes 146 µs, as on main, and
+  `worker_globals` ends 1,548 bytes under its start, under its limit of
+  4,200. `abort_records` and `spawn_reclaim` give other numbers than
+  main's there, in steps of one finished worker's memory (16,492 bytes),
+  as [section 2](#2-queues-the-runtimes-locks) found they do from one
+  run to the next.
+- **Conformance in QEMU:** 24 of 24 samples on the S3 and 21 of 21 on
+  the WROOM, with the samples that don't fit skipped as before (one on
+  the S3, four on the WROOM).
+- **Unit tests:** 202 pass, 24 skipped. `tests/test_fixes.py` has four new ones: the
+  worker's `pthread_create` turned into `mg_worker_create`, the build
+  stopping where the runtime's thread start isn't where it expects or
+  where it keeps a thread-local that isn't on the list, and the program's
+  thread-locals set back at a worker's entry.
+- **Results** match C's in every boot of the runs above.
+- **Raw data.** Every log and run behind this section is in
+  [bench/results/probes/20261205-spawn-pool](https://github.com/voodoomods/microgoose/tree/main/bench/results/probes/20261205-spawn-pool),
+  with what each shows.
+
+**What it leaves.**
+
+- **C with a parked task is 2.5 times faster** on the S3, above. The
+  rest of a Goose spawn wasn't timed again.
+- **The WROOM's spawn** is where it was, 1.6 times C's.
+- **`free_heap()` reads lower for up to a second** after a program's last
+  spawn, by 16.5 KB for each parked thread, two at most. A program that
+  reads it right after its workers end sees them.
+- **A newer Goose** whose runtime keeps something new per thread stops
+  the build until `core.py`'s list is checked and extended.
+- **The thread handle is reused.** The runtime starts its workers detached
+  and never joins them, so nothing reads a worker's `pthread_t` after it
+  ends.

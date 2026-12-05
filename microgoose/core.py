@@ -590,6 +590,101 @@ def worker_native_stack(c: str) -> str:
     return NATIVE_MARK + c.replace(NATIVE_AT, NATIVE_SIZE + NATIVE_AT)
 
 
+POOL_MARK = "/* microgoose: worker-pool applied */\n"
+POOL_CALL = ("#if defined(MICROGOOSE) && defined(ESP_PLATFORM)\n"
+             "            /* A parked worker's thread, or a new one (mg_compat.c). */\n"
+             "            extern int mg_worker_create(pthread_t *, const pthread_attr_t *,\n"
+             "                                        void *(*)(void *), void *);\n"
+             "            if (!failed) failed = mg_worker_create(&handle, &attr, gs_thread_main, t);\n"
+             "#else\n"
+             + NATIVE_AT +
+             "#endif\n")
+# What the runtime keeps per thread (GS_TLS). Each is set as a worker
+# starts or given back as it ends, so a parked thread runs the next worker
+# as a new thread would: checked in the runtime of Goose v2026.5
+# (docs/benchmarks/optimizations.md, section 15). A name that isn't here
+# stops the build until someone checks it. A program's own thread-locals,
+# which the compiler makes for each program, are set back at each worker's
+# entry instead (fresh_thread_locals).
+POOL_TLS_RUNTIME = {"gs_stks", "gs_nstks", "gs_gl", "gs_contain", "gs_current_thread_id",
+                    "gs_regions", "gs_nregions", "gs_regions_cap", "gs_native_lo",
+                    "gs_native_hi", "gs_sigstack"}
+POOL_TLS_DECL = re.compile(r"^[ \t]*(?:static[ \t]+)?GS_TLS\b([^;]*);", re.M)
+POOL_IF = "#if defined(MICROGOOSE) && defined(ESP_PLATFORM)\n"
+
+
+def thread_locals(c: str) -> dict[str, str | None]:
+    """The names c declares GS_TLS (`#define GS_TLS` isn't one), each with
+    its initializer, or None for none."""
+    found: dict[str, str | None] = {}
+    for m in POOL_TLS_DECL.finditer(c):
+        decl = m.group(1)
+        if any(ch in decl for ch in "{}()"):
+            sys.exit(f"worker_pool: a thread-local in a form it doesn't know: GS_TLS{decl};")
+        for part in decl.split(","):
+            name, eq, init = part.partition("=")
+            ident = re.findall(r"[A-Za-z_]\w*", name)
+            if ident:
+                found[ident[-1]] = init.strip() if eq else None
+    return found
+
+
+def check_thread_locals(c: str, known: set[str], what: str) -> None:
+    """Stop the build if c keeps per thread what worker_pool hasn't checked."""
+    new = sorted(set(thread_locals(c)) - known)
+    if new:
+        sys.exit(f"worker_pool: the {what} keeps {', '.join(new)} per thread, and a parked "
+                 "thread would carry it from one worker to the next. Check that each is set "
+                 "as a worker starts or cleared as it ends, then add it to core.py's "
+                 "POOL_TLS_RUNTIME.")
+
+
+def worker_pool(c: str) -> str:
+    """Start a worker on a parked thread where there is one (the ESP32s;
+    only a board with PSRAM parks).
+
+    The runtime creates a pthread for every worker, and the thread ends with
+    it: on the ESP32s, creating it was the largest part of what a spawn cost
+    (docs/benchmarks/optimizations.md, section 15). mg_compat.c's
+    mg_worker_create keeps a few finished workers' threads parked and hands
+    one the next worker, or creates a thread as before. A parked thread
+    keeps its thread-locals, so the build stops if the runtime has one that
+    isn't known to be set at a worker's start (check_thread_locals).
+    """
+    if POOL_MARK in c[:800]:
+        return c
+    if c.count(NATIVE_AT) != 1:
+        sys.exit("worker_pool: the runtime's thread start was not where expected")
+    check_thread_locals(c, POOL_TLS_RUNTIME, "runtime")
+    return POOL_MARK + c.replace(NATIVE_AT, POOL_CALL)
+
+
+FRESH_MARK = "/* microgoose: fresh-thread-locals applied */\n"
+
+
+def fresh_thread_locals(c: str) -> str:
+    """Start each worker with the program's thread-locals as a new thread has them.
+
+    The compiler keeps some of a program's state per thread: the stacks and
+    globals a worker's entry sets up, and what a `return ... from` carries
+    as it unwinds (gs_rf says one is under way). A new thread has each at
+    its initial value. A parked thread (worker_pool) has the last worker's,
+    and an abort in the middle of a `return ... from` could leave one set.
+    So on the ESP32s each worker's entry sets them back first.
+    """
+    if FRESH_MARK in c[:600]:
+        return c
+    tls = thread_locals(c)
+    if tls:
+        reset = "".join(f"    {n} = {i};\n" if i is not None
+                        else f"    memset((void *)&{n}, 0, sizeof({n}));\n"
+                        for n, i in sorted(tls.items()))
+        block = (POOL_IF + "    /* As a new thread has them: a parked one may run this worker. */\n"
+                 + reset + "#endif\n")
+        c = GLOBALS_ENTRY.sub(lambda m: m.group(0) + block, c)
+    return FRESH_MARK + c
+
+
 SUMS_MARK = "/* microgoose: plain-sums applied */\n"
 SUMS_BLOCK = re.compile(
     r"^( *)/\* loop shape: sum terms in blocks of (\d+) \*/\n\1while \((.+)\) \{$", re.M)
@@ -762,7 +857,7 @@ def generate_program(root: Path, out: Path, reserve: int, debug: bool = False,
     c, n = re.subn(r"#define GS_STACK_RESERVE \d+ull", f"#define GS_STACK_RESERVE {reserve}ull", c)
     if n != 1:
         sys.exit("could not find GS_STACK_RESERVE in the generated C")
-    text = fix32(plain_sums(own_globals(own_qnode(c, runtime=False))))
+    text = fix32(fresh_thread_locals(plain_sums(own_globals(own_qnode(c, runtime=False)))))
     define = f"#define GS_STACK_RESERVE {reserve}ull\n"
     text = text.replace(define, define + "#ifdef MICROGOOSE\n"
                         f"const unsigned long long mg_worker_reserve = {worker_reserve}ull;"
@@ -780,13 +875,13 @@ def generate_runtime(dst: Path, version: str | None = None) -> None:
     head = dst.read_text(encoding="utf-8", errors="replace")[:4000] if dst.exists() else ""
     if version and version in head and all(m in head for m in (PTR_MARK, IO_MARK, SYNC_MARK,
                                                                 QNODE_MARK, WORKER_MARK,
-                                                                NATIVE_MARK)):
+                                                                NATIVE_MARK, POOL_MARK)):
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ensure_goose(), "--emit-runtime", dst])
     c = dst.read_text(encoding="utf-8")
-    dst.write_text(worker_native_stack(worker_stacks(
-        own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True))), encoding="utf-8")
+    dst.write_text(worker_pool(worker_native_stack(worker_stacks(
+        own_qnode(own_sync(small_stack_io(fix32(c))), runtime=True)))), encoding="utf-8")
 
 
 FLASH_DIR = "flash"       # the folder of the board's tree that survives a reset (mg_fs.h)
