@@ -7,7 +7,7 @@
 <h1 align="center">MicroGoose</h1>
 
 <p align="center">
-  <strong>The Goose programming language on ESP32 and STM32 microcontrollers.</strong><br>
+  <strong>The Goose programming language on ESP32, STM32 and Raspberry Pi Pico 2 W microcontrollers.</strong><br>
   Unmodified Goose, compiled to native firmware, with hardware-guarded memory,
   FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.
 </p>

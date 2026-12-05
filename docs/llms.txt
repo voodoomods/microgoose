@@ -1,15 +1,15 @@
 # MicroGoose
 
-> MicroGoose compiles unmodified programs in the Goose programming language (github.com/aardappel/goose) into native firmware for ESP32, ESP32-S3 and STM32H743 microcontrollers. It is a Python command-line tool (`pip install microgoose`), Apache-2.0, by VoodooMods. It is not affiliated with the Goose authors.
+> MicroGoose compiles unmodified programs in the Goose programming language (github.com/aardappel/goose) into native firmware for ESP32, ESP32-S3, STM32H743 and Raspberry Pi Pico 2 W (RP2350) microcontrollers. It is a Python command-line tool (`pip install microgoose`), Apache-2.0, by VoodooMods. It is not affiliated with the Goose authors.
 
 Key facts:
 
-- Pipeline: the Goose compiler writes C; MicroGoose applies two documented fixes for 32-bit chips and builds it with ESP-IDF (ESP32s) or STM32Cube + FreeRTOS (STM32H7) through PlatformIO.
-- Memory: Goose has no heap or garbage collector; data stacks are counted at build time and guarded by hardware watchpoints (ESP32) or MPU regions (STM32H7).
-- Hardware API (`import mcu;`): GPIO, ADC, DAC, PWM, UART, I2C, SPI, CAN, interrupts, RGB LED, chip temperature.
+- Pipeline: the Goose compiler writes C; MicroGoose applies two documented fixes for 32-bit chips and builds it with ESP-IDF (ESP32s), STM32Cube + FreeRTOS (STM32H7) or the Pico SDK + FreeRTOS (Pico 2 W) through PlatformIO.
+- Memory: Goose has no heap or garbage collector; data stacks are counted at build time and guarded by hardware watchpoints (ESP32) or MPU regions (STM32H7, Pico 2 W).
+- Hardware API (`import mcu;`): GPIO, ADC, DAC, PWM, UART, I2C, SPI, CAN, interrupts, RGB LED, chip temperature (no DAC or CAN on the Pico 2 W).
 - Networking on the ESP32s (`import net;`): WiFi, HTTP(S) client and server, MQTT, TCP/UDP, signed over-the-air updates with rollback, Ed25519 SSH and SFTP.
-- Conformance: every Goose stock sample that fits a board prints byte-for-byte what it prints on a PC (24/24 ESP32-S3, 21/21 ESP32 WROOM-32, 22/22 STM32H743).
-- Emulation: `--emulate` runs the firmware in QEMU (ESP32s) or Renode (STM32H7).
+- Conformance: every Goose stock sample that fits a board prints byte-for-byte what it prints on a PC (24/24 ESP32-S3, 21/21 ESP32 WROOM-32, 22/22 STM32H743, 22/22 Pico 2 W).
+- Emulation: `--emulate` runs the firmware in QEMU (ESP32s) or Renode (STM32H7); the Pico 2 W has no emulator yet.
 - Status: alpha (0.2); not certified for safety-critical use.
 
 ## Docs
@@ -17,7 +17,7 @@ Key facts:
 - [Getting started](https://microgoose.dev/getting-started/): install, first program, commands and options
 - [Tutorials](https://microgoose.dev/tutorials/): step by step on an ESP32, on a board or in the Velxio browser simulator: a traffic light, Goose for Arduino and MicroPython programmers, LEDs and a button, a knob, a dimmer and a servo
 - [For engineering teams](https://microgoose.dev/evaluate/): readiness, verification, supply chain, licensing, one-day evaluation
-- [Boards](https://microgoose.dev/boards/): ESP32-S3, ESP32, STM32H743, emulators, Velxio, adding a board
+- [Boards](https://microgoose.dev/boards/): ESP32-S3, ESP32, STM32H743, Raspberry Pi Pico 2 W (early port), emulators, Velxio, adding a board
 - [Hardware API](https://microgoose.dev/hardware-api/): every `import mcu;` function
 - [Networking](https://microgoose.dev/networking/): `import net;`, OTA updates, SSH and SFTP
 - [How it works](https://microgoose.dev/how-it-works/): data stacks, overflow guards, source fixes, threads
