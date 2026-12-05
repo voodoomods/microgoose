@@ -37,6 +37,7 @@ extern fn sp_mark_reset();
 extern fn sp_mark_take();
 extern fn sp_mark_count(k: i64) -> i64;
 extern fn sp_mark_mean_x100(k: i64) -> i64;
+extern fn sp_parked_runs() -> i64;
 
 // The bench's globals.
 var BUF: u8[16384] = [0; 16384];
@@ -68,6 +69,9 @@ fn spawn_wait(label: u8[:]) {
     }
     print("@spawn ", label, " n ", N, " p10 ", sp_pct(10), " median ", sp_pct(50), " p90 ",
           sp_pct(90), " max ", sp_pct(100), " mean_x100 ", sp_mean_x100());
+    if sp_parked_runs() >= 0 {
+        print("@pool ", label, " parked_runs ", sp_parked_runs());
+    }
     if sp_marks_on() == 1 {
         for k in 16 {
             if sp_mark_count(k) > 0 {
