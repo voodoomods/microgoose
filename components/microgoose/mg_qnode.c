@@ -37,12 +37,13 @@
      sends a few messages of a size keeps 512 bytes for them; a burst can
      leave up to the share taken.
    - Two cores (the ESP32s): 8 chunks of 512 bytes, 4 KB in all. There
-     the receiver runs on the other core, so fewer messages wait at once,
-     and the internal RAM a bigger cache would keep is where workers' data
-     stacks and globals go while 64 KB of it stays free (mg_compat.c).
-     Grown as on one core, the cache kept 20 KB more of it in the
-     benchmark suite on the S3 and the WROOM, queue_2000 took 0.99 of its
-     time on both, and on the S3 spawn_wait took 1.27 times as long
+     the receiver runs on the other core, so fewer messages wait at once.
+     Grown as on one core, the cache made queue_2000 in the benchmark
+     suite 1.4% faster on the S3 and 0.7% on the WROOM, and kept 20 KB
+     more internal RAM, which on the S3 is where workers' data stacks and
+     globals go while 64 KB of it stays free (mg_compat.c). With chunks
+     of one size, a free looks through them oldest first, as before: the
+     hint the doubling chunks use cost queue_2000 1.5 to 1.7% there
      (docs/benchmarks/optimizations.md, section 13).
 
    A free recognizes the cache's nodes by address: the runtime and the
@@ -154,10 +155,12 @@ static uint8_t s_grown[CLASSES];             /* each class's chunks, under LOCK 
    counted down without a lock: a lost update only moves the next look,
    by at most RECHECK fallbacks. */
 static volatile uint32_t s_skip;
+#if MG_QNODE_FIRST != MG_QNODE_BIG
 /* The chunk a free last found its node in, looked at first: a burst's
    nodes come back in the order they went out, mostly from one chunk.
    Only ever an index below s_nchunks, so a stale one only costs a look. */
 static volatile uint32_t s_hint;
+#endif
 
 static inline int cas_ptr(blk *volatile *p, blk *old, blk *new_) {
     return cas((volatile uint32_t *)p, (uint32_t)(uintptr_t)old, (uint32_t)(uintptr_t)new_);
@@ -278,6 +281,17 @@ void mg_qnode_free(void *p) {
         free(p);
         return;
     }
+#if MG_QNODE_FIRST == MG_QNODE_BIG
+    /* Chunks of one size, MG_QNODE_CHUNKS at most: oldest first. Their
+       nodes come back mixed, and the hint below cost more than it saved. */
+    uint32_t n = s_nchunks, i;
+    for (i = 0; i < n; i++)
+        if (a - s_chunk[i].lo < MG_QNODE_BIG) break;
+    if (i >= n) {                            /* between the chunks */
+        free(p);
+        return;
+    }
+#else
     uint32_t n = s_nchunks, i = s_hint;
     if (i >= n || a - s_chunk[i].lo >= s_chunk[i].size) {
         /* Newest first: the newest chunks are the largest. */
@@ -289,6 +303,7 @@ void mg_qnode_free(void *p) {
         }
         s_hint = i;
     }
+#endif
     blk *b = (blk *)p, *h;
     blk *volatile *top = &s_shared[s_chunk[i].cls];
     do { h = *top; b->next = h; } while (!cas_ptr(top, h, b));
