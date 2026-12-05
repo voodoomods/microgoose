@@ -105,9 +105,10 @@ fn main() {
     print("@exercised with free ", free_heap(), " fails ", FAILS);
 
     // Let them all go and take as many again at once, AGAIN times. A
-    // finished worker's native stack stays allocated until an idle task
-    // runs, so the new spawns find no room at first and have to wait for
-    // it (mg_compat.c's pthread_create and its data stacks' mg_alloc).
+    // finished worker's native stack is freed only once its thread has
+    // stopped, which can be after thread_wait returns, so the new spawns
+    // can find no room at first and have to wait for it (on the ESP32s,
+    // mg_compat.c's pthread_create and its data stacks' mg_alloc).
     for round in AGAIN {
         for k in n { qput(Hold { n: k }); }
         for k in n { thread_wait(ids[k]); }

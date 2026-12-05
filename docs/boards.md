@@ -56,9 +56,10 @@ seo_title: "Boards: ESP32-S3, ESP32, STM32H743 and Pico 2 W | MicroGoose"
   in the H7's SRAM. In the
   [benchmarks](benchmarks/results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram)
   it computes as fast as the WROOM-32. A worker's native stack still
-  comes from internal RAM, and the suite's four-worker step stops there
-  with "cannot create thread"
-  ([the report](benchmarks/report.md#since-the-report) has what is known).
+  comes from internal RAM: in the suite, what is left of it holds four,
+  as many as its four-worker step needs. A finished worker's stack is
+  freed as its thread ends, so the next round's workers find room
+  ([Optimizations, section 16](benchmarks/optimizations.md#16-finished-workers-stacks-freed-as-they-end)).
 - **No temperature sensor:** `chip_temp_c()` returns −273.
 
 ## STM32H743

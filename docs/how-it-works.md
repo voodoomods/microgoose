@@ -101,7 +101,14 @@ has the full diagnosis.
 ## Threads
 
 `thread_spawn` and the typed queues use pthreads. ESP-IDF implements pthreads
-on FreeRTOS, so workers run on both ESP32 cores. The H7 port runs the FreeRTOS
+on FreeRTOS, so workers run on both ESP32 cores. On the ESP32s with PSRAM
+(the S3 and the WROVER-E) a finished worker's thread is joined as it ends,
+by a task above the program's priorities, which frees its stack then. On
+the WROOM-32 it is left to ESP-IDF, as a detached thread: its stack waits
+for an idle task, which doesn't run while workers keep both cores busy,
+and a spawn that finds no room waits up to five ticks for it
+([Optimizations, section 16](benchmarks/optimizations.md#16-finished-workers-stacks-freed-as-they-end)).
+The H7 port runs the FreeRTOS
 kernel that STM32Cube ships, and `mg_h7.c` implements the pthread calls the
 runtime makes on its tasks:
 

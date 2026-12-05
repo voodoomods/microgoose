@@ -515,15 +515,16 @@ builds, though, they move:
 
 These issues were investigated apart from any performance work: the
 first four after the baseline, the next six when a performance
-change or its probe made them show, and the last two when the suite
-first ran on the Pico 2 W. The probes are in
+change or its probe made them show, the next two when the suite
+first ran on the Pico 2 W, and the last when it first ran on the
+WROVER-E. The probes are in
 [`tests/stress/`](https://github.com/voodoomods/microgoose/tree/main/tests/stress),
 and the runs are in
 [`bench/results/correctness/`](https://github.com/voodoomods/microgoose/tree/main/bench/results/correctness).
 Three were fixed in the H7 port, and two by the runtime's own locks, one
 on the ESP32s and one on the H7. One has a fix in the ESP32 port that these runs can't
 confirm. One is in the Goose runtime, and a report for upstream
-is drafted. One doesn't happen on MicroGoose. Two were fixed in
+is drafted. One doesn't happen on MicroGoose. Three were fixed in
 the ESP32 port, and two in the Pico 2 W port.
 
 1. **Contained aborts keep memory (Goose runtime, not fixed here).** The
@@ -902,6 +903,36 @@ the ESP32 port, and two in the Pico 2 W port.
       `mg_rp2350.c` as it was, it stopped with `doesn't answer`. The
       published runs restart the board this way for each boot after the
       first.
+13. **A spawn was refused on the WROVER-E with 4 MB free (fixed).** Every
+    boot of the suite there ended at `scale_4w` with `cannot create
+    thread`, as built and with `--worker-reserve 4K`.
+    - **Cause.** A worker's native stack has to be in internal RAM, and
+      what the WROVER-E has left of it holds four 16 KB stacks. At the
+      refused spawn, three held the round's running workers and the
+      fourth a worker of the round before, which had ended and deleted
+      its task. ESP-IDF leaves such a task's stack to an idle task, and
+      both idle tasks were ready and not running: the three workers kept
+      both cores. Items 3 and 10's wait of up to five ticks can't help
+      while that lasts.
+    - **Fix.** On the ESP32s with PSRAM the port creates a worker's thread
+      joinable and joins it as it ends, from a task above the program's
+      priorities, so its stack is freed then and not left to an idle
+      task. There a worker's data stack also keeps out of internal RAM
+      that is broken up. On the WROOM-32 joining each thread cost every
+      spawn, so it frees them as before.
+    - **Test.** The benchmark suite on the WROVER-E. On main (`e5c3555`)
+      it stopped at `scale_4w` in 5 boots of 5
+      ([run](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T180520Z-esp32-goose-e5c3555-wrover-main));
+      with the fix it runs to its end in 5 of 5, as built and with
+      `--worker-reserve 4K`, and is the board's run in
+      [Results](results.md#esp32-wrover-e-240-mhz-2-cores-8-mb-psram).
+    - **Checks.** The stress programs pass on the S3, the WROOM-32 and
+      the WROVER-E as they did before the fix, but for `low_heap` on the
+      WROVER-E, which is written for a board without PSRAM and fails
+      before and after it, at different places. Conformance in QEMU
+      passes as before.
+      [Optimizations, section 16](optimizations.md#16-finished-workers-stacks-freed-as-they-end)
+      has the probe, the runs and the costs.
 
 ## What the baseline points to, largest gap first
 

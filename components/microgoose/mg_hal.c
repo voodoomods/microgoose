@@ -1682,7 +1682,9 @@ void mg_stack_report(void) { mg_stack_report_print(); }
    8). It stays up while it runs the program's code, so a worker on its
    core waits for it: that is the program's choice to make, not the port's.
    MG_PRIO_MAX keeps it under the tasks ESP-IDF runs its own work in
-   (lwIP's at 18, esp_timer's at 22, WiFi's at 23). */
+   (lwIP's at 18, esp_timer's at 22, WiFi's at 23). One above the top, on
+   a board with PSRAM, mg_compat.c's reaper frees finished workers' stacks
+   (MG_REAPER_PRIO): no task of the program's can hold it off. */
 #define MG_PRIO_BASE 5
 #define MG_PRIO_MAX 3
 _Static_assert(CONFIG_PTHREAD_TASK_PRIO_DEFAULT == MG_PRIO_BASE, "workers start at MG_PRIO_BASE");

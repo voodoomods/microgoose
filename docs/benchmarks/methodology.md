@@ -98,9 +98,9 @@ One does: the WROOM's `worker-reserve-4k` run is built with
 built, that board has no room for `scale_4w`'s four workers
 ([Optimizations, section 9](optimizations.md#9-the-wrooms-memory-rules)).
 The S3's results are the same either way. The WROVER-E's
-`wrover-worker-reserve-4k` run is built the same way, and stops at
-`scale_4w` as its run as built does: there it is a worker's task that
-can't be created, and the data stacks' size doesn't change that.
+`wrover-worker-reserve-4k` run is built the same way. Its runs stopped at
+`scale_4w` either way, where a worker's task couldn't be created, until
+[Optimizations, section 16](optimizations.md#16-finished-workers-stacks-freed-as-they-end).
 
 ### C (`bench/c/`)
 
@@ -126,7 +126,7 @@ The C reference differs from Goose in these ways:
 |---|---|---|
 | Main program | task pinned to core 1, priority 5, 24 KB stack (ESP32s); priority 1 on the DTCM stack (H7); priority 1, 16 KB stack (Pico 2 W) | the same |
 | Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7 and Pico 2 W). Beside that stack, one data stack of 16 KB (4 KB in the WROOM-32's and WROVER-E's `worker-reserve-4k` runs), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
-| Ending a worker | `thread_wait` | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
+| Ending a worker | `thread_wait`. On the ESP32s with PSRAM a finished worker's thread is joined as it ends, by a task above the program's priorities, which frees its stack ([Optimizations, section 16](optimizations.md#16-finished-workers-stacks-freed-as-they-end)); with PSRAM, up to two finished threads first wait a second for the next spawn ([section 15](optimizations.md#15-spawning-a-parked-thread)) | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
 | Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt; Pico 2 W: a repeating alarm in the Pico SDK's alarm pool) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority; Pico 2 W: the same repeating alarm |
 | Pin edges | `pwm_start` puts a 997 Hz wave on a pin and `pin_watch` takes its rising edges: GPIO4 through LEDC and the GPIO interrupt service on the ESP32s, PB0 through TIM3 and EXTI0 on the H7, GPIO4 through PWM slice 2 and the GPIO bank's interrupt on the Pico 2 W. The interrupt stamps the edge and queues it for `event_wait` | the same pin, wave and interrupt: LEDC with `gpio_isr_handler_add` on the ESP32s, TIM3 and EXTI0 at priority 3 on the H7, PWM slice 2 with a raw handler on `IO_IRQ_BANK0` on the Pico 2 W. The interrupt stamps the edge and sends it to a FreeRTOS queue |
