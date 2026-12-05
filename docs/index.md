@@ -143,7 +143,7 @@ files, stdin, JSON, a ray tracer, threads, and C called from Goose.
 |---|---|---|---|---|---|
 | ESP32-S3 | 2× Xtensa LX7, 240 MHz, 8 MB PSRAM | **24 / 24** | 214–279 KB | hardware watchpoints | both cores |
 | ESP32 WROOM-32 | 2× Xtensa LX6, 240 MHz | **21 / 21** | 200–253 KB | hardware watchpoints | both cores |
-| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | 12 / 12 (earlier set) | 200–253 KB | hardware watchpoints | both cores |
+| ESP32 WROVER-E | 2× Xtensa LX6, 240 MHz, PSRAM | **21 / 21** | 203–260 KB | hardware watchpoints | both cores |
 | STM32H743 | Cortex-M7, 400 MHz, hardware FPU | **22 / 22** | 38–78 KB | MPU regions | one core, FreeRTOS |
 | Raspberry Pi Pico 2 W (early port) | Cortex-M33, 150 MHz, single-precision FPU | **22 / 22** | 61–101 KB | MPU regions | one core, FreeRTOS |
 
@@ -167,14 +167,14 @@ better):
 
 ??? note "The same figures as a table"
 
-    | Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) | Pico 2 W |
-    |---|---|---|---|---|
-    | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 | 1.02 |
-    | CRC-32 | **0.90** | **0.89** | **0.69** | 1.17 |
-    | Typed queue, 2,000 messages | **0.81** | **0.61** | 1.35 | **0.87** |
-    | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 | 1.12 |
-    | Heapsort | 1.93 | 1.94 | 2.12 | 1.52 |
-    | Spawn and join a worker | 1.71 | 1.60 | **0.66** | 1.01 |
+    | Benchmark | ESP32-S3 | ESP32 WROOM-32 | ESP32 WROVER-E | STM32H743 (vs C with FPU) | Pico 2 W |
+    |---|---|---|---|---|---|
+    | Mandelbrot, `f64` | 1.00 | 1.00 | 1.00 | 1.04 | 1.02 |
+    | CRC-32 | **0.90** | **0.89** | **0.89** | **0.69** | 1.17 |
+    | Typed queue, 2,000 messages | **0.81** | **0.61** | **0.63** | 1.35 | **0.87** |
+    | Matrix multiply, `f32` | 1.31 | 1.37 | 1.37 | 1.01 | 1.12 |
+    | Heapsort | 1.93 | 1.94 | 1.92 | 2.12 | 1.52 |
+    | Spawn and join a worker | 1.71 | 1.60 | 1.62 | **0.66** | 1.01 |
 
 Where Goose is slower, the gap is published with it, with what is known
 of its cause. Heapsort takes about twice C's time on the ESP32s and the
@@ -205,7 +205,7 @@ log what each change gained and cost, and the
 ## Status
 
 MicroGoose is at version 0.2, released as alpha software. The compiler
-pipeline, the four boards above, the overflow guards and the APIs on these
+pipeline, the boards above, the overflow guards and the APIs on these
 pages are tested on hardware and in CI. It has no safety certification, and
 APIs may change before 1.0. [For engineering teams](evaluate.md) sets out
 what is ready, what is not, and how to evaluate it in a day.

@@ -26,9 +26,15 @@ import report  # noqa: E402
 
 OUT = report.ROOT / "docs/benchmarks/charts"
 
-BOARDS = [("s3", "ESP32-S3", "c"), ("esp32", "ESP32 WROOM-32", "c"), ("h7", "STM32H743", "c-fpu"),
-          ("pico2w", "Raspberry Pi Pico 2 W", "c")]
-SHAPES = ["circle", "square", "diamond", "triangle"]     # one per board: identity isn't colour alone
+BOARDS = [("s3", "ESP32-S3", "c"), ("esp32", "ESP32 WROOM-32", "c"), ("wrover", "ESP32 WROVER-E", "c"),
+          ("h7", "STM32H743", "c-fpu"), ("pico2w", "Raspberry Pi Pico 2 W", "c")]
+# Each board's marker: shape, colour, hollow. A shape for each board, so that
+# identity isn't colour alone. The WROVER-E has the WROOM-32's chip and image,
+# so it has its colour, hollow: a fifth hue would sit too near one of the
+# four beside it for readers with colour-blindness.
+STYLES = {"s3": ("circle", "s1", False), "esp32": ("square", "s2", False),
+          "wrover": ("square", "s2", True), "h7": ("diamond", "s3", False),
+          "pico2w": ("triangle", "s4", False)}
 NAMES = {
     "mandel_f64": "Mandelbrot, f64", "mandel_f32": "Mandelbrot, f32",
     "scale_2w": "Mandelbrot, 2 workers", "crc32": "CRC-32",
@@ -76,7 +82,7 @@ def medians() -> dict:
     out = {}
     rs = report.runs()
     for t, _, _ in BOARDS:
-        latest, _, _ = report.latest_runs([r for r in rs if r["env"]["target"] == t])
+        latest, _, _ = report.latest_runs([r for r in rs if report.board(r) == t])
         out[t] = {k: {n: s["all"]["median"] for n, s in r["summary"].items()
                       if not n.startswith("_") and s.get("all") and s["all"].get("median")}
                   for k, r in latest.items()}
@@ -95,8 +101,13 @@ def fmt(r: float) -> str:
     return f"{r:.2f}×" if r < 10 else f"{r:.1f}×" if r < 100 else f"{r:,.0f}×"
 
 
-def marker(shape: str, x: float, y: float, fill: str, tip: str, r: float = 5.5) -> str:
+def marker(shape: str, x: float, y: float, fill: str, tip: str, r: float = 5.5,
+           hollow: bool = False) -> str:
     t = f"<title>{escape(tip)}</title>"
+    if shape == "square" and hollow:      # the surface inside, so the whole square takes the hover
+        return (f'<rect x="{x - r + 1.5:.1f}" y="{y - r + 1.5:.1f}" width="{2 * r - 3:.1f}" '
+                f'height="{2 * r - 3:.1f}" rx="1.5" fill="var(--surface)" stroke="var(--{fill})" '
+                f'stroke-width="2.5">{t}</rect>')
     if shape == "square":
         return (f'<rect class="m" x="{x - r + 0.5:.1f}" y="{y - r + 0.5:.1f}" width="{2 * r - 1:.1f}" '
                 f'height="{2 * r - 1:.1f}" rx="1.5" fill="var(--{fill})">{t}</rect>')
@@ -136,16 +147,16 @@ def svg(w: int, h: int, label: str, body: list[str]) -> str:
 def vs_c(m: dict) -> str:
     """MicroGoose's median ÷ C's, one row per benchmark, one marker per board."""
     rows = list(NAMES)
-    W, L, R, top, rh = 880, 210, 850, 92, 34
+    W, L, R, top, rh = 880, 210, 850, 92, 42
     bottom = top + rh * len(rows)
     sc = Log(0.4, 3.4, L, R)
-    cols = [f"s{i + 1}" for i in range(len(BOARDS))]
     b = ['<text class="t" x="0" y="20">MicroGoose\'s time ÷ C\'s on the same board</text>',
          '<text class="sub" x="0" y="40">Medians, log scale. Left of the dashed line, MicroGoose is faster '
          'than C. The STM32H743 is compared with C built for its FPU.</text>']
     lx = 0
-    for (_t, name, _), shape, col in zip(BOARDS, SHAPES, cols, strict=True):
-        b.append(marker(shape, lx + 6, 64, col, name))
+    for t, name, _ in BOARDS:
+        shape, col, hollow = STYLES[t]
+        b.append(marker(shape, lx + 6, 64, col, name, hollow=hollow))
         b.append(f'<text x="{lx + 18}" y="68.5">{name}</text>')
         lx += 30 + 8 * len(name)
     b += axis(sc, [0.5, 1, 1.5, 2, 3], top - 6, bottom,
@@ -154,19 +165,20 @@ def vs_c(m: dict) -> str:
     for i, n in enumerate(rows):
         y = top + rh * i + rh / 2
         b.append(f'<text x="0" y="{y + 4.5:.1f}">{escape(NAMES[n])}</text>')
-        series = zip(BOARDS, SHAPES, cols, strict=True)
-        for j, ((t, name, ref), shape, col) in enumerate(series):
+        for j, (t, name, ref) in enumerate(BOARDS):
+            shape, col, hollow = STYLES[t]
             g, c = m[t].get("goose", {}).get(n), m[t].get(ref, {}).get(n)
             if not g or not c:
                 missing = True
                 continue
             r = g / c
             tip = f"{name}, {NAMES[n]}: {fmt(r)} C's time ({g:,.0f} vs {c:,.0f} µs)"
-            b.append(marker(shape, sc(r), y + (j - (len(BOARDS) - 1) / 2) * 7, col, tip))
+            b.append(marker(shape, sc(r), y + (j - (len(BOARDS) - 1) / 2) * 7, col, tip,
+                            hollow=hollow))
     note = "A missing marker: not measured on that board. " if missing else ""
     b.append(f'<text class="sub" x="0" y="{bottom + 40}">{note}Source: bench/results, drawn by '
              f'bench/charts.py.</text>')
-    return svg(W, bottom + 52, "MicroGoose's time divided by C's for ten benchmarks on four boards", b)
+    return svg(W, bottom + 52, "MicroGoose's time divided by C's for ten benchmarks on five boards", b)
 
 
 def languages(m: dict) -> str:

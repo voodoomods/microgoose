@@ -26,6 +26,10 @@ holds the tables, generated from `results/`.
 python bench/run.py --target s3 --impl goose --boots 5
 ```
 
+The WROVER-E runs the WROOM-32's images: run it with `--target esp32
+--label wrover` (or `wrover-` and a name, for a variant). The label is
+how the report tells its runs from the WROOM-32's.
+
 ```bash
 python bench/report.py
 python bench/charts.py
