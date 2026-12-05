@@ -1,7 +1,7 @@
 {
   "name": "MicroGoose",
   "short_name": "MicroGoose",
-  "description": "The Goose programming language on ESP32 and STM32 microcontrollers.",
+  "description": "The Goose programming language on ESP32, STM32 and Raspberry Pi Pico 2 W microcontrollers.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#ffffff",
