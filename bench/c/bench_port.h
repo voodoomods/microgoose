@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 VoodooMods
 /* What bench.c needs from a board: the rest (tasks, queues) is FreeRTOS,
-   which both the ESP32s (ESP-IDF) and the STM32H7 port run. */
+   which the ESP32s (ESP-IDF), the STM32H7 port and the Pico 2 W port run. */
 #pragma once
 #include <stdint.h>
 
@@ -25,7 +25,7 @@ int bp_timer_wait(int64_t *stamp_us, uint32_t timeout_ms);   /* 1: got one */
 void bp_timer_stop(void);
 
 /* A pin that puts out a square wave of `hz` and can watch its own rising
-   edges (ESP32s: GPIO4, H7: PB0, the pins the Goose suite uses). The edge's
+   edges (ESP32s and Pico 2 W: GPIO4, H7: PB0, the pins the Goose suite uses). The edge's
    interrupt stamps it with bp_now_us() and queues the stamp. */
 int bp_pin_wave(uint32_t hz);                               /* 0 hz: stop. 1: done */
 void bp_pin_watch(int on);

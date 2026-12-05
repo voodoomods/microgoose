@@ -53,8 +53,9 @@ PIO_PKGS = mg.PIO_HOME / "packages"
 # configuration; methodology.md lists what differs and why.
 IMPLS = {
     "goose": {"source": BENCH / "goose/bench.goose"},
-    "c": {"project": {"s3": BENCH / "c/esp", "esp32": BENCH / "c/esp", "h7": BENCH / "c/h7"},
-          "env": {"s3": "esp32s3", "esp32": "esp32", "h7": "h743"}},
+    "c": {"project": {"s3": BENCH / "c/esp", "esp32": BENCH / "c/esp", "h7": BENCH / "c/h7",
+                      "pico2w": BENCH / "c/rp2350"},
+          "env": {"s3": "esp32s3", "esp32": "esp32", "h7": "h743", "pico2w": "pico2w"}},
     # the H7 C build with the hardware FPU, which MicroGoose's H7 build doesn't use
     "c-fpu": {"project": {"h7": BENCH / "c/h7"}, "env": {"h7": "h743_fpu"}},
     # Rust on Embassy, built with cargo (see cargo_build)
@@ -105,13 +106,16 @@ CONFIG_FILES = {
               "esp32": ["firmware/platformio.ini", "firmware/sdkconfig.esp32",
                         "components/microgoose/CMakeLists.txt"],
               "h7": ["ports/stm32h7/platformio.ini", "ports/stm32h7/include/FreeRTOSConfig.h",
-                     "ports/stm32h7/freertos.py", "ports/stm32h7/hardfloat.py"]},
+                     "ports/stm32h7/freertos.py", "ports/stm32h7/hardfloat.py"],
+              "pico2w": ["ports/rp2350/platformio.ini", "ports/rp2350/include/FreeRTOSConfig.h"]},
     "c": {"s3": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32s3",
                  "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/esp/src/port_esp.c"],
           "esp32": ["bench/c/esp/platformio.ini", "bench/c/esp/sdkconfig.esp32",
                     "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/esp/src/port_esp.c"],
           "h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
-                 "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/h7/src/port_h7.c"]},
+                 "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/h7/src/port_h7.c"],
+          "pico2w": ["bench/c/rp2350/platformio.ini", "bench/c/rp2350/include/FreeRTOSConfig.h",
+                     "bench/c/bench.c", "bench/c/bench_local.h", "bench/c/rp2350/src/port_rp2350.c"]},
     "c-fpu": {"h7": ["bench/c/h7/platformio.ini", "bench/c/h7/include/FreeRTOSConfig.h",
                      "bench/c/h7/hardfloat.py", "bench/c/bench.c", "bench/c/bench_local.h",
                      "bench/c/h7/src/port_h7.c"]},
@@ -257,10 +261,13 @@ def package_versions() -> dict:
 
 
 def board_usb(target: str) -> dict:
-    if mg.TARGETS[target]["console"] != "serial":
+    console = mg.TARGETS[target]["console"]
+    if console == "rtt":
         return {"probe": "ST-Link (OpenOCD, RTT console)"}
     from serial.tools import list_ports
-    port = mg.find_port()
+    port = mg.pico_port() if console == "usb" else mg.find_port()
+    if port is None:              # a Pico in BOOTSEL mode: no serial port until it runs
+        return {"usb": "Pico in BOOTSEL mode"}
     for p in list_ports.comports():
         if p.device == port:      # no serial number: it names one physical board
             return {"port": port, "usb": f"{p.vid:04x}:{p.pid:04x}", "bridge": p.description}
@@ -543,8 +550,22 @@ def build(impl: str, target: str, reserve: int, src: Path | None = None,
 
 
 def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
-    """ESP32s: flash over USB now. The H7 flashes inside its first RTT session."""
-    if mg.TARGETS[target]["console"] != "serial":
+    """ESP32s and the Pico: flash over USB now. The H7 flashes inside its
+    first RTT session."""
+    if mg.TARGETS[target]["console"] == "rtt":
+        return
+    if mg.TARGETS[target]["console"] == "usb":
+        # picotool, from BOOTSEL mode, as `mg flash` does (core.flash_usb)
+        port = mg.pico_port()
+        if port:
+            mg.pico_to_bootsel(port)
+        r = subprocess.run([sys.executable, "-m", "platformio", "run", "-d", str(proj), "-e",
+                            IMPLS[impl]["env"][target] if impl != "goose" else mg.TARGETS[target]["env"],
+                            "-t", "nobuild", "-t", "upload"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            sys.stdout.write((r.stdout + r.stderr)[-3000:])
+            sys.exit("flashing failed")
         return
     tool = PIO_PKGS / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
     chip = {"s3": "esp32s3", "esp32": "esp32"}[target]
@@ -568,8 +589,10 @@ def flash(impl: str, target: str, proj: Path, elf: Path) -> None:
         sys.exit("flashing failed")
 
 
-def capture(target: str, elf: Path, seconds: float, program: bool) -> str:
-    """One boot's console, from reset to @done (or the timeout)."""
+def capture(target: str, elf: Path, seconds: float, program: bool, reset: bool = True) -> str:
+    """One boot's console, from reset to @done (or the timeout). reset=False:
+    the program was just flashed and has started (the Pico's waits for the
+    console), so it isn't restarted."""
     marks, rtt_at = mg.END_MARKS, mg.RTT_AT
     mg.END_MARKS = (*marks, "\n@done")
     elf_fn = mg.elf
@@ -579,7 +602,7 @@ def capture(target: str, elf: Path, seconds: float, program: bool) -> str:
         # builds put theirs at the start of DTCM
         mg.RTT_AT = elf_symbol(elf, "_SEGGER_RTT") or rtt_at
     try:
-        return mg.monitor(seconds, target, until_end=True, echo=False, program=program)
+        return mg.monitor(seconds, target, until_end=True, echo=False, program=program, reset=reset)
     finally:
         mg.END_MARKS, mg.elf, mg.RTT_AT = marks, elf_fn, rtt_at
 
@@ -744,8 +767,10 @@ def main():
         flash(a.impl, a.target, proj, elf)
     boots = []
     for b in range(a.boots):
-        program = mg.TARGETS[a.target]["console"] == "rtt" and b == 0 and not a.no_build
-        raw = capture(a.target, elf, a.seconds, program)
+        first = b == 0 and not a.no_build
+        program = mg.TARGETS[a.target]["console"] == "rtt" and first
+        just_flashed = mg.TARGETS[a.target]["console"] == "usb" and first
+        raw = capture(a.target, elf, a.seconds, program, reset=not just_flashed)
         (out / f"boot{b + 1}.txt").write_text(scrub(raw), encoding="utf-8", newline="")
         p = parse(raw)
         boots.append(p)

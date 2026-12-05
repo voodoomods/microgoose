@@ -1,0 +1,13 @@
+[mg] monitoring COM9 for up to 60s
+
+[microgoose] starting Goose program on RP2350 at 150 MHz
+at 0 caught 1, free heap 451304
+at 500 caught 501, free heap 451260
+at 1000 caught 1001, free heap 434476
+at 1500 caught 1501, free heap 451068
+at 2000 caught 2001, free heap 451068
+at 2500 caught 2501, free heap 450812
+free heap 451724 at the start, 450812 at the end
+caught 3000 of 3000
+
+[microgoose] program exited with code 0 (heap in use 58584)

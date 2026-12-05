@@ -8,7 +8,7 @@ holds the tables, generated from `results/`.
 | Path | What it is |
 |---|---|
 | `goose/bench.goose` | the suite in Goose |
-| `c/bench.c` | the suite in C, on FreeRTOS; `c/esp/` and `c/h7/` are its projects |
+| `c/bench.c` | the suite in C, on FreeRTOS; `c/esp/`, `c/h7/` and `c/rp2350/` (the Pico 2 W) are its projects |
 | `rust/` | the suite in Rust, on Embassy: `common/` is the suite, `esp/` and `h7/` the boards |
 | `tinygo/` | the suite in Go, built with TinyGo: `main.go` is the suite, `board_*.go` the boards, `h7/` the DevEBox board file and target |
 | `micropython/` | the suite in MicroPython: `bench.py` is the suite (frozen into the firmware as `main.py`), `rtt.py` the H7's console, `boards/DEVEBOX_H743` the H7 board definition |

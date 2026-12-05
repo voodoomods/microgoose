@@ -1,0 +1,97 @@
++ ~\.microgoose\goose\goose-v2026.5-windows-x64\goose.exe -o ~\Projects\microgoose\.claude\worktrees\pico-bench\ports\rp2350\src\app.c --stack-reserve 64K -O2 ~\Projects\microgoose\.claude\worktrees\pico-bench\build\stage\contained_aborts.goose
+[mg] contained_aborts.goose: 2 data stacks, 2 main regions, 0 per worker; 16 KB each -> 32 KB for main
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\pico-bench\ports\rp2350 -e pico2w
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/raspberrypi/rpipico2w.html
+PLATFORM: Raspberry Pi RP2040 (1.20.0+sha.caa384a) > Pico 2W
+HARDWARE: RP2350 150MHz, 512KB RAM, 4MB Flash
+DEBUG: Current (blackmagic) External (blackmagic, cmsis-dap, jlink, picoprobe, raspberrypi-swd)
+PACKAGES: 
+ - framework-picosdk @ 1.20301.0+sha.287a9540 
+ - framework-picosdk-freertos @ 11.3.3+sha.c807b6919 
+ - tool-picotool-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - tool-pioasm-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - toolchain-gccarmnoneeabi @ 1.140201.0 (14.2.1)
+Using known Pico-SDK board header for rpipico2w: pico2_w.h
+No stdio implementation defined, defaulting to USB.
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [          ]   2.8% (used 14676 bytes from 524288 bytes)
+Flash: [          ]   1.6% (used 65172 bytes from 4190208 bytes)
+========================= [SUCCESS] Took 3.21 seconds =========================
++ ~\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe -m platformio run -d ~\Projects\microgoose\.claude\worktrees\pico-bench\ports\rp2350 -e pico2w -t nobuild -t upload
+Processing pico2w (platform: https://github.com/maxgerhardt/platform-raspberrypi.git#caa384ac0e15195c163f0e69dcb153aae781e0b6; framework: picosdk; board: rpipico2w)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+Flash size: 4.00MB
+Sketch size: 4.00MB
+Filesystem size: 0.00MB
+PSRAM size: 0.00MB
+Maximium Sketch size: 4190208 EEPROM start: 0x103ff000 Filesystem start: 0x103ff000 Filesystem end: 0x103ff000
+Configuring upload protocol...
+AVAILABLE: blackmagic, cmsis-dap, jlink, picoprobe, picotool, raspberrypi-swd
+CURRENT: upload_protocol = picotool
+Looking for upload port...
+Already found 1 device(s) RPxxxx device in BOOTSEL mode, not trying to do 1200bps reset.
+Uploading .pio\build\pico2w\firmware.elf
+Family id 'rp2350-arm-s' can be downloaded in absolute space:
+  00000000->02000000
+Loading into Flash: [                              ]  0%
+Loading into Flash: [=                             ]  6%
+Loading into Flash: [===                           ]  12%
+Loading into Flash: [=====                         ]  18%
+Loading into Flash: [=======                       ]  25%
+Loading into Flash: [=========                     ]  31%
+Loading into Flash: [===========                   ]  37%
+Loading into Flash: [============                  ]  43%
+Loading into Flash: [===============               ]  50%
+Loading into Flash: [================              ]  56%
+Loading into Flash: [==================            ]  62%
+Loading into Flash: [====================          ]  69%
+Loading into Flash: [======================        ]  75%
+Loading into Flash: [========================      ]  81%
+Loading into Flash: [==========================    ]  87%
+Loading into Flash: [============================  ]  94%
+Loading into Flash: [==============================]  100%
+
+Verifying Flash:    [                              ]  0%
+Verifying Flash:    [=                             ]  6%
+Verifying Flash:    [===                           ]  12%
+Verifying Flash:    [=====                         ]  18%
+Verifying Flash:    [=======                       ]  25%
+Verifying Flash:    [=========                     ]  31%
+Verifying Flash:    [===========                   ]  37%
+Verifying Flash:    [============                  ]  43%
+Verifying Flash:    [===============               ]  50%
+Verifying Flash:    [================              ]  56%
+Verifying Flash:    [==================            ]  62%
+Verifying Flash:    [====================          ]  69%
+Verifying Flash:    [======================        ]  75%
+Verifying Flash:    [========================      ]  81%
+Verifying Flash:    [==========================    ]  87%
+Verifying Flash:    [============================  ]  94%
+Verifying Flash:    [==============================]  100%
+
+  OK
+
+The device was rebooted to start the application.
+========================= [SUCCESS] Took 3.67 seconds =========================
+[mg] monitoring COM9 for up to 120s
+
+[microgoose] starting Goose program on RP2350 at 150 MHz
+at 0 caught 1, free heap 451236
+
+[microgoose] FreeRTOS assertion failed: ~/.platformio/packages/framework-picosdk-freertos/event_groups.c:332
+
+[microgoose] program ended by a fault with code -1 (heap in use 91336)

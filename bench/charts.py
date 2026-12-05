@@ -26,7 +26,9 @@ import report  # noqa: E402
 
 OUT = report.ROOT / "docs/benchmarks/charts"
 
-BOARDS = [("s3", "ESP32-S3", "c"), ("esp32", "ESP32 WROOM-32", "c"), ("h7", "STM32H743", "c-fpu")]
+BOARDS = [("s3", "ESP32-S3", "c"), ("esp32", "ESP32 WROOM-32", "c"), ("h7", "STM32H743", "c-fpu"),
+          ("pico2w", "Raspberry Pi Pico 2 W", "c")]
+SHAPES = ["circle", "square", "diamond", "triangle"]     # one per board: identity isn't colour alone
 NAMES = {
     "mandel_f64": "Mandelbrot, f64", "mandel_f32": "Mandelbrot, f32",
     "scale_2w": "Mandelbrot, 2 workers", "crc32": "CRC-32",
@@ -36,9 +38,9 @@ NAMES = {
 }
 
 LIGHT = dict(ink="#18181b", ink2="#52525b", grid="#e4e4e7", ref="#71717a", surface="#ffffff",
-             s1="#2a78d6", s2="#eb6834", s3="#1baf7a", before="#a1a1aa")
+             s1="#2a78d6", s2="#eb6834", s3="#1baf7a", s4="#eda100", before="#a1a1aa")
 DARK = dict(ink="#f4f4f5", ink2="#a1a1aa", grid="#3f3f46", ref="#a1a1aa", surface="#1e2129",
-            s1="#3987e5", s2="#d95926", s3="#199e70", before="#71717a")
+            s1="#3987e5", s2="#d95926", s3="#199e70", s4="#c98500", before="#71717a")
 
 
 PAD = 14      # room round a chart, inside its own background (.mg-chart in extra.css knows it)
@@ -102,6 +104,10 @@ def marker(shape: str, x: float, y: float, fill: str, tip: str, r: float = 5.5) 
         d = r + 1
         return (f'<path class="m" d="M{x:.1f} {y - d:.1f}L{x + d:.1f} {y:.1f}L{x:.1f} {y + d:.1f}'
                 f'L{x - d:.1f} {y:.1f}Z" fill="var(--{fill})">{t}</path>')
+    if shape == "triangle":
+        d = r + 1.5
+        return (f'<path class="m" d="M{x:.1f} {y - d:.1f}L{x + d * 0.87:.1f} {y + d / 2:.1f}'
+                f'L{x - d * 0.87:.1f} {y + d / 2:.1f}Z" fill="var(--{fill})">{t}</path>')
     return f'<circle class="m" cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="var(--{fill})">{t}</circle>'
 
 
@@ -130,15 +136,15 @@ def svg(w: int, h: int, label: str, body: list[str]) -> str:
 def vs_c(m: dict) -> str:
     """MicroGoose's median ÷ C's, one row per benchmark, one marker per board."""
     rows = list(NAMES)
-    W, L, R, top, rh = 880, 210, 850, 92, 30
+    W, L, R, top, rh = 880, 210, 850, 92, 34
     bottom = top + rh * len(rows)
     sc = Log(0.4, 3.4, L, R)
+    cols = [f"s{i + 1}" for i in range(len(BOARDS))]
     b = ['<text class="t" x="0" y="20">MicroGoose\'s time ÷ C\'s on the same board</text>',
          '<text class="sub" x="0" y="40">Medians, log scale. Left of the dashed line, MicroGoose is faster '
          'than C. The STM32H743 is compared with C built for its FPU.</text>']
-    shapes = ["circle", "square", "diamond"]
     lx = 0
-    for (_t, name, _), shape, col in zip(BOARDS, shapes, ["s1", "s2", "s3"], strict=True):
+    for (_t, name, _), shape, col in zip(BOARDS, SHAPES, cols, strict=True):
         b.append(marker(shape, lx + 6, 64, col, name))
         b.append(f'<text x="{lx + 18}" y="68.5">{name}</text>')
         lx += 30 + 8 * len(name)
@@ -148,7 +154,7 @@ def vs_c(m: dict) -> str:
     for i, n in enumerate(rows):
         y = top + rh * i + rh / 2
         b.append(f'<text x="0" y="{y + 4.5:.1f}">{escape(NAMES[n])}</text>')
-        series = zip(BOARDS, shapes, ["s1", "s2", "s3"], strict=True)
+        series = zip(BOARDS, SHAPES, cols, strict=True)
         for j, ((t, name, ref), shape, col) in enumerate(series):
             g, c = m[t].get("goose", {}).get(n), m[t].get(ref, {}).get(n)
             if not g or not c:
@@ -156,11 +162,11 @@ def vs_c(m: dict) -> str:
                 continue
             r = g / c
             tip = f"{name}, {NAMES[n]}: {fmt(r)} C's time ({g:,.0f} vs {c:,.0f} µs)"
-            b.append(marker(shape, sc(r), y + (j - 1) * 7, col, tip))
+            b.append(marker(shape, sc(r), y + (j - (len(BOARDS) - 1) / 2) * 7, col, tip))
     note = "A missing marker: not measured on that board. " if missing else ""
     b.append(f'<text class="sub" x="0" y="{bottom + 40}">{note}Source: bench/results, drawn by '
              f'bench/charts.py.</text>')
-    return svg(W, bottom + 52, "MicroGoose's time divided by C's for ten benchmarks on three boards", b)
+    return svg(W, bottom + 52, "MicroGoose's time divided by C's for ten benchmarks on four boards", b)
 
 
 def languages(m: dict) -> str:

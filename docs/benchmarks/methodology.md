@@ -1,8 +1,8 @@
 ---
 description: >-
   How MicroGoose is benchmarked against C, Rust (Embassy), TinyGo and
-  MicroPython on ESP32-S3, ESP32 and STM32H743: implementations, benchmarks,
-  measurement, and how to reproduce a run.
+  MicroPython on ESP32-S3, ESP32, STM32H743 and Raspberry Pi Pico 2 W:
+  implementations, benchmarks, measurement, and how to reproduce a run.
 seo_title: "Benchmark methodology: Goose vs C, Rust, TinyGo, MicroPython"
 ---
 
@@ -40,20 +40,23 @@ side.
 
 ## Boards
 
-| | ESP32-S3 | ESP32 (WROOM-32) | STM32H743 |
-|---|---|---|---|
-| Board | N16R8 module, CH343 USB-UART | WROOM-32 module, CP210x USB-UART | DevEBox H743VITX, ST-Link |
-| Core | 2 × Xtensa LX7, 240 MHz | 2 × Xtensa LX6, 240 MHz | Cortex-M7, 400 MHz from HSI |
-| FPU | single precision | single precision | double precision (see below) |
-| RAM | 512 KB + 8 MB octal PSRAM | 520 KB, no PSRAM | 1 MB, with 128 KB DTCM |
-| RTOS | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | FreeRTOS 10.3.1 from STM32Cube |
-| Compiler | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 7.2.1 (arm-none-eabi) |
-| Console | UART at 115200 | UART at 115200 | SEGGER RTT over ST-Link |
+| | ESP32-S3 | ESP32 (WROOM-32) | STM32H743 | Raspberry Pi Pico 2 W |
+|---|---|---|---|---|
+| Board | N16R8 module, CH343 USB-UART | WROOM-32 module, CP210x USB-UART | DevEBox H743VITX, ST-Link | Pico 2 W (RP2350A), its own USB |
+| Core | 2 × Xtensa LX7, 240 MHz | 2 × Xtensa LX6, 240 MHz | Cortex-M7, 400 MHz from HSI | 2 × Cortex-M33, 150 MHz; the suite runs on one |
+| FPU | single precision | single precision | double precision (see below) | single precision; `f64` through the Pico SDK's routines on the chip's double coprocessor |
+| RAM | 512 KB + 8 MB octal PSRAM | 520 KB, no PSRAM | 1 MB, with 128 KB DTCM | 520 KB, no PSRAM |
+| RTOS | ESP-IDF 6.1 FreeRTOS (SMP) | ESP-IDF 6.1 FreeRTOS (SMP) | FreeRTOS 10.3.1 from STM32Cube | FreeRTOS 11.3.3 (Raspberry Pi's RP2350 port), Pico SDK 2.3.1 |
+| Compiler | GCC 15.2 (esp-15.2.0_20251204) | GCC 15.2 (esp-15.2.0_20251204) | GCC 7.2.1 (arm-none-eabi) | GCC 14.2.1 (Arm GNU Toolchain 14.2.Rel1) |
+| Console | UART at 115200 | UART at 115200 | SEGGER RTT over ST-Link | USB serial, the Pico SDK's |
 
 Each run's `env.json` records the compiler strings found in the ELF, the
 version of every PlatformIO package, the build log and the build
 configuration. The configuration includes the generated `sdkconfig` on the
-ESP32s and `FreeRTOSConfig.h` on the H7.
+ESP32s and `FreeRTOSConfig.h` on the H7 and the Pico 2 W.
+
+The Pico 2 W joined after the optimizations. It has runs of MicroGoose
+and C only: no baseline and no other language.
 
 ## Implementations
 
@@ -97,7 +100,7 @@ The S3's results are the same either way.
 ### C (`bench/c/`)
 
 `bench.c` holds the workloads. It runs on FreeRTOS tasks and queues on all
-three boards. `esp/` and `h7/` are its PlatformIO projects:
+four boards. `esp/`, `h7/` and `rp2350/` are its PlatformIO projects:
 
 - `esp/` is an ESP-IDF project with the settings from MicroGoose's
   `firmware/sdkconfig.defaults` that change how code runs. These include the
@@ -106,17 +109,22 @@ three boards. `esp/` and `h7/` are its PlatformIO projects:
 - `h7/` uses the STM32Cube framework with MicroGoose's FreeRTOS kernel, its
   build script and its `FreeRTOSConfig.h`. `-O2` applies to the program, and
   the HAL builds at PlatformIO's default, as in MicroGoose.
+- `rp2350/` uses the Pico SDK and FreeRTOS from the platform MicroGoose's
+  port uses, pinned to the same commit, with its heap (`heap_3`, on
+  newlib's `malloc`), its `FreeRTOSConfig.h` and the defines it builds
+  the SDK with. `-O2` applies to the program, and the SDK builds at
+  PlatformIO's default, as in MicroGoose. The watchdog is fed from the tick, as MicroGoose's is.
 
 The C reference differs from Goose in these ways:
 
 | | Goose | C |
 |---|---|---|
-| Main program | task pinned to core 1, priority 5, 24 KB stack (ESP32s); priority 1 on the DTCM stack (H7) | the same |
-| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7). Beside that stack, one data stack of 16 KB (4 KB in the WROOM's `worker-reserve-4k` run), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
+| Main program | task pinned to core 1, priority 5, 24 KB stack (ESP32s); priority 1 on the DTCM stack (H7); priority 1, 16 KB stack (Pico 2 W) | the same |
+| Worker | pthread: priority 5, no core affinity, 16 KB stack (ESP32s); FreeRTOS task, priority 1, 16 KB (H7 and Pico 2 W). Beside that stack, one data stack of 16 KB (4 KB in the WROOM's `worker-reserve-4k` run), which no worker of the suite writes to | FreeRTOS task, the same priority, affinity and stack |
 | Ending a worker | `thread_wait` | the joiner deletes the finished task (FreeRTOS frees a self-deleted task only when the idle task runs) |
 | Queue | Goose typed queue: unbounded, a put never waits | FreeRTOS queue deep enough (2000) that a put never waits |
-| Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority |
-| Pin edges | `pwm_start` puts a 997 Hz wave on a pin and `pin_watch` takes its rising edges: GPIO4 through LEDC and the GPIO interrupt service on the ESP32s, PB0 through TIM3 and EXTI0 on the H7. The interrupt stamps the edge and queues it for `event_wait` | the same pin, wave and interrupt: LEDC with `gpio_isr_handler_add` on the ESP32s, TIM3 and EXTI0 at priority 3 on the H7. The interrupt stamps the edge and sends it to a FreeRTOS queue |
+| Periodic timer | `timer_every` (ESP32s: a hardware timer's interrupt since [Optimizations, section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s); at the baseline `esp_timer`, whose callbacks run in a task, so a tick was stamped 10 to 11 µs after it was due; H7: TIM5 interrupt; Pico 2 W: a repeating alarm in the Pico SDK's alarm pool) | ESP32s: GPTimer interrupt; H7: TIM5 interrupt at the same priority; Pico 2 W: the same repeating alarm |
+| Pin edges | `pwm_start` puts a 997 Hz wave on a pin and `pin_watch` takes its rising edges: GPIO4 through LEDC and the GPIO interrupt service on the ESP32s, PB0 through TIM3 and EXTI0 on the H7, GPIO4 through PWM slice 2 and the GPIO bank's interrupt on the Pico 2 W. The interrupt stamps the edge and queues it for `event_wait` | the same pin, wave and interrupt: LEDC with `gpio_isr_handler_add` on the ESP32s, TIM3 and EXTI0 at priority 3 on the H7, PWM slice 2 with a raw handler on `IO_IRQ_BANK0` on the Pico 2 W. The interrupt stamps the edge and sends it to a FreeRTOS queue |
 | Contained faults | `thread_spawn_contained` | none: C can't contain a task's fault without ending the program, so the benchmark doesn't exist for C |
 | A float `x * y + z` | rounded after the multiply and again after the add: the generated C is compiled under `#pragma GCC optimize("fp-contract=off")` | GCC's default, `-ffp-contract=fast`: one rounding where the chip has a fused multiply-add. `matmul_f32` and `mandel_f32` use `madd.s` on the ESP32s and `vfma.f32` in `c-fpu`, and `mandel_f64` uses `vfma.f64` in `c-fpu` ([Optimizations, section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)) |
 
@@ -355,6 +363,8 @@ agree: a median of 12 µs and a slowest of 19 or 20.
       [Optimizations, section 7](optimizations.md#7-the-h7s-clock) the
       port keeps the time as seconds, microseconds and cycles, and a read
       makes one 32-bit division.
+    - On the Pico 2 W both read the Pico SDK's 1 MHz timer
+      (`time_us_64()`).
 
     `clock_1000` measures what a read costs, and every other result includes
     two reads.
@@ -423,7 +433,8 @@ python bench/report.py
 ```
 
 Set `MG_PORT` to the board's serial port when several are attached. The H7
-needs an ST-Link. To check a published number without a board:
+needs an ST-Link. The Pico 2 W is flashed over its own USB, with
+`picotool`, and restarted with it for each boot. To check a published number without a board:
 
 1. Open the run's `samples.json`, or its `boot<N>.txt` files, which hold
    the raw console.

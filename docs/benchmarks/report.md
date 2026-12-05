@@ -48,9 +48,9 @@ a median from the runs behind [Results](results.md), written by
   baseline: 10 and 11 KB by the ninth change, and 21 and 23 KB more with
   the pin benchmarks and sections 10 and 11. A program's timers take the chip's four hardware timers. Up
   to 4 KB of queue nodes stay allocated once used.
-- **Ten correctness defects** showed up while measuring. Eight have
-  fixes in MicroGoose, one is in the Goose runtime, and one turned out
-  not to happen.
+- **Twelve correctness defects** showed up while measuring, two of them
+  on the Pico 2 W. Ten have fixes in MicroGoose, one is in the Goose
+  runtime, and one turned out not to happen.
 
 ## What was measured
 
@@ -317,7 +317,7 @@ Bytes, from each run's build log and its first boot:
 
     --8<-- "bench/tables/source-lines.md"
 
-    MicroGoose's suite is one file for all three boards: its hardware
+    MicroGoose's suite is one file for all four boards: its hardware
     calls are MicroGoose's own library. Line counts say little about
     difficulty. They are here because Methodology listed them as still
     to come.
@@ -345,6 +345,10 @@ has each one's cause, fix and test:
 10. A spawn could fail at its native stack while finished workers' stacks
     were still to be freed, on a WROOM with less memory held back. Fixed
     ([section 9](optimizations.md#9-the-wrooms-memory-rules)).
+11. A contained abort could end the program on the Pico 2 W, with a
+    FreeRTOS assertion over the Pico SDK's lock round `malloc`. Fixed.
+12. `microgoose monitor` couldn't restart a running program on the
+    Pico 2 W: the port's watchdog feeding cancelled the restart. Fixed.
 
 ## What the work cost
 
@@ -479,6 +483,28 @@ written.
 - **The H7** answers on its debug probe again (2026-12-05), and the suite
   ran there for section 12. Sections 10 and 11's own tests and C's pin
   run have only run in the emulator there so far.
+- **The Pico 2 W** (RP2350, 150 MHz) ran the suite in MicroGoose and C,
+  5 boots each, from one revision
+  ([Results](results.md#raspberry-pi-pico-2-w-rp2350-150-mhz-1-of-its-2-cores)).
+  It has no baseline and no other language, and the size and source
+  tables above have its column. Every MicroGoose result matches C's.
+    - **Behind C on all of the compute:** `heapsort` 1.52 times,
+      `queue_2000` 1.33, `crc32` 1.17 (ahead of C on the other three
+      boards), `matmul_f32` 1.12, `mandel_f32` 1.10 and `mandel_f64`
+      1.02. A spawn takes 1.04 of C's time, the round trip 1.05, and the
+      scaling runs 1.01. Why `crc32` and `queue_2000` are behind there
+      hasn't been looked into. `queue_2000` also varies more than C's:
+      8,974 to 10,654 µs against 6,935 to 6,948.
+    - **Ahead on waking:** a timer tick reaches the program in 3 µs
+      against C's 5, and a pin edge in 4 against 5. Beside a busy worker,
+      12 and 13 µs, where C at equal priorities waits for the time slice:
+      medians of 753 and 499.5 µs. Eight of MicroGoose's 5,000 edges
+      beside the busy worker, one or two a boot, took 997 or 998 µs.
+    - **Size:** an 85,148-byte image against C's 48,972, and less static
+      RAM than C, 58,544 bytes against 70,008. The suite starts with
+      341,716 bytes of heap free.
+    - **Two defects** in the port came up on the way, items 11 and 12
+      above, and both are fixed: the published runs are with the fixes.
 
 ## What this report doesn't cover
 

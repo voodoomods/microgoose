@@ -167,21 +167,23 @@ better):
 
 ??? note "The same figures as a table"
 
-    | Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) |
-    |---|---|---|---|
-    | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 |
-    | CRC-32 | **0.90** | **0.89** | **0.69** |
-    | Typed queue, 2,000 messages | **0.81** | **0.61** | 2.33 |
-    | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 |
-    | Heapsort | 1.93 | 1.94 | 2.12 |
-    | Spawn and join a worker | 1.69 | 1.59 | **0.69** |
+    | Benchmark | ESP32-S3 | ESP32 WROOM-32 | STM32H743 (vs C with FPU) | Pico 2 W |
+    |---|---|---|---|---|
+    | Mandelbrot, `f64` | 1.00 | 1.00 | 1.04 | 1.02 |
+    | CRC-32 | **0.90** | **0.89** | **0.69** | 1.17 |
+    | Typed queue, 2,000 messages | **0.81** | **0.61** | 2.33 | 1.33 |
+    | Matrix multiply, `f32` | 1.31 | 1.37 | 1.01 | 1.12 |
+    | Heapsort | 1.93 | 1.94 | 2.12 | 1.52 |
+    | Spawn and join a worker | 1.69 | 1.59 | **0.69** | 1.04 |
 
 Where Goose is slower, the gap is published with it, with what is known
-of its cause. Heapsort takes about twice C's time on every board: Goose
-indexes arrays with 64-bit integers, and in C, 64-bit indexes alone take
-1.5 to 1.8 times as long on these 32-bit cores. On the ESP32s, matrix
-multiply's remaining gap is C's fused multiply-add, which Goose doesn't
-emit. The [methodology](benchmarks/methodology.md)
+of its cause. Heapsort takes about twice C's time on the ESP32s and the
+H7, and 1.5 times on the Pico 2 W: Goose indexes arrays with 64-bit
+integers, and in C on the ESP32s and the H7, 64-bit indexes alone take
+1.5 to 1.8 times as long. On the ESP32s, matrix multiply's remaining gap
+is C's fused multiply-add, which Goose doesn't emit. The Pico 2 W was
+measured after the optimizations, and nobody has looked yet at why
+CRC-32 and the queue are behind C there. The [methodology](benchmarks/methodology.md)
 says how each number is taken, the [results](benchmarks/results.md) link
 every run's raw data, the [optimizations](benchmarks/optimizations.md)
 log what each change gained and cost, and the

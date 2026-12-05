@@ -22,6 +22,8 @@ import report  # noqa: E402
 
 OUT = report.ROOT / "bench/tables"
 BOARDS = [("s3", "c"), ("esp32", "c"), ("h7", "c-fpu")]
+# The sizes table has the Pico 2 W too: it has no baseline or other languages.
+SIZE_BOARDS = [*BOARDS, ("pico2w", "c")]
 WR4K = "goose (worker-reserve-4k)"
 OTHERS = ["rust", "tinygo", "tinygo-cores", "micropython-native", "micropython"]
 # A blank line after it, so the table under it is a block of its own.
@@ -136,9 +138,9 @@ def languages(target, cref):
 
 
 def sizes():
-    head = ["", "ESP32-S3", "ESP32 WROOM-32", "STM32H743"]
+    head = ["", "ESP32-S3", "ESP32 WROOM-32", "STM32H743", "Pico 2 W"]
     lines = [NOTE, "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    per = {t: board_runs(t)[0] for t, _ in BOARDS}
+    per = {t: board_runs(t)[0] for t, _ in SIZE_BOARDS}
 
     def img(run, what):
         if not run:
@@ -161,28 +163,30 @@ def sizes():
             ("static RAM, MicroGoose now", "goose", "ram"),
             ("static RAM, C", None, "ram")]
     for label, k, what in rows:
-        lines.append("| " + " | ".join([label] + [img(per[t].get(k or c), what) for t, c in BOARDS]) + " |")
+        lines.append("| " + " | ".join([label] + [img(per[t].get(k or c), what) for t, c in SIZE_BOARDS])
+                     + " |")
     for label, k in (("free heap when the suite starts, at the baseline", report.BASELINE),
                      ("free heap when the suite starts, now", "goose")):
-        lines.append("| " + " | ".join([label] + [heap(per[t].get(k)) for t, _ in BOARDS]) + " |")
+        lines.append("| " + " | ".join([label] + [heap(per[t].get(k)) for t, _ in SIZE_BOARDS]) + " |")
     return "\n".join(lines) + "\n"
 
 
 # Each implementation's own source for the suite: the workloads, and what it
 # needed written for the boards (clock, timer, console, start-up).
 SOURCES = [
-    ("MicroGoose", ["goose/bench.goose"], [], []),
+    ("MicroGoose", ["goose/bench.goose"], [], [], []),
     ("C", ["c/bench.c", "c/bench_port.h"], ["c/esp/src/port_esp.c"],
-     ["c/h7/src/port_h7.c", "c/h7/src/suite.c", "c/h7/include/FreeRTOSConfig.h"]),
+     ["c/h7/src/port_h7.c", "c/h7/src/suite.c", "c/h7/include/FreeRTOSConfig.h"],
+     ["c/rp2350/src/port_rp2350.c", "c/rp2350/src/suite.c", "c/rp2350/include/FreeRTOSConfig.h"]),
     ("Rust", ["rust/common/src/lib.rs", "rust/common/src/suite.rs"], ["rust/esp/src/main.rs"],
-     ["rust/h7/src/main.rs", "rust/h7/build.rs"]),
+     ["rust/h7/src/main.rs", "rust/h7/build.rs"], []),
     ("TinyGo", ["tinygo/main.go", "tinygo/sched_cores.go", "tinygo/sched_tasks.go"],
      ["tinygo/board_esp32.go", "tinygo/board_esp32s3.go", "tinygo/board_xtensa.go"],
-     ["tinygo/board_h7.go", "tinygo/h7/board_devebox_h743.go"]),
+     ["tinygo/board_h7.go", "tinygo/h7/board_devebox_h743.go"], []),
     ("MicroPython", ["micropython/bench.py"], [],
      ["micropython/rtt.py", "micropython/boards/DEVEBOX_H743/mpconfigboard.h",
       "micropython/boards/DEVEBOX_H743/stm32h7xx_hal_conf.h",
-      "micropython/boards/DEVEBOX_H743/third_party/stm32h7xx_hal_conf.h"]),
+      "micropython/boards/DEVEBOX_H743/third_party/stm32h7xx_hal_conf.h"], []),
 ]
 
 
@@ -197,7 +201,7 @@ def code_lines(path: Path) -> int:
 
 
 def source_lines():
-    head = ["", "the suite's workloads", "for the ESP32s", "for the H7"]
+    head = ["", "the suite's workloads", "for the ESP32s", "for the H7", "for the Pico 2 W"]
     lines = [NOTE, "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for name, *groups in SOURCES:
         counts = [sum(code_lines(report.ROOT / "bench" / f) for f in g) for g in groups]
