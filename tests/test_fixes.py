@@ -292,9 +292,12 @@ def test_worker_reserve_is_whole_pages(tmp_path):
 
 @needs_goose
 def test_sums_run_one_term_at_a_time(tmp_path):
-    """Goose's in-order sums keep only their one-at-a-time copy on a board:
-    the blocked copy's condition is false, the rest of the loop is as Goose
-    wrote it, and other loop shapes are left alone."""
+    """Goose's in-order sums keep only their one-at-a-time copy on a board,
+    where they have one: the blocked copy's condition is false, the rest of
+    the loop is as Goose wrote it, and other loop shapes are left alone. A
+    sum the compiler wrote as blocks alone, because its count is a whole
+    number of them, is left running: since Goose v2026.5 that is `for k in
+    64`, and turning its only loop off made the sum 0."""
     src = tmp_path / "s.goose"
     src.write_text("var A: f32[64] = [0.5; 64];\n"
                    "var B: f32[64] = [0.25; 64];\n"
@@ -303,17 +306,37 @@ def test_sums_run_one_term_at_a_time(tmp_path):
                    "    for k in 64 { s += A[k] * B[k]; }\n"
                    "    return s;\n"
                    "}\n"
-                   "fn main() { print(dot()); }\n", encoding="utf-8")
+                   "fn dot_n(n: i64) -> f32 {\n"
+                   "    var s: f32 = 0.0;\n"
+                   "    for k in n { s += A[k] * B[k]; }\n"
+                   "    return s;\n"
+                   "}\n"
+                   "fn main() { print(dot(), dot_n(13)); }\n", encoding="utf-8")
     out = tmp_path / "s.c"
     raw = mg.generate_program(src, out, 16 * 1024)
     c = out.read_text(encoding="utf-8")
-    blocked = re.findall(r"/\* loop shape: sum terms in blocks of \d+ \*/\n *while \((.+)\) \{", raw)
+    shape = r"( *)/\* loop shape: sum terms in blocks of \d+ \*/\n *while \((.+)\) \{\n(?:\1 .*\n)*\1\}\n(.*)"
+    blocked = [(cond, after.strip().startswith("for (; ")) for _, cond, after in re.findall(shape, raw)]
     assert blocked, "the compiler no longer restates this sum (implementation.md §6.12)"
+    assert any(rest for _, rest in blocked), "no sum here has a one-at-a-time copy any more"
     assert mg.SUMS_MARK in c
-    for cond in blocked:
-        assert f"while (0 && ({cond})) {{" in c
-    assert "sum terms in blocks of" not in re.sub(r".*run one at a time by microgoose.*", "", c)
+    for cond, has_rest in blocked:
+        if has_rest:
+            assert f"while (0 && ({cond})) {{" in c
+        else:                                   # the blocked loop is the whole sum
+            assert f"while ({cond}) {{" in c and f"while (0 && ({cond}))" not in c
     assert mg.plain_sums(c) == c
+
+
+def test_plain_sums_never_turns_off_a_sums_only_loop():
+    """Whatever the compiler does, a blocked loop with no one-at-a-time copy
+    after it stays as it is."""
+    alone = ("    /* loop shape: sum terms in blocks of 8 */\n    while (n - k >= 8) {\n"
+             "        s = s + t[k];\n    }\n    r = s;\n")
+    both = ("    /* loop shape: sum terms in blocks of 8 */\n    while (n - k >= 8) {\n"
+            "        s = s + t[k];\n    }\n    for (; k < n; k++) {\n        s = s + a[k];\n    }\n")
+    assert mg.plain_sums(alone) == mg.SUMS_MARK + alone
+    assert "while (0 && (n - k >= 8)) {" in mg.plain_sums(both)
 
 
 def test_plain_sums_leaves_other_shapes():

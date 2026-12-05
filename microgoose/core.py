@@ -567,13 +567,26 @@ def plain_sums(c: str) -> str:
     body in the same order, so turning the first off leaves the second to
     run every term, with the same values, the same rounding and the same
     checks.
+
+    Only where there is a second. Since Goose v2026.5 the compiler leaves the
+    one-at-a-time copy out when it knows the count is a whole number of
+    blocks (`for k in 64`): the blocked loop is then the whole sum, and
+    turning it off skipped every term. The suite's matmul_f32 came out as
+    all zeros. Such a loop is left as the compiler wrote it.
     """
     if SUMS_MARK in c[:400]:
         return c
-    c = SUMS_BLOCK.sub(
-        r"\1/* loop shape: sum terms in blocks of \2, run one at a time by microgoose */\n"
-        r"\1while (0 && (\3)) {", c)
-    return SUMS_MARK + c
+
+    def one(m: re.Match) -> str:
+        indent = m.group(1)
+        close = c.find(f"\n{indent}}}\n", m.end())
+        rest = c[close + len(indent) + 3:] if close >= 0 else ""
+        if not rest.startswith(f"{indent}for (; "):
+            return m.group(0)               # no one-at-a-time copy follows: this loop is the sum
+        return (f"{indent}/* loop shape: sum terms in blocks of {m.group(2)}, "
+                f"run one at a time by microgoose */\n{indent}while (0 && ({m.group(3)})) {{")
+
+    return SUMS_MARK + SUMS_BLOCK.sub(one, c)
 
 
 # ---------------------------------------------------------------------------
