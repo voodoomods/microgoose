@@ -24,7 +24,7 @@ ranked the gaps. Each section gives:
 because main can change between the baseline and a change. Those runs are
 in `bench/results/before/`. [Results](results.md) shows the latest runs
 beside the baseline's, and [the report](report.md) sums up the first
-nine sections. Sections 10 and 11 came after it.
+nine sections. Sections 10 to 12 came after it.
 
 Where the changes have taken the benchmarks they aimed at, from the
 baseline to the latest runs:
@@ -3773,9 +3773,10 @@ ESP32s:
   that loop off, so the sum skipped every term. The fix (`04800bf`)
   leaves such a loop as the compiler wrote it. With it the check is 5
   again and `matmul_f32` takes 3,870 µs on the S3 and 4,976 on the
-  WROOM, against 1,688 and 1,961 with v2026.4: section 6's gain is lost
-  for sums of that shape until the blocked loop is rewritten instead of
-  left.
+  WROOM, against 1,688 and 1,961 with v2026.4: section 6's gain was lost
+  for sums of that shape until
+  [section 12](#12-sums-in-blocks-alone-with-goose-v20265) rewrote the
+  blocked loop instead of leaving it.
 - **Logs:** the `merged/` folder beside the others, and the runs named
   `merged`, `sums-fix` and `final` in `bench/results/dev/`.
 
@@ -3792,8 +3793,9 @@ ESP32s:
   and the program passed. Only a guard the chip enforces would stop
   that, and each core's two watchpoints go to the main program's data
   stacks.
-- **`matmul_f32` with Goose v2026.5** takes 2.3 to 2.5 times what it took
-  with v2026.4, since the fix above.
+- **`matmul_f32` with Goose v2026.5** took 2.3 to 2.5 times what it took
+  with v2026.4, from the fix above until
+  [section 12](#12-sums-in-blocks-alone-with-goose-v20265).
 - **The H7 on the board.** Its debug probe stopped answering on
   2026-12-04, so the H7's part of this section ran in Renode only.
 - **The H7's data stacks** are still aligned allocations from newlib's
@@ -3913,3 +3915,228 @@ programmer would write.
   part of the change built and ran in Renode, whose clock is too coarse
   to time a wake.
 - **Rust, TinyGo and MicroPython** weren't run with a raised waiter.
+
+## 12. Sums in blocks alone, with Goose v2026.5
+
+**Cause.** Main moved to Goose v2026.5 on 2026-12-04. That version writes
+an in-order sum whose count is a whole number of blocks, such as
+`matmul`'s `for k in MAT_N` with `MAT_N` 32, as its blocked loop alone,
+with no one-at-a-time loop after it.
+[Section 6](#6-indexed-loops-matmul_f32-and-heapsort)'s change turned
+every blocked loop off, so such a sum skipped all its terms. The fix
+(`04800bf`, [section 10](#10-a-workers-native-stack-and-a-stack-report)
+has the account) left a loop of that kind as the compiler wrote it:
+right, and as slow as section 6 measured that shape. On main (`dd0baa9`)
+`matmul_f32` took 3,870 µs on the S3, 4,976 on the WROOM and 969 on the
+H7, against 1,688, 1,961 and 614 with v2026.4. Section 6's probe had C in
+blocks of 8 with `int64_t` counters at 3,980, 5,112 and 972.
+
+**Change.** Two commits, `76c1c42` and `181987f`, in
+`microgoose/core.py`, for every board. `plain_sums` rewrites a sum
+written as blocks alone into the loop v2026.4 wrote after its blocks:
+the term's own lines, then the term added to the sum. `matmul`'s sum as
+v2026.5 writes it:
+
+```c
+/* loop shape: sum terms in blocks of 8 */
+while (t204 - k_g_2 >= 8) {
+    gs_f32 t208[8];
+    for (int64_t t207 = 0; t207 < 8; t207++, k_g_2++) {
+        t209 = ...;                       /* the index into MA */
+        t210 = ...;                       /* the index into MB */
+        t208[t207] = ((gs_f32)((gs_f32)(GS_GL->MA_g.e[t209])) * (gs_f32)(GS_GL->MB_g.e[t210]));
+    }
+    for (int64_t t211 = 0; t211 < 8; t211++) s_g_5 = s_g_5 + t208[t211];
+}
+```
+
+and as MicroGoose now compiles it:
+
+```c
+/* loop shape: sum terms in blocks of 8, run one at a time by microgoose */
+for (; k_g_2 < t204; k_g_2++) {
+    t209 = ...;
+    t210 = ...;
+    s_g_5 = (s_g_5 + (gs_f32)(((gs_f32)((gs_f32)(GS_GL->MA_g.e[t209])) * (gs_f32)(GS_GL->MB_g.e[t210]))));
+}
+```
+
+The terms are worked out and added in the same order, so every rounding
+and every result is the same. Each term is converted to the block's
+element type, as storing it in the block did (`181987f`): `mat_check`
+adds `f32` values to an `f64` sum through an `f64` block. A blocked loop
+of any other shape, or one whose term uses the block's own counter or
+array, is still left as the compiler wrote it. A blocked loop with a
+one-at-a-time copy after it is turned off, as before.
+
+In the suite two loops change, `matmul`'s sum and `mat_check`'s, which
+isn't timed. The suite's generated C differs from main's in those two
+loops and nothing else. Of the other 57 programs compiled with v2026.5,
+Goose's samples and `tests/stress`, only the probe `loops_costs` changes,
+in its copies of the same two loops. `31_mini_doom`'s four sums have
+their one-at-a-time copies and are turned off as before.
+
+**Before and after.** 5 boots each with Goose v2026.5, built from git
+worktrees with paths of the same length.
+
+- **S3.** Before:
+  [20261205T013553Z-s3-goose-dd0baa9-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T013553Z-s3-goose-dd0baa9-main).
+  After:
+  [20261205T014108Z-s3-goose-181987f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T014108Z-s3-goose-181987f).
+- **WROOM.** Before:
+  [20261205T014626Z-esp32-goose-dd0baa9-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T014626Z-esp32-goose-dd0baa9-main).
+  After:
+  [20261205T015150Z-esp32-goose-181987f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T015150Z-esp32-goose-181987f),
+  and with `--worker-reserve 4K`
+  [20261205T015921Z-esp32-goose-181987f-worker-reserve-4k](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T015921Z-esp32-goose-181987f-worker-reserve-4k).
+  Every boot of these two runs got through the whole suite, `scale_4w`
+  included, with 16 KB worker stacks as built. That is near the WROOM's
+  limit: one boot of the check run below was refused `scale_4w`'s
+  threads. Runs of the `timers`, `faults` and `pins` groups alone, made
+  in case the full run stopped early, weren't needed and are in
+  `bench/results/dev/`.
+- **H7.** Before:
+  [20261205T010529Z-h7-goose-dd0baa9-main](https://github.com/voodoomods/microgoose/tree/main/bench/results/before/20261205T010529Z-h7-goose-dd0baa9-main).
+  After:
+  [20261205T011351Z-h7-goose-181987f](https://github.com/voodoomods/microgoose/tree/main/bench/results/20261205T011351Z-h7-goose-181987f).
+  The H7's debug probe answers again.
+- **`76c1c42`** is the change without `181987f`'s conversion, which
+  makes no difference to these two loops' types. Its H7 run is in
+  `bench/results/dev/` (`matmul_f32` 614 µs).
+
+These are now the latest runs on each board, so [Results](results.md)
+and [the report](report.md)'s tables show Goose v2026.5 from here on.
+
+| S3, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 855 | 855 | 1.000 | 1.00 |
+| `crc32` | 3,567 | 3,567 | 1.000 | 0.90 |
+| `heapsort` | 4,815 | 4,659 | 0.968 | 1.93 |
+| `mandel_f64` | 166,166 | 166,166 | 1.000 | 1.00 |
+| `mandel_f32` | 7,451 | 7,452 | 1.000 | 1.03 |
+| `matmul_f32` | 3,870 | 1,689 | 0.436 | 1.31 |
+| `queue_2000` | 2,752 | 2,796 | 1.016 | 0.81 |
+| `pingpong` | 25 | 25 | 1.000 | 1.67 |
+| `spawn_wait` | 129 | 137 | 1.062 | 1.69 |
+| `scale_main` | 630,228 | 630,228 | 1.000 | 1.03 |
+| `scale_1w` | 625,862 | 625,843 | 1.000 | 1.02 |
+| `scale_2w` | 321,770 | 321,756 | 1.000 | 1.02 |
+| `scale_4w` | 322,631 | 322,878 | 1.001 | 1.02 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 10 | 10 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_idle_wake` | 10 | 10 | 1.000 | 1.25 |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | 1.00 |
+| `pin_busy_wake` | 11 | 11 | 1.000 | 0.02 |
+| `fault_contained` | 234 | 231 | 0.987 | — |
+
+| WROOM, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c` |
+|---|---|---|---|---|
+| `clock_1000` | 584 | 584 | 1.000 | 1.00 |
+| `crc32` | 3,702 | 3,702 | 1.000 | 0.89 |
+| `heapsort` | 5,614 | 5,544 | 0.988 | 1.94 |
+| `mandel_f64` | 171,317 | 171,317 | 1.000 | 1.00 |
+| `mandel_f32` | 8,432 | 8,425 | 0.999 | 1.08 |
+| `matmul_f32` | 4,976 | 1,961 | 0.394 | 1.37 |
+| `queue_2000` | 2,723 | 2,869 | 1.054 | 0.61 |
+| `pingpong` | 25 | 25 | 1.000 | 1.19 |
+| `spawn_wait` | 156 | 156 | 1.000 | 1.59 |
+| `scale_main` | 647,585 | 647,585 | 1.000 | 1.03 |
+| `scale_1w` | 652,942 | 652,933 | 1.000 | 1.04 |
+| `scale_2w` | 355,156 | 355,160 | 1.000 | 1.03 |
+| `scale_4w` | 355,534 | 355,536 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 12 | 11 | 0.917 | 1.10 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 12 | 12 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_idle_wake` | 12 | 12 | 1.000 | 1.20 |
+| `pin_busy_gap` | 1,002 | 1,002 | 1.000 | 1.00 |
+| `pin_busy_wake` | 12 | 12 | 1.000 | 0.02 |
+| `fault_contained` | 282 | 292 | 1.035 | — |
+
+| H7, medians | before (µs) | after (µs) | after ÷ before | after ÷ `c-fpu` |
+|---|---|---|---|---|
+| `clock_1000` | 122 | 122 | 1.000 | 0.50 |
+| `crc32` | 1,682 | 1,682 | 1.000 | 0.69 |
+| `heapsort` | 1,782 | 1,748 | 0.981 | 2.12 |
+| `mandel_f64` | 7,258 | 7,251 | 0.999 | 1.04 |
+| `mandel_f32` | 3,391 | 3,391 | 1.000 | 0.92 |
+| `matmul_f32` | 969 | 614 | 0.634 | 1.01 |
+| `queue_2000` | 4,385 | 4,281 | 0.976 | 2.33 |
+| `pingpong` | 8 | 8 | 1.000 | 1.00 |
+| `spawn_wait` | 66 | 65 | 0.985 | 0.69 |
+| `scale_main` | 26,472 | 26,480 | 1.000 | 1.04 |
+| `scale_1w` | 26,556 | 26,554 | 1.000 | 1.04 |
+| `scale_2w` | 26,634 | 26,629 | 1.000 | 1.03 |
+| `scale_4w` | 26,769 | 26,764 | 1.000 | 1.03 |
+| `timer_idle_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_idle_wake` | 0 | 1 | — | 0.50 |
+| `timer_busy_gap` | 1,000 | 1,000 | 1.000 | 1.00 |
+| `timer_busy_wake` | 4 | 4 | 1.000 | 0.01 |
+| `pin_idle_gap` | 1,003 | 1,003 | 1.000 | — |
+| `pin_idle_wake` | 1 | 1 | 1.000 | — |
+| `pin_busy_gap` | 1,003 | 1,003 | 1.000 | — |
+| `pin_busy_wake` | 5 | 5 | 1.000 | — |
+| `fault_contained` | 86 | 85 | 0.988 | — |
+
+**What moved.**
+
+- **`matmul_f32`** takes 0.436 of its time on the S3, 0.394 on the WROOM
+  and 0.634 on the H7: 1,689, 1,961 and 614 µs, what it took with
+  v2026.4. Its check is 5 in every boot, as C's.
+- **`heapsort`** is faster on every board (0.968, 0.988 and 0.981), and
+  its code didn't change. Its time is the same in every boot of an image
+  and moves from one image to the next, as section 6 found: on the S3 it
+  took 4,327, 4,659 and 4,815 µs in the runs of 2026-12-04 and 05.
+- **`queue_2000`** takes 1.016 and 1.054 of before on the ESP32s and
+  0.976 on the H7. Its boots differ more than that: on the WROOM their
+  medians were 2,720 to 2,747 µs before and 2,759 to 3,009 after, and
+  2,720 to 3,263 across the ESP32 runs of those two days.
+- **`spawn_wait` on the S3:** 137 µs against 129, with the boots'
+  medians at 128.5 to 137 after and 124 to 137 before.
+- **`fault_contained` on the WROOM** takes 292 µs against 282, in every
+  boot. That code didn't change either, and the WROOM's runs of the last
+  two days put it anywhere from 274 to 316 µs.
+- **Slow spawns on the WROOM.** In 4 of the 20 boots made after the
+  change, one spawn took 2,153 to 4,303 µs, early in `spawn_wait`'s
+  series. The median stays at 156 µs, and no other boot's slowest spawn
+  took more than 356. None of the 15 boots on main had one: their slowest
+  took 312. The 20 boots are the two runs above and a check run of 10;
+  the 15 are main's run above and a check run of 10
+  ([main](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T020611Z-esp32-goose-dd0baa9-main-spawn-check),
+  [after](https://github.com/voodoomods/microgoose/tree/main/bench/results/dev/20261205T021435Z-esp32-goose-181987f-spawn-check)). The
+  change doesn't touch spawning, and the console shows nothing at those
+  moments. What causes them isn't known, and 4 boots in 20 against none
+  in 15 is too few to say the change does.
+- **`scale_4w` refused on the WROOM, once.** Boot 8 of the check run
+  after the change stopped at `scale_4w`: ESP-IDF couldn't create its
+  workers' threads, and 41,120 bytes were free when the program ended. In
+  the other 14 boots as built after the change, and in all 15 on main,
+  the suite ran whole. Four workers with 16 KB native stacks and 16 KB
+  data stacks fit, but only just.
+
+**Checks.**
+
+- **Results:** every benchmark's result matches C's, in every boot of
+  the runs in the tables above.
+- **Unit tests:** 196 pass. The new ones check `matmul`'s and
+  `mat_check`'s sums as v2026.5 writes them, word for word after the
+  rewrite, and that a loop of another shape is left running.
+- **Conformance and stress:** their generated C is the same as main's,
+  so the runs made on main with v2026.5 stand. CI runs the conformance
+  samples in QEMU and Renode on this change.
+
+**What it leaves.**
+
+- **The slow spawns and the refused `scale_4w` on the WROOM,** above,
+  unexplained.
+- **One shape.** A sum the compiler writes as blocks alone in another
+  shape runs as it is written: right, and slower on these boards. The
+  unit tests compile such sums with the pinned Goose and fail if it
+  stops writing them in the shape `plain_sums` knows.
+- **`matmul_f32` is still 1.31 and 1.37 times C on the ESP32s.** C fuses
+  each multiply and add into one instruction; Goose rounds twice (section
+  6).

@@ -30,21 +30,23 @@ a median from the runs behind [Results](results.md), written by
   spawning on the S3, and 9 to 14 times behind on floating point on the
   H7, whose FPU it didn't use. On the WROOM it couldn't start a second
   worker.
-- **After nine changes** no benchmark's median is more than 1 µs slower
+- **After the changes** no benchmark's median is more than 1 µs slower
   than at the baseline, on any board. Messages from a worker now take
   0.81 and 0.64 of C's time on the ESP32s. Floating point on the H7 is at
   most 4% behind C built for the FPU. A spawn takes 0.69 of C's time on
-  the H7 and about twice C's on the ESP32s. The WROOM runs the whole
-  suite when its workers' data stacks are 4 KB.
-- **Still behind C:** `heapsort` at 1.9 to 2.2 times, spawning on the
-  ESP32s at 1.9 and 2.2, `queue_2000` on the H7 at 2.3, the queue round
+  the H7 and 1.6 to 1.7 times C's on the ESP32s. The WROOM runs the
+  whole suite with 4 KB data stacks for its workers, and as built in all
+  but one boot of 15.
+- **Still behind C:** `heapsort` at 1.9 to 2.1 times, spawning on the
+  ESP32s at 1.7 and 1.6, `queue_2000` on the H7 at 2.3, the queue round
   trip on the S3 at 1.7, and `matmul_f32` on the ESP32s at 1.3 and 1.4.
-- **Against the others.** Rust on Embassy starts a task 38 to 65 times
+- **Against the others.** Rust on Embassy starts a task 34 to 65 times
   faster and passes messages faster, without preemption. TinyGo is faster
   at CRC-32 and behind where its runtime runs the chip slower or without
   its FPU. MicroPython is 9 to 900 times slower at computing.
-- **What it cost.** The ESP32 images are 10 to 11 KB larger than at the
-  baseline. A program's timers take the chip's four hardware timers. Up
+- **What it cost.** The ESP32 images are 32 and 35 KB larger than at the
+  baseline: 10 and 11 KB by the ninth change, and 21 and 23 KB more with
+  the pin benchmarks and sections 10 and 11. A program's timers take the chip's four hardware timers. Up
   to 4 KB of queue nodes stay allocated once used.
 - **Ten correctness defects** showed up while measuring. Eight have
   fixes in MicroGoose, one is in the Goose runtime, and one turned out
@@ -63,8 +65,8 @@ the median of every sample from every boot.
 
 Four more benchmarks were added on 2026-12-04, in Goose and C only: a
 pin's edges, with and without a busy worker
-([Pin edges](#pin-edges)). They were run on their own, so the tables mark
-them †.
+([Pin edges](#pin-edges)). MicroGoose's latest runs have them; C's pin
+rows come from a run of that group alone.
 
 Three things to keep in mind when reading a ratio:
 
@@ -75,14 +77,20 @@ Three things to keep in mind when reading a ratio:
 - **On the H7, C is `c-fpu`:** the same C built for the FPU, as
   MicroGoose now is. At the baseline MicroGoose used software floating
   point, like PlatformIO's default build of C.
-- **On the WROOM, "now" has two columns.** As built, the suite stops at
-  `scale_4w`. Built with `--worker-reserve 4K` it runs whole
-  ([section 9](optimizations.md#9-the-wrooms-memory-rules)).
+- **On the WROOM, "now" has two columns:** as built, and with
+  `--worker-reserve 4K`
+  ([section 9](optimizations.md#9-the-wrooms-memory-rules)). Both now run
+  the whole suite. As built that is near the board's limit: one boot of
+  15 was refused `scale_4w`'s threads
+  ([section 12](optimizations.md#12-sums-in-blocks-alone-with-goose-v20265)),
+  and until sections 9 and 10 the suite stopped there every time. Where a figure below has one WROOM number, it is the 4 KB run's.
 
 "Baseline" is MicroGoose at [`perf-baseline`](methodology.md#the-phases)
-(revision `d9d2275`). "Now" is the latest run on each board: `c704e27` on
-the ESP32s and `f1fc54f` on the H7, which is the same code for that
-board. The other implementations' runs are the ones in Results.
+(revision `d9d2275`). "Now" is the latest run on each board: `181987f`,
+made on 2026-12-05 with Goose v2026.5, after
+[section 12](optimizations.md#12-sums-in-blocks-alone-with-goose-v20265).
+Sections 1 to 9 measured their changes with v2026.4. The other
+implementations' runs are the ones in Results.
 
 ## Before: the baseline
 
@@ -142,23 +150,22 @@ lowest and highest of the five boots' own medians.
 
 What the tables show:
 
-- **Nothing is slower than at the baseline by more than 1 µs.** Two
-  medians on the S3 are 1 µs higher, on benchmarks no change aimed at:
-  `mandel_f64` at 166,167 against 166,166 and `mandel_f32` at 7,452
-  against 7,451.
+- **Nothing is slower than at the baseline by more than 1 µs.** One
+  median is 1 µs higher, on a benchmark no change aimed at: `mandel_f32`
+  on the S3, at 7,452 against 7,451.
 - **Ahead of C now:** `queue_2000` on the ESP32s (0.81 and 0.64),
-  `crc32` (0.69 to 0.90), and on the H7 `clock_1000` (0.51),
+  `crc32` (0.69 to 0.90), and on the H7 `clock_1000` (0.50),
   `spawn_wait` (0.69) and `mandel_f32` (0.92). The timer wake beside a
   busy worker takes 10, 12 and 4 µs, against C's 1,386, 1,357 and 514.
 - **Level with C, within 5%:** `mandel_f64`, `mandel_f32` on the S3,
   the scaling benchmarks, `matmul_f32` and `pingpong` on the H7, and
   `clock_1000` on the ESP32s.
-- **Behind C:** `heapsort` (1.93, 1.94, 2.15), `spawn_wait` on the
-  ESP32s (1.89 and 2.17), `queue_2000` on the H7 (2.32), `pingpong` on
+- **Behind C:** `heapsort` (1.93, 1.94, 2.12), `spawn_wait` on the
+  ESP32s (1.69 and 1.59), `queue_2000` on the H7 (2.33), `pingpong` on
   the ESP32s (1.67 and 1.19), `matmul_f32` on the ESP32s (1.31 and
   1.37), the idle timer wake on the ESP32s (1.25 and 1.20) and
   `mandel_f32` on the WROOM (1.08).
-- **Contained faults,** which C can't do: 353.5, 336 and 87 µs to spawn a
+- **Contained faults,** which C can't do: 231, 309 and 85 µs to spawn a
   worker, have it fault and learn why, against 1,693, 527 and 478.
 
 Tails, for the benchmarks where the tail is the point:
@@ -176,18 +183,18 @@ Tails, for the benchmarks where the tail is the point:
 --8<-- "bench/tables/tails-h7.md"
 
 - **Spread between boots.** Most benchmarks' boots agree within 0.2%.
-  `queue_2000`'s differ by up to 14% on the WROOM (2,783 to 3,166 µs)
-  and `fault_contained`'s by 12% on the S3 (341.5 to 383.5). The slowest
-  repetition of `queue_2000` is several times its median on the ESP32s
-  ([Results](results.md)).
-- **Two tails are a little worse than at the baseline.** On the S3 one
-  boot of five took 14 µs at every idle timer wake, where the others took
-  10 and the baseline's all took 13. On the WROOM one boot's wakes beside
-  a busy worker took 18 µs, against 11 and 12 in the others and 17 at the
-  baseline. Neither is explained
-  ([section 9](optimizations.md#9-the-wrooms-memory-rules)).
-- **`fault_contained`'s slowest** takes twice its median on the ESP32s:
-  748 against 353.5 µs on the S3 and 676 against 328 on the WROOM.
+  `queue_2000`'s differ by up to 11% on the WROOM (2,814 to 3,123 µs
+  with 4 KB data stacks) and `fault_contained`'s by 6% on the S3 (221.5
+  to 234.5). The slowest repetition of `queue_2000` is several times its
+  median on the ESP32s ([Results](results.md)).
+- **A spawn's slowest on the WROOM** took 3,329 µs in the 4 KB run,
+  against a median of 156: one spawn early in two of its five boots.
+  [Section 12](optimizations.md#12-sums-in-blocks-alone-with-goose-v20265)
+  found such spawns in 4 of 20 boots after its change and in none of 15
+  before it, without a cause.
+- **`fault_contained`'s slowest** takes 2.6 to 2.9 times its median on
+  the ESP32s: 673 against 231 µs on the S3 and 818 against 309 on the
+  WROOM.
 
 ## Against the other implementations
 
@@ -214,7 +221,7 @@ the run with 4 KB worker stacks.
 - **Rust (Embassy).** Its tasks are slots in a static pool and its
   channels are static rings, on a cooperative executor with no RTOS. It
   starts a task in 1 to 4 µs, where MicroGoose's spawn of a preemptible
-  thread takes 65 to 213. A round trip takes a quarter of MicroGoose's
+  thread takes 65 to 156. A round trip takes a quarter of MicroGoose's
   time, and `queue_2000` 0.13 to 0.76 of it. MicroGoose is ahead on
   `matmul_f32` on the ESP32s (Rust takes 1.8 and 2.0 times as long) and
   on `mandel_f32` (1.14 to 1.17). Rust's CRC-32 on the H7 takes 0.16 of MicroGoose's time, because
@@ -235,7 +242,7 @@ the run with 4 KB worker stacks.
   ([Findings](findings.md#tinygo-against-c)).
 - **MicroPython.** Its compute takes 9 to 900 times MicroGoose's time,
   and its native emitter gains little. Starting an `asyncio` task is
-  near MicroGoose's spawn on the S3 and the H7 (1.2 times). It has no
+  near MicroGoose's spawn on the S3 and the H7 (1.4 and 1.2 times). It has no
   multicore: every task runs on one core. On the ESP32s its floats are
   single precision, and it runs the WROOM at 160 MHz
   ([Findings](findings.md#micropython-against-c)).
@@ -259,14 +266,17 @@ The rows are in the tables above, and
   priorities takes a median of 469.5 µs on the S3 and 598 on the WROOM,
   with a slowest of 2 ms: its task waits for the time slice, as with the
   timer. A C programmer would raise that task's priority.
-- **One edge in each boot was late on the S3:** 916 to 918 µs, one of
-  each boot's 1,000 beside a busy worker. An event that finds the worker
-  on the program's core waits for the scheduler's tick, and the port then
-  moves the worker to the idle core, so the ones after it aren't late
-  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)). On the
-  WROOM the slowest of 5,000 took 20 µs.
+- **The slowest edges.** Beside a busy worker the slowest of 5,000 took
+  18 µs on the S3 and 20 on the WROOM in the latest runs, and 214 µs in
+  the WROOM's run with 4 KB data stacks. In the first pin run on the S3
+  (2026-12-04) one edge in each boot was late, 916 to 918 µs: an event
+  that finds the worker on the program's core waits for the scheduler's
+  tick, and the port then moves the worker to the idle core, so the ones
+  after it aren't late
+  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)).
 - **Not measured:** C on the H7. The debug probe stopped answering after
-  the run's first boot, whose 1,000 edges are in no table. Rust, TinyGo
+  the run's first boot, whose 1,000 edges are in no table, and C's pin
+  run hasn't been made there since. Rust, TinyGo
   and MicroPython have no pin benchmark. And the time from the edge
   itself to its interrupt isn't in these figures: the timestamp is taken
   inside the interrupt.
@@ -277,21 +287,30 @@ Bytes, from each run's build log and its first boot:
 
 --8<-- "bench/tables/sizes.md"
 
-- **The image** grew by 10,364 bytes on the S3 and 11,164 on the WROOM
-  since the baseline, 8 KB of it ESP-IDF's timer driver
-  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)). On the
-  H7 it shrank by 2,964. MicroGoose's image is the largest of the
+- **The image** grew by 31,636 bytes on the S3, 34,712 on the WROOM and
+  3,004 on the H7 since the baseline. By the ninth change it was 10,364
+  and 11,164 on the ESP32s, 8 KB of it ESP-IDF's timer driver
+  ([section 8](optimizations.md#8-timer-wake-ups-on-the-esp32s)), and
+  2,964 smaller on the H7. The pin benchmarks and sections 10 and 11
+  added 20,800 bytes on the S3 and 23,092 on the WROOM (`c704e27` to
+  `6aa1273`, both with Goose v2026.4). On the S3, Goose v2026.5 then took
+  996 bytes off, the commits after it up to main added 1,636, and section
+  12 took 168 off (104 and 212 on the H7 and the WROOM). MicroGoose's image is the largest of the
   compiled ones on the ESP32s, where it and C carry ESP-IDF and Rust and
   TinyGo don't.
-- **Static RAM** grew by 196 to 404 bytes. C's is larger because it
+- **Static RAM** grew by 672 to 2,944 bytes, 2,580 and 2,260 of it on
+  the ESP32s with the pin benchmarks and sections 10 and 11. C's is larger because it
   keeps its sample buffers there.
 - **The suite's memory** is its data stacks: six of 16 KB for the main
   program, reserved from the heap before `main`. The whole suite writes
   24,762 of those 98,688 bytes.
 - **A worker** held 72,044 bytes before section 9 and wrote about 1 KB
-  of it. It now holds 33,212 as built and 20,924 with
+  of it. After section 9 it held 33,212 as built and 20,924 with
   `--worker-reserve 4K`: a 16 KB native stack and one data stack, which
-  no worker of the suite writes to.
+  no worker of the suite writes to. With section 10's data stacks and
+  Goose v2026.5 a worker with a 4 KB data stack holds 21,240, and 8,952
+  with `--worker-stack 4K` beside it
+  ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)).
 - **The source.** Lines that hold code in each implementation's suite,
   and in what each needed written for the boards beside it (clock,
   timer, console, start-up):
@@ -406,9 +425,10 @@ wrong way. What is still true now:
 
 ## Since the report
 
-Three additions were made on 2026-12-04. The sections above stand as they
-were written, but for the pin rows in their tables and
-[Pin edges](#pin-edges).
+Four changes were made on 2026-12-04 and 05, and the tables above moved
+to Goose v2026.5 with the last of them. The figures quoted beside the
+tables are from those runs; the rest of the report stands as it was
+written.
 
 - **Pin edges are measured,** in Goose and C ([Pin edges](#pin-edges)).
 - **A program can see what its stacks use, and size a worker's native
@@ -435,18 +455,30 @@ were written, but for the pin rows in their tables and
   worker's data stack no longer has the heap walked for it. Those runs
   are in `bench/results/before/` and `bench/results/dev/`, not in the
   tables here.
-- **Main moved to Goose v2026.5 the same day.** The runs above were made
-  with v2026.4. On the merged code the stress tests and the conformance
-  samples pass again. One thing in this report changed with it:
-  `matmul_f32` takes 3,870 µs on the S3 and 4,976 on the WROOM, 2.3 to
-  2.5 times its time above, because the compiler now writes that sum in a
-  shape [section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)'s
-  change no longer applies to
+- **Main moved to Goose v2026.5 the same day.** On the merged code the
+  stress tests and the conformance samples pass again. The compiler now
+  writes `matmul`'s sum in a shape
+  [section 6](optimizations.md#6-indexed-loops-matmul_f32-and-heapsort)'s
+  change didn't cover, and for a day `matmul_f32` took 2.3 to 2.5 times
+  its time on the ESP32s
   ([section 10](optimizations.md#10-a-workers-native-stack-and-a-stack-report)
   has the account).
-- **The H7** has none of this measured on the board but the pin edges in
-  Goose: its debug probe stopped answering on 2026-12-04. Sections 10
-  and 11 ran there in the emulator.
+- **Sums in blocks alone run one term at a time again**
+  ([section 12](optimizations.md#12-sums-in-blocks-alone-with-goose-v20265)).
+  `matmul_f32` is back at 1,689, 1,961 and 614 µs, what it took with
+  v2026.4, and the tables above are that change's runs, made with v2026.5
+  on all three boards.
+- **What those runs changed in the tables,** besides `matmul_f32`: a
+  spawn is 1.69 and 1.59 times C on the ESP32s, against 1.89 and 2.17
+  (section 10's data stacks); the WROOM runs the whole suite as built,
+  but for one boot in 15;
+  `fault_contained` takes 231, 309 and 85 µs, against 353.5, 328 and 87;
+  and the ESP32 images are 21 and 24 KB larger than in the runs before,
+  with 2.4 KB less free heap at the start on the WROOM. Every result
+  still matches C's.
+- **The H7** answers on its debug probe again (2026-12-05), and the suite
+  ran there for section 12. Sections 10 and 11's own tests and C's pin
+  run have only run in the emulator there so far.
 
 ## What this report doesn't cover
 

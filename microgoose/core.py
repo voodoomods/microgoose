@@ -606,14 +606,17 @@ def plain_sums(c: str) -> str:
     run every term, with the same values, the same rounding and the same
     checks.
 
-    Only where there is a second. Since Goose v2026.5 the compiler leaves the
-    one-at-a-time copy out when it knows the count is a whole number of
-    blocks (`for k in 64`): the blocked loop is then the whole sum, and
-    turning it off skipped every term. The suite's matmul_f32 came out as
-    all zeros. Such a loop is left as the compiler wrote it.
+    Since Goose v2026.5 the compiler leaves the one-at-a-time copy out when it
+    knows the count is a whole number of blocks (`for k in 64`): the blocked
+    loop is then the whole sum, and turning it off would skip every term.
+    Such a loop is rewritten as the one-at-a-time copy v2026.4 wrote after
+    it (sums_one_at_a_time): the same terms, added in the same order. A
+    blocks-only loop of any other shape is left as the compiler wrote it,
+    which is right, only slower.
     """
     if SUMS_MARK in c[:400]:
         return c
+    c = SUMS_ALONE.sub(sums_one_at_a_time, c)
 
     def one(m: re.Match) -> str:
         indent = m.group(1)
@@ -625,6 +628,54 @@ def plain_sums(c: str) -> str:
                 f"run one at a time by microgoose */\n{indent}while (0 && ({m.group(3)})) {{")
 
     return SUMS_MARK + SUMS_BLOCK.sub(one, c)
+
+
+# A sum the compiler wrote as blocks alone (Goose v2026.5, a count known to be
+# a whole number of blocks):
+#
+#     /* loop shape: sum terms in blocks of 8 */
+#     while (N - k >= 8) {
+#         gs_f32 t10[8];
+#         for (int64_t t9 = 0; t9 < 8; t9++, k++) {
+#             ...the term's own lines...
+#             t10[t9] = TERM;
+#         }
+#         for (int64_t t13 = 0; t13 < 8; t13++) s = s + t10[t13];
+#     }
+SUMS_ALONE = re.compile(
+    r"^(?P<i> *)/\* loop shape: sum terms in blocks of (?P<b>\d+) \*/\n"
+    r"(?P=i)while \((?P<n>[^\n]+) - (?P<k>\w+) >= (?P=b)\) \{\n"
+    r"(?P=i)    (?P<ty>\w+) (?P<arr>\w+)\[(?P=b)\];\n"
+    r"(?P=i)    for \(int64_t (?P<t>\w+) = 0; (?P=t) < (?P=b); (?P=t)\+\+, (?P=k)\+\+\) \{\n"
+    r"(?P<body>(?:(?P=i)        [^\n]*\n)*?)"
+    r"(?P=i)        (?P=arr)\[(?P=t)\] = (?P<term>[^\n]+);\n"
+    r"(?P=i)    \}\n"
+    r"(?P=i)    for \(int64_t (?P<u>\w+) = 0; (?P=u) < (?P=b); (?P=u)\+\+\) "
+    r"(?P<s>\w+) = (?P=s) \+ (?P=arr)\[(?P=u)\];\n"
+    r"(?P=i)\}\n"
+    r"(?!(?P=i)for \(; )", re.M)              # a copy after it: plain_sums turns this one off
+
+
+def sums_one_at_a_time(m: re.Match) -> str:
+    """One blocks-only sum (SUMS_ALONE) as the loop v2026.4 wrote for the terms
+    left after the blocks: `for (; k < N; k++) { ...; s = (s + (T)(TERM)); }`.
+    Each term is worked out and added in the order the blocks took them, so
+    the sum, its rounding and its checks are the same. The cast to the
+    block's element type T does what storing the term in the block did (the
+    suite's mat_check adds f32 values to an f64 sum through an f64 block).
+    The block's counter and array may appear nowhere else in the loop, or
+    the loop is left."""
+    i, k, n = m["i"], m["k"], m["n"]
+    body, term = m["body"], m["term"]
+    words = set(re.findall(r"\w+", body + term + n))
+    if {m["t"], m["arr"], m["u"]} & words or m["s"] in set(re.findall(r"\w+", body + term)):
+        return m.group(0)
+    inner = "".join(line[4:] + "\n" for line in body.splitlines())
+    return (f"{i}/* loop shape: sum terms in blocks of {m['b']}, run one at a time by microgoose */\n"
+            f"{i}for (; {k} < {n}; {k}++) {{\n"
+            f"{inner}"
+            f"{i}    {m['s']} = ({m['s']} + ({m['ty']})({term}));\n"
+            f"{i}}}\n")
 
 
 # ---------------------------------------------------------------------------
