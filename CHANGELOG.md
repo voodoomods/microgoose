@@ -116,6 +116,15 @@
   250 kbaud 8N2) and SBUS receivers (100 kbaud 8E2, inverted).
   `tests/stress/uart_frames.goose` checks them on a board with no wiring.
   See [Frames, inverted lines and breaks](https://microgoose.dev/hardware-api/#frames-inverted-lines-and-breaks).
+- LED strips (WS2812, NeoPixel, SK6812) on every board: `leds_open`,
+  `leds_set`, `leds_show`, `leds_write` (raw bytes, for RGBW or another
+  colour order), `leds_timing` (other chips, such as a WS2811 at 400 kHz)
+  and `leds_close`, up to 4 strips at once. The ESP32s send them with RMT,
+  the H7 with a timer fed by DMA, the Pico 2 W with PIO fed by DMA.
+  `rgb_init` and `rgb` are now a strip of one LED, so they also work on the
+  H7 and the Pico 2 W, which ignored them before.
+  `tests/stress/leds_frames.goose` checks them on a board with no strip.
+  See [LED strips](https://microgoose.dev/hardware-api/#led-strips-ws2812-neopixel).
 
 ## 0.2.2 (2026-12-04)
 

@@ -1138,8 +1138,6 @@ int32_t mg_pin_read(int32_t pin) {
     GPIO_TypeDef *g = port_of(pin);
     return g ? (int32_t)HAL_GPIO_ReadPin(g, (uint16_t)(1u << (pin % 16))) : -1;
 }
-void mg_rgb_init(int32_t pin) { (void)pin; }        /* no WS2812 on this board */
-void mg_rgb(int32_t r, int32_t g, int32_t b) { (void)r; (void)g; (void)b; }
 /* ---- ADC and DAC --------------------------------------------------------
    ADC1 reads the pins, 16 bits. ADC3 reads the chip's own VREFINT, which
    with its factory calibration gives VDDA (the reference every reading is
@@ -1354,6 +1352,7 @@ static const pwm_pin_t k_pwm_pins[] = {
 static TIM_TypeDef *const k_tim[4] = { TIM1, TIM2, TIM3, TIM4 };
 static uint32_t s_tim_asked[4], s_tim_got[4], s_tim_tick_hz[4], s_tim_arr1[4];
 static uint8_t s_ch_pin[4][4];                                /* pin + 1 on each channel */
+static uint8_t s_tim_leds;                                    /* timers an LED strip has */
 
 static const pwm_pin_t *pwm_pin(int32_t pin) {
     for (unsigned i = 0; i < sizeof k_pwm_pins / sizeof k_pwm_pins[0]; i++)
@@ -1403,7 +1402,7 @@ int32_t mg_pwm_start(int32_t pin, int32_t freq_hz) {
     const pwm_pin_t *p = pwm_pin(pin);
     if (!p || freq_hz <= 0) return -1;
     int t = p->tim, c = p->ch - 1, others = 0;
-    if (s_ch_pin[t][c] && s_ch_pin[t][c] != pin + 1) return -1;
+    if ((s_tim_leds >> t & 1) || (s_ch_pin[t][c] && s_ch_pin[t][c] != pin + 1)) return -1;
     for (int i = 0; i < 4; i++) others |= i != c && s_ch_pin[t][i];
     if (others ? s_tim_asked[t] != (uint32_t)freq_hz : !tim_program(t, (uint32_t)freq_hz))
         return -1;
@@ -1459,6 +1458,304 @@ void mg_pwm_stop(int32_t pin) {
     mg_pin_output(pin);                                        /* a plain output again, low */
     mg_pin_write(pin, 0);
 }
+/* ---- LED strips (WS2812 and the like): a timer's PWM, fed by DMA ---------
+   The strip's pin is a PWM pin on TIM1-TIM4, and the timer is the strip's
+   alone: a period per bit, with the bit's high time in CCR. A DMA stream
+   (DMA1 streams 4-7, one per strip) writes the next CCR at each update
+   event, from a ring of two halves, about 100 us of bits each (80 at the
+   WS2812's 1.25 us, 8 to 96), which an interrupt refills half by half. CCR
+   is preloaded, so a value counts from the period after its update. After
+   the last bit comes a 0, which holds the pin low. The DMA can only stop
+   at the end of a half, so the frame starts with as many 0s as put that
+   last 0 at a half's end, and starts that much earlier: those lows count
+   toward the reset time. The interrupt that stops the DMA comes as the
+   last bit starts; leds_show returns at the update event that ends it. The ring
+   is in AXI SRAM, where the heap is (DMA1 can't reach the DTCM), and is
+   cleaned from the D-cache before the DMA reads it. */
+#define LEDS_MAX 4
+#define LEDS_HALF 96                 /* the most a half takes */
+typedef struct {
+    uint32_t *ring;                  /* 2 x LEDS_HALF CCR values */
+    uint8_t *buf;
+    const pwm_pin_t *p;
+    const uint8_t *data;
+    uint32_t half, pad, bits, next;  /* a half's words; lows first, then bits; next: the ring's next word */
+    volatile uint32_t taken;         /* CCR values the DMA has moved */
+    volatile uint8_t busy, late;
+    int32_t count, pin, reset_us;
+    uint32_t psc, arr1, t0, t1, bit_ns;    /* ticks; the bit in ns */
+    int64_t ready_us;                /* the reset time is over */
+} strip_t;
+static strip_t s_strip[LEDS_MAX];
+static int s_rgb = -1;
+static DMA_Stream_TypeDef *const k_leds_dma[LEDS_MAX] = { DMA1_Stream4, DMA1_Stream5, DMA1_Stream6, DMA1_Stream7 };
+static const IRQn_Type k_leds_irq[LEDS_MAX] = { DMA1_Stream4_IRQn, DMA1_Stream5_IRQn, DMA1_Stream6_IRQn, DMA1_Stream7_IRQn };
+static const uint8_t k_leds_flags[LEDS_MAX] = { 0, 6, 16, 22 };    /* each stream's flags in HISR */
+static const uint8_t k_tim_up_req[4] = { DMA_REQUEST_TIM1_UP, DMA_REQUEST_TIM2_UP,
+                                         DMA_REQUEST_TIM3_UP, DMA_REQUEST_TIM4_UP };
+
+static int leds_times_ok(int32_t t0h, int32_t t1h, int32_t bit, int32_t reset_us) {
+    return t0h >= 100 && t1h - t0h >= 100 && bit - t1h >= 100 && bit <= 1000000
+        && reset_us >= 0 && reset_us <= 1000000;
+}
+static int near10(uint64_t ticks, uint64_t tick_hz, int32_t ns) {
+    int64_t d = (int64_t)(ticks * 1000000000u / tick_hz) - ns;
+    return (d < 0 ? -d : d) * 10 <= ns;
+}
+/* The prescaler and ticks for these times on strip s's timer. */
+static int leds_fit(strip_t *s, int32_t t0h, int32_t t1h, int32_t bit) {
+    uint64_t clk = tim_clock(s->p->tim);
+    uint64_t total = ((uint64_t)bit * clk + 500000000u) / 1000000000u;
+    uint64_t psc = total / 0x10000;                  /* ARR + 1 fits 16 bits on each timer */
+    if (psc > 0xFFFF) return 0;
+    uint64_t hz = clk / (psc + 1);
+    uint64_t arr1 = (total + psc / 2) / (psc + 1);
+    uint64_t a = ((uint64_t)t0h * hz + 500000000u) / 1000000000u;
+    uint64_t b = ((uint64_t)t1h * hz + 500000000u) / 1000000000u;
+    if (a < 1 || b <= a || arr1 <= b || !near10(a, hz, t0h) || !near10(b, hz, t1h)
+        || !near10(arr1, hz, bit)) return 0;
+    s->psc = (uint32_t)psc; s->arr1 = (uint32_t)arr1; s->t0 = (uint32_t)a; s->t1 = (uint32_t)b;
+    s->bit_ns = (uint32_t)bit;
+    return 1;
+}
+
+/* The timer stopped, with CCR 0: the pin low. */
+static void leds_tim_setup(strip_t *s) {
+    int t = s->p->tim, c = s->p->ch - 1;
+    TIM_TypeDef *tm = k_tim[t];
+    if (t == 0) { RCC->APB2ENR |= RCC_APB2ENR_TIM1EN; (void)RCC->APB2ENR; }
+    else { RCC->APB1LENR |= RCC_APB1LENR_TIM2EN << (t - 1); (void)RCC->APB1LENR; }
+    tm->CR1 = 0;
+    tm->DIER = 0;
+    tm->PSC = s->psc;
+    tm->ARR = s->arr1 - 1;
+    volatile uint32_t *ccmr = c < 2 ? &tm->CCMR1 : &tm->CCMR2;
+    uint32_t sh = 8u * (uint32_t)(c % 2);
+    *ccmr = (*ccmr & ~((0xFFu << sh) | (1u << (16 + sh))))
+          | (6u << (4 + sh)) | (1u << (3 + sh));               /* PWM mode 1, preload */
+    (&tm->CCR1)[c] = 0;
+    tm->CCER = 1u << (4 * c);                                 /* on, active high */
+    if (t == 0) tm->BDTR |= TIM_BDTR_MOE;
+    tm->CR1 = TIM_CR1_ARPE;
+    tm->CNT = 0;
+    tm->EGR = TIM_EGR_UG;                     /* PSC, ARR and CCR 0 take effect */
+}
+
+static void leds_fill(strip_t *s, int half) {
+    uint32_t *w = s->ring + half * s->half;
+    for (uint32_t k = 0; k < s->half; k++, s->next++) {
+        uint32_t b = s->next - s->pad;               /* wraps for the lows first: no bit */
+        w[k] = s->next >= s->pad && b < s->bits ? (s->data[b >> 3] >> (7 - (b & 7)) & 1 ? s->t1 : s->t0) : 0;
+    }
+    SCB_CleanDCache_by_Addr(w, (int32_t)s->half * 4);
+}
+
+static void leds_stop(int n) {
+    strip_t *s = &s_strip[n];
+    TIM_TypeDef *tm = k_tim[s->p->tim];
+    tm->DIER &= ~TIM_DIER_UDE;
+    k_leds_dma[n]->CR &= ~DMA_SxCR_EN;
+    tm->SR = ~TIM_SR_UIF;                 /* set again at the end of the bit going out */
+    s->busy = 0;
+}
+
+static void leds_irq(int n) {
+    strip_t *s = &s_strip[n];
+    uint32_t f = DMA1->HISR >> k_leds_flags[n] & 0x3Du;
+    DMA1->HIFCR = 0x3Du << k_leds_flags[n];
+    if (!s->busy) return;
+    if (f & 0x08) { s->late = 1; leds_stop(n); wake_waiters(); return; }   /* a transfer error */
+    if ((f & 0x30) == 0x30) s->late = 1;      /* both halves went by: a refill came too late */
+    for (int half = 0; half < 2 && s->busy; half++) {
+        if (!(f & (0x10u << half))) continue;             /* HTIF: the first half; TCIF: the second */
+        s->taken += s->half;
+        if (s->taken > s->pad + s->bits) { leds_stop(n); wake_waiters(); }
+        else leds_fill(s, half);
+    }
+}
+void DMA1_Stream4_IRQHandler(void) { leds_irq(0); }
+void DMA1_Stream5_IRQHandler(void) { leds_irq(1); }
+void DMA1_Stream6_IRQHandler(void) { leds_irq(2); }
+void DMA1_Stream7_IRQHandler(void) { leds_irq(3); }
+
+static strip_t *strip_at(int32_t n) {
+    return n >= 0 && n < LEDS_MAX && s_strip[n].buf ? &s_strip[n] : NULL;
+}
+
+static void strip_free(int n) {
+    strip_t *s = &s_strip[n];
+    if (s->busy) leds_stop(n);
+    NVIC_DisableIRQ(k_leds_irq[n]);
+    TIM_TypeDef *tm = k_tim[s->p->tim];
+    tm->CR1 = 0;
+    tm->DIER = 0;
+    tm->CCER = 0;
+    s_tim_leds &= (uint8_t)~(1u << s->p->tim);
+    free(s->ring);
+    free(s->buf);
+    int32_t pin = s->pin;
+    *s = (strip_t){ 0 };
+    mg_pin_write(pin, 0);
+    mg_pin_output(pin);
+    if (s_rgb == n) s_rgb = -1;
+}
+
+int32_t mg_leds_open(int32_t pin, int32_t count) {
+    HAL_GUARD();
+    const pwm_pin_t *p = pwm_pin(pin);
+    if (!p || count < 1 || count > 65535) return -1;
+    for (int n = 0; n < LEDS_MAX; n++)                  /* the same pin again: open it anew */
+        if (s_strip[n].buf && s_strip[n].pin == pin) strip_free(n);
+    int t = p->tim;
+    if (s_tim_leds >> t & 1) return -1;                 /* another strip has the timer */
+    for (int c = 0; c < 4; c++) if (s_ch_pin[t][c]) return -1;     /* PWM has it */
+    for (int n = 0; n < LEDS_MAX; n++) {
+        strip_t *s = &s_strip[n];
+        if (s->buf) continue;
+        s->p = p;
+        if (!leds_fit(s, 350, 700, 1250)) return -1;
+        s->ring = memalign(32, 2 * LEDS_HALF * 4);
+        s->buf = calloc((size_t)count, 3);
+        if (!s->ring || !s->buf) { free(s->ring); free(s->buf); *s = (strip_t){ 0 }; return -1; }
+        s->count = count;
+        s->pin = pin;
+        s->reset_us = 300;
+        s_tim_leds |= (uint8_t)(1u << t);
+        RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN; (void)RCC->AHB1ENR;
+        leds_tim_setup(s);
+        GPIO_InitTypeDef gi = { .Pin = 1u << (pin % 16), .Mode = GPIO_MODE_AF_PP, .Pull = GPIO_NOPULL,
+                                .Speed = GPIO_SPEED_FREQ_HIGH, .Alternate = p->af };
+        HAL_GPIO_Init(port_of(pin), &gi);
+        NVIC_SetPriority(k_leds_irq[n], 4);      /* above the UARTs: a refill can't wait long */
+        NVIC_EnableIRQ(k_leds_irq[n]);
+        return n;
+    }
+    s_tim_leds &= (uint8_t)~(1u << t);
+    return -1;
+}
+
+static uint8_t byte_of(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+uint8_t mg_leds_set(int32_t strip, int32_t i, int32_t r, int32_t g, int32_t b) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s || i < 0 || i >= s->count) return 0;
+    uint8_t *q = s->buf + 3 * i;
+    q[0] = byte_of(g); q[1] = byte_of(r); q[2] = byte_of(b);
+    return 1;
+}
+
+static uint8_t leds_send(int32_t n, const uint8_t *data, uint32_t len) {
+    strip_t *s;
+    {
+        HAL_GUARD();
+        s = strip_at(n);
+        if (!s || s->busy) return 0;
+        s->busy = 2;                         /* ours: not yet the DMA's */
+    }
+    /* the lows first, and the two periods before the first DMA write */
+    uint32_t half = (100000 + s->bit_ns - 1) / s->bit_ns;
+    half = half < 8 ? 8 : half > LEDS_HALF ? LEDS_HALF : half;
+    uint32_t pad = len ? (half - (len * 8 + 1) % half) % half : 0;
+    int64_t early = len ? (int64_t)(pad + 2) * s->bit_ns / 1000 : 0;
+    for (int64_t left; (left = s->ready_us - early - now_us()) > 0;) {
+        if (left > 2000) mg_delay_ms((int32_t)(left / 1000 - 1));
+    }
+    uint8_t ok = 1;
+    if (len) {
+        HAL_GUARD();
+        TIM_TypeDef *tm = k_tim[s->p->tim];
+        DMA_Stream_TypeDef *st = k_leds_dma[n];
+        volatile uint32_t *ccr = &tm->CCR1 + (s->p->ch - 1);
+        s->data = data; s->half = half; s->pad = pad; s->bits = len * 8;
+        s->next = 0; s->taken = 0; s->late = 0;
+        leds_fill(s, 0);
+        leds_fill(s, 1);
+        tm->CR1 &= ~TIM_CR1_CEN;
+        tm->DIER &= ~TIM_DIER_UDE;
+        *ccr = 0;
+        tm->CNT = 0;
+        tm->EGR = TIM_EGR_UG;                /* CCR 0 now: low until the first bit */
+        st->CR = 0;
+        while (st->CR & DMA_SxCR_EN) {}
+        DMA1->HIFCR = 0x3Du << k_leds_flags[n];
+        (DMAMUX1_Channel4 + n)->CCR = k_tim_up_req[s->p->tim];
+        st->PAR = (uint32_t)ccr;
+        st->M0AR = (uint32_t)s->ring;
+        st->NDTR = 2 * half;
+        st->FCR = 0;                                         /* direct: a word at a time */
+        st->CR = DMA_SxCR_DIR_0 | DMA_SxCR_CIRC | DMA_SxCR_MINC | DMA_SxCR_PSIZE_1 | DMA_SxCR_MSIZE_1
+               | DMA_SxCR_PL_1 | DMA_SxCR_HTIE | DMA_SxCR_TCIE | DMA_SxCR_TEIE;
+        s->busy = 1;
+        st->CR |= DMA_SxCR_EN;
+        tm->DIER |= TIM_DIER_UDE;
+        tm->CR1 |= TIM_CR1_CEN;
+    }
+    uint64_t bits = len ? (uint64_t)len * 8 + 2 * half + 2 + pad : 0;
+    uint32_t limit_ms = (uint32_t)(bits * s->bit_ns / 1000000u) + 20, t0 = HAL_GetTick();
+    while (s->busy == 1) {
+        IRQ_WAIT(w);
+        if (s->busy != 1) break;
+        if (HAL_GetTick() - t0 > limit_ms) {             /* no DMA (the emulator has none) */
+            HAL_GUARD();
+            leds_stop(n);
+            ok = 0;
+            break;
+        }
+        irq_sleep(&w);
+    }
+    if (ok && len) {                         /* the update event that ends the last bit */
+        TIM_TypeDef *tm = k_tim[s->p->tim];
+        uint32_t t1 = HAL_GetTick();
+        while (!(tm->SR & TIM_SR_UIF) && HAL_GetTick() - t1 < 3) {}
+    }
+    {
+        HAL_GUARD();
+        if (s->late) ok = 0;
+        s->ready_us = now_us() + s->reset_us + 1;
+        s->busy = 0;
+    }
+    return ok;
+}
+
+uint8_t mg_leds_show(int32_t strip) {
+    strip_t *s = strip_at(strip);
+    return s ? leds_send(strip, s->buf, 3u * (uint32_t)s->count) : 0;
+}
+
+uint8_t mg_leds_write(int32_t strip, mg_sl_u8 data) {
+    if (data.len < 0 || data.len > 0x0FFFFFFF) return 0;
+    return leds_send(strip, data.data, (uint32_t)data.len);
+}
+
+uint8_t mg_leds_timing(int32_t strip, int32_t t0h_ns, int32_t t1h_ns, int32_t bit_ns, int32_t reset_us) {
+    HAL_GUARD();
+    strip_t *s = strip_at(strip);
+    if (!s || s->busy || !leds_times_ok(t0h_ns, t1h_ns, bit_ns, reset_us)) return 0;
+    strip_t try = *s;
+    if (!leds_fit(&try, t0h_ns, t1h_ns, bit_ns)) return 0;
+    s->psc = try.psc; s->arr1 = try.arr1; s->t0 = try.t0; s->t1 = try.t1; s->bit_ns = try.bit_ns;
+    s->reset_us = reset_us;
+    leds_tim_setup(s);
+    return 1;
+}
+
+void mg_leds_close(int32_t strip) {
+    HAL_GUARD();
+    if (strip_at(strip) && !s_strip[strip].busy) strip_free(strip);
+}
+
+void mg_rgb_init(int32_t pin) {
+    if (s_rgb >= 0) mg_leds_close(s_rgb);
+    s_rgb = mg_leds_open(pin, 1);
+}
+
+void mg_rgb(int32_t r, int32_t g, int32_t b) {
+    if (s_rgb < 0) return;
+    mg_leds_set(s_rgb, 0, r, g, b);
+    mg_leds_show(s_rgb);
+}
+
 /* ---- pins in alternate-function mode, for UART, I2C and SPI ------------- */
 typedef struct { uint8_t pin, unit, af; } af_pin_t;     /* unit: index into the peripheral table */
 

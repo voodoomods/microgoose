@@ -35,7 +35,7 @@ void mg_pin_input(int32_t pin, int32_t pull);   /* pull: 0 none, 1 up, 2 down */
 void mg_pin_write(int32_t pin, int32_t level);
 int32_t mg_pin_read(int32_t pin);
 
-void mg_rgb_init(int32_t pin);                  /* WS2812 on the dev board */
+void mg_rgb_init(int32_t pin);                  /* one WS2812: a strip of one */
 void mg_rgb(int32_t r, int32_t g, int32_t b);
 
 /* A Goose u16[:] or u8[:] as it crosses to C: Goose's own sl_u16 or sl_u8, packed like all
@@ -44,6 +44,13 @@ void mg_rgb(int32_t r, int32_t g, int32_t b);
 typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u16;
 typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u8;
 #pragma pack(pop)
+
+int32_t mg_leds_open(int32_t pin, int32_t count);    /* returns the strip, or -1 */
+uint8_t mg_leds_set(int32_t strip, int32_t i, int32_t r, int32_t g, int32_t b);
+uint8_t mg_leds_show(int32_t strip);
+uint8_t mg_leds_write(int32_t strip, mg_sl_u8 data);
+uint8_t mg_leds_timing(int32_t strip, int32_t t0h_ns, int32_t t1h_ns, int32_t bit_ns, int32_t reset_us);
+void mg_leds_close(int32_t strip);
 
 int32_t mg_adc_read_mv(int32_t pin);            /* one-shot, calibrated millivolts; -1: no ADC */
 int32_t mg_adc_read_raw(int32_t pin);           /* 0 .. 2^mg_adc_bits() - 1 */
