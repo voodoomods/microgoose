@@ -3,7 +3,7 @@ description: >-
   Answers about MicroGoose: what Goose is, which microcontrollers it runs
   on, how it compares with C, Rust, TinyGo and MicroPython, memory use,
   production readiness, licensing, and emulation without a board.
-seo_title: "MicroGoose FAQ: Goose on ESP32 and STM32 microcontrollers"
+seo_title: "MicroGoose FAQ: Goose on ESP32, STM32 and Raspberry Pi Pico 2 W"
 ---
 
 # Frequently asked questions
@@ -35,7 +35,8 @@ feasible.
 ## Do I need a board to try it?
 
 No. `microgoose run main.goose --target esp32 --emulate` runs the same
-firmware image in Espressif's QEMU, and `--target h7 --emulate` in Renode.
+firmware image in Espressif's QEMU, `--target h7 --emulate` in Renode, and
+`--target pico2w --emulate` in picoem.
 Each is a separate install, and each has programs it can't run:
 [Boards](boards.md#no-board-emulators) lists them. `microgoose velxio`
 builds for the [Velxio](boards.md#in-a-browser-velxio) browser simulator,

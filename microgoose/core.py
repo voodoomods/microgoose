@@ -77,10 +77,12 @@ TARGETS = {
            "about": "STM32H743, FreeRTOS, RTT console over ST-Link, MPU guards",
            "emulator": {"tool": "renode", "platform": "platforms/cpus/stm32h743.repl",
                         "rtt": 0x20000000}},
-    # Early: no threads, WiFi or data-stack guards yet (ports/rp2350/src/mg_rp2350.c).
     "pico2w": {"project": WS / "ports/rp2350", "env": "pico2w", "console": "usb",
                "about": "Raspberry Pi Pico 2 W (RP2350), FreeRTOS, USB console: early, "
-                        "no WiFi yet"},
+                        "no WiFi yet",
+               # picoem has no USB device, so --emulate builds the pico2w_uart
+               # env: the console on UART0 (ports/rp2350/platformio.ini)
+               "emulator": {"tool": "picoem", "env": "pico2w_uart"}},
 }
 
 # How to find each emulator: an environment variable, else this name on PATH.
@@ -90,6 +92,9 @@ EMULATORS = {
     "qemu": {"var": "MG_QEMU", "exe": "qemu-system-xtensa",
              "get": "Espressif's QEMU fork, https://github.com/espressif/qemu/releases "
                     "(qemu-xtensa-softmmu)"},
+    "picoem": {"var": "MG_PICOEM", "exe": "mg-picoem",
+               "get": "picoem's source: `python ports/rp2350/picoem/build.py DIR` in the "
+                      "workspace builds it (needs git and Rust)"},
 }
 FW = TARGETS["s3"]["project"]
 
@@ -1198,14 +1203,23 @@ def _config_newer_than_build(target: str) -> bool:
     return any(f.stat().st_mtime > built for f in inputs)
 
 
-def pio(target: str, *args, capture: bool = False, env: dict | None = None):
+def pio_env(target: str, emulate: bool = False) -> str:
+    """The PlatformIO environment a build for `target` uses: the emulator's
+    own when it needs one (the Pico 2 W's, with its console on a UART)."""
+    if emulate:
+        return TARGETS[target].get("emulator", {}).get("env", TARGETS[target]["env"])
+    return TARGETS[target]["env"]
+
+
+def pio(target: str, *args, capture: bool = False, env: dict | None = None,
+        emulate: bool = False):
     if _config_newer_than_build(target):
         print(f"[mg] the {target} build configuration changed; rebuilding from clean", flush=True)
         shutil.rmtree(TARGETS[target]["project"] / ".pio/build" / TARGETS[target]["env"])
         sdk = TARGETS[target]["project"] / f"sdkconfig.{TARGETS[target]['env']}"
         sdk.unlink(missing_ok=True)   # generated; regenerated from sdkconfig.defaults*
     cmd = [sys.executable, "-m", "platformio", "run", "-d", TARGETS[target]["project"],
-           "-e", TARGETS[target]["env"], *args]
+           "-e", pio_env(target, emulate), *args]
     if env:
         env = {**os.environ, **env}
     if capture:
@@ -1214,8 +1228,8 @@ def pio(target: str, *args, capture: bool = False, env: dict | None = None):
     return run(cmd, env=env)
 
 
-def elf(target: str) -> Path:
-    return TARGETS[target]["project"] / ".pio/build" / TARGETS[target]["env"] / "firmware.elf"
+def elf(target: str, emulate: bool = False) -> Path:
+    return TARGETS[target]["project"] / ".pio/build" / pio_env(target, emulate) / "firmware.elf"
 
 
 # ---------------------------------------------------------------------------
@@ -1747,6 +1761,19 @@ def _qemu_cmd(target, spec, exe, work, log) -> list:
             "-serial", f"file:{log.name}"]
 
 
+def _picoem_cmd(target, spec, exe, work, log) -> list:
+    """mg-picoem (ports/rp2350/picoem): boot the flash image in picoem's
+    RP2350; UART0 goes to the console file. Paths are relative to `work`,
+    as for QEMU, so a launcher that runs it in a container can mount `work`."""
+    image = work / f"{target}.flash.bin"
+    image.write_bytes(elf(target, emulate=True).with_name("firmware.bin").read_bytes())
+    # mg stops it at the end mark; its own limit only catches one left running
+    return [str(exe), image.name, "--console", log.name, "--seconds", "3600"]
+
+
+EMULATOR_CMDS = {"renode": _renode_cmd, "qemu": _qemu_cmd, "picoem": _picoem_cmd}
+
+
 def emulator_for(target) -> tuple[dict, Path]:
     """The target's emulator and its executable, or an exit that says what
     is missing. `run --emulate` asks before it builds."""
@@ -1764,13 +1791,14 @@ def emulate(target, seconds, until_end, echo):
     not cycle-accurate: output matches the board, timings don't."""
     spec, exe = emulator_for(target)
     tool = spec["tool"]
-    if not elf(target).exists():
-        sys.exit(f"no firmware at {elf(target)}: build for --target {target} first")
+    if not elf(target, emulate=True).exists():
+        sys.exit(f"no firmware at {elf(target, emulate=True)}: build it with "
+                 f"`run --target {target} --emulate` first")
     work = WS / "build/emulate"
     work.mkdir(parents=True, exist_ok=True)
     log, tool_log = work / f"{target}.console.txt", work / f"{target}.{tool}.txt"
     log.unlink(missing_ok=True)
-    cmd = (_renode_cmd if tool == "renode" else _qemu_cmd)(target, spec, exe, work, log)
+    cmd = EMULATOR_CMDS[tool](target, spec, exe, work, log)
     with open(tool_log, "wb") as out:
         p = subprocess.Popen(cmd, cwd=work, stdout=out, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL)

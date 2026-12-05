@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 VoodooMods
+#
+# mg-picoem: runs a pico2w_uart firmware image in picoem's RP2350 model and
+# copies what it sends on UART0 to a file or stdout. Built by build.py, which
+# puts picoem (pinned, patched) next to this folder as ../picoem.
+[package]
+name = "mg-picoem"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+rp2350-emu = { path = "../picoem/crates/rp2350-emu" }
+# picoem logs through tracing; its binaries cap the level, and so does this one
+tracing = { version = "0.1", features = ["release_max_level_off"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
+# Not part of picoem's workspace, nor of any folder above.
+[workspace]

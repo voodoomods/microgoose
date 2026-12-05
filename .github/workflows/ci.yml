@@ -115,10 +115,14 @@ jobs:
 
   emulate:
     # Each target's firmware, unchanged, in an emulator of its chip: Renode
-    # for the STM32H743, Espressif's QEMU for the ESP32s. Every stock sample
-    # the board runs must print what it prints on a PC, and a data stack
-    # overflow must hit the hardware guard (MPU region or watchpoint), not
-    # just the canary. Not a timing test.
+    # for the STM32H743, Espressif's QEMU for the ESP32s. The Pico 2 W runs in
+    # picoem (built from source, patched: ports/rp2350/picoem), as its
+    # pico2w_uart build: the console on UART0 and libgcc's doubles. Every
+    # stock sample the board runs must print what it prints on a PC, and a
+    # data stack overflow must hit the hardware guard (MPU region or
+    # watchpoint), not just the canary. picoem doesn't enforce the MPU, so
+    # there an overflow runs on until it leaves RAM: not checked. Not a
+    # timing test.
     name: emulate (${{ matrix.target }}, ${{ matrix.tool }})
     runs-on: ubuntu-24.04
     strategy:
@@ -128,6 +132,8 @@ jobs:
           - {target: h7, tool: renode}
           - {target: s3, tool: qemu}
           - {target: esp32, tool: qemu}
+          # 23_mandelbrot_threads's doubles take ~4 minutes there
+          - {target: pico2w, tool: picoem, seconds: 600}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -138,6 +144,8 @@ jobs:
         uses: ./.github/actions/setup-renode
       - if: matrix.tool == 'qemu'
         uses: ./.github/actions/setup-qemu
+      - if: matrix.tool == 'picoem'
+        uses: ./.github/actions/setup-picoem
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.platformio
@@ -152,8 +160,9 @@ jobs:
           path: ~/.cache/pio-build
           key: pio-build-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('.github/workflows/ci.yml', 'firmware/platformio.ini', 'firmware/CMakeLists.txt', 'firmware/src/CMakeLists.txt', 'firmware/sdkconfig.defaults*', 'components/microgoose/CMakeLists.txt', 'components/microgoose/Kconfig', 'components/microgoose/idf_component.yml') }}
       - name: Stock samples, diffed against the PC
-        run: python tests/conformance.py --target ${{ matrix.target }} --emulate --seconds 300
+        run: python tests/conformance.py --target ${{ matrix.target }} --emulate --seconds ${{ matrix.seconds || 300 }}
       - name: The hardware guard catches a data stack overflow
+        if: matrix.tool != 'picoem'
         run: |
           set -euo pipefail
           python -m microgoose run examples/overflow.goose --target ${{ matrix.target }} --emulate --seconds 120 | tee overflow.txt
@@ -164,7 +173,7 @@ jobs:
       # core.py): with blank ones, an S3 program that calls into
       # `import mcu;` stops at boot.
       - name: An example that uses `import mcu;` and doesn't wait (threads)
-        if: matrix.target == 'h7' || matrix.target == 's3'
+        if: matrix.target != 'esp32'
         run: |
           set -euo pipefail
           python -m microgoose new threads --example threads

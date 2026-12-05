@@ -2,9 +2,9 @@
 description: >-
   Boards MicroGoose supports: ESP32-S3, ESP32 WROOM-32 and WROVER-E on ESP-
   IDF, STM32H743 on FreeRTOS, and an early Raspberry Pi Pico 2 W port.
-  Memory, consoles, overflow guards, QEMU and Renode emulation, Velxio, and
+  Memory, consoles, overflow guards, QEMU, Renode and picoem emulation, Velxio, and
   adding a board.
-seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
+seo_title: "Boards: ESP32-S3, ESP32, STM32H743 and Pico 2 W | MicroGoose"
 ---
 
 # Boards
@@ -86,7 +86,8 @@ seo_title: "Boards: ESP32-S3, ESP32 and STM32H743 | MicroGoose"
 
 An early port. It runs the Goose samples that fit its RAM, threads
 included, and the [hardware API](hardware-api.md) except the DAC and CAN,
-which the RP2350 doesn't have. It has no WiFi yet, and no emulator.
+which the RP2350 doesn't have. It has no WiFi yet. `--emulate` runs it
+in picoem (see [emulators](#no-board-emulators)).
 
 - **Project:** `ports/rp2350/`, env `pico2w`. The Pico SDK 2.3.1 and
   FreeRTOS through a community PlatformIO platform
@@ -120,8 +121,7 @@ which the RP2350 doesn't have. It has no WiFi yet, and no emulator.
   chip. The [hardware API](hardware-api.md) lists which pins each
   peripheral takes.
 - **Not available yet:** WiFi and `import net;`, the green LED (it's on the
-  WiFi chip), the second core, and `--emulate` (neither QEMU nor Renode
-  models the RP2350).
+  WiFi chip), and the second core.
 
 ## No board: emulators
 
@@ -140,6 +140,7 @@ builds, and says where to get it if it isn't there.
 | `s3` | [Espressif's QEMU](https://github.com/espressif/qemu/releases) (`qemu-xtensa-softmmu`) | the N16R8: 16 MB flash, 8 MB octal PSRAM | `MG_QEMU` to `qemu-system-xtensa` |
 | `esp32` | Espressif's QEMU, as above | the WROOM-32: 4 MB flash, no PSRAM | `MG_QEMU` |
 | `h7` | [Renode](https://renode.io) 1.17.1 or later | the STM32H743 | `MG_RENODE` to `renode` |
+| `pico2w` | [picoem](https://github.com/0x4d44/picoem), patched, through `mg-picoem` | the RP2350, with the console on UART0 | `MG_PICOEM` to `mg-picoem`, which `python ports/rp2350/picoem/build.py DIR` builds from source (needs git and Rust 1.85 or later) |
 
 - **ESP32s:** MicroGoose writes the whole flash chip (bootloader, partition
   table, app), as flashing would, to `build/emulate/<target>.flash.bin`,
@@ -148,11 +149,28 @@ builds, and says where to get it if it isn't there.
 - **H7:** on a board, OpenOCD reads the RTT console over the ST-Link. In
   Renode, `ports/stm32h7/renode/mg_rtt.py` does the same job with a
   watchpoint on the buffer's write offset.
+- **Pico 2 W:** picoem has no releases and models no USB device, so
+  MicroGoose carries a small runner for it, `mg-picoem`, and a patch to
+  picoem (`ports/rp2350/picoem/`, whose README lists what the patch
+  changes). `--emulate` builds the `pico2w_uart` env instead of `pico2w`:
+  the same program and port with the console on UART0, and doubles done by
+  libgcc instead of the SDK's routines on the RP2350's double coprocessor,
+  which picoem doesn't model as the chip runs it. The runner starts core 0
+  at the image's vector table, past the bootrom; core 1 waits in the
+  bootrom, as the port uses one core. Of the stock samples, the 22 the board
+  runs pass there, threads included, and 02_memory, 21_raytrace and
+  22_image_filters skip it, as on the board, for needing more than its
+  520 KB of RAM. 23_mandelbrot_threads takes about 4 minutes there, for its
+  doubles. The `threads` example and the starter program of `microgoose
+  new` run to their end.
 - **What it shows:** output. Every stock sample a board runs prints the same
   bytes in its emulator as on the board and the PC. A data stack overflow
   hits the hardware guard: a watchpoint on the ESP32s, an MPU region on the
-  H7. CI runs both on every pull request, for all three targets.
-- **What it doesn't:** timing. Neither emulator is cycle-accurate, so
+  H7. picoem doesn't enforce the MPU, so on `pico2w` an overflow isn't
+  stopped at the stack's end: it runs on until it leaves RAM. CI runs the
+  samples on every pull request, for all four targets, and the overflow on
+  all but `pico2w`.
+- **What it doesn't:** timing. None of the emulators is cycle-accurate, so
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
   net;`), GPIO, the RGB LED, the ADC, the DAC or the temperature sensor.

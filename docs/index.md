@@ -1,9 +1,9 @@
 ---
 description: >-
   MicroGoose compiles unmodified Goose programs into native firmware for
-  ESP32, ESP32-S3 and STM32H7 microcontrollers: C-level float speed,
-  hardware-guarded memory, FreeRTOS threads, WiFi, MQTT, CAN and signed OTA
-  updates. Open source, Apache-2.0.
+  ESP32, ESP32-S3, STM32H7 and Raspberry Pi Pico 2 W microcontrollers:
+  C-level float speed, hardware-guarded memory, FreeRTOS threads, WiFi,
+  MQTT, CAN and signed OTA updates. Open source, Apache-2.0.
 title: MicroGoose
 hide:
   - navigation
@@ -16,7 +16,7 @@ hide:
 
 <h1>MicroGoose: the Goose language on microcontrollers</h1>
 
-<p class="mg-hero__lead">Write firmware in the <a href="https://github.com/aardappel/goose">Goose programming language</a>. MicroGoose compiles unmodified Goose into native firmware for <strong>ESP32</strong>, <strong>ESP32-S3</strong> and <strong>STM32H7</strong> microcontrollers, with memory sized at build time, hardware-guarded data stacks, FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.</p>
+<p class="mg-hero__lead">Write firmware in the <a href="https://github.com/aardappel/goose">Goose programming language</a>. MicroGoose compiles unmodified Goose into native firmware for <strong>ESP32</strong>, <strong>ESP32-S3</strong>, <strong>STM32H7</strong> and <strong>Raspberry Pi Pico 2 W</strong> microcontrollers, with memory sized at build time, hardware-guarded data stacks, FreeRTOS threads, WiFi, MQTT, CAN and signed over-the-air updates.</p>
 
 [Get started](getting-started.md){ .md-button .md-button--primary }
 [Tutorials](tutorials/index.md){ .md-button }
@@ -127,7 +127,7 @@ microgoose velxio lights/main.goose        # writes the firmware and circuit Vel
     ---
 
     CI builds every target, runs Goose's own samples on emulated chips
-    (QEMU and Renode), diffs them byte for byte against the PC, and checks
+    (QEMU, Renode and picoem), diffs them byte for byte against the PC, and checks
     the hardware overflow guards. [Contributing](contributing.md#what-ci-checks)
 
 </div>
@@ -198,8 +198,8 @@ log what each change gained and cost, and the
   boards, interrupts, UART, I2C and SPI, with output you can diff in CI.
 - **Firmware for teams that want a higher-level language** without a
   garbage collector or an interpreter on the chip.
-- **Evaluation without hardware**: the same firmware image runs in QEMU or
-  Renode, and in the [Velxio](boards.md#in-a-browser-velxio) browser
+- **Evaluation without hardware**: the same firmware image runs in QEMU,
+  Renode or picoem, and in the [Velxio](boards.md#in-a-browser-velxio) browser
   simulator with LEDs, buttons and servos.
 
 ## Status

@@ -1,9 +1,9 @@
 ---
 description: >-
   Install MicroGoose with pip, then build, flash and run your first Goose
-  program on an ESP32, ESP32-S3 or STM32H743, or in an emulator. Commands,
-  options, files and data stack sizing.
-seo_title: "Getting started: Goose on ESP32 and STM32H7 | MicroGoose"
+  program on an ESP32, ESP32-S3, STM32H743 or Raspberry Pi Pico 2 W, or in
+  an emulator. Commands, options, files and data stack sizing.
+seo_title: "Getting started: Goose on ESP32, STM32H7 and Pico 2 W | MicroGoose"
 ---
 
 # Getting started
@@ -83,6 +83,7 @@ microgoose new hello                 # writes hello/main.goose
 microgoose run hello/main.goose                  # ESP32-S3 (default target)
 microgoose run hello/main.goose --target esp32   # WROOM-32 / WROVER-E
 microgoose run hello/main.goose --target h7      # STM32H743 over ST-Link
+microgoose run hello/main.goose --target pico2w  # Raspberry Pi Pico 2 W over USB
 ```
 
 `run` compiles, builds the firmware, flashes it, then shows the board's
@@ -137,7 +138,7 @@ LEDs and a button, then a knob, a dimmer and a servo.
 
 | Option | Meaning |
 |---|---|
-| `--target s3\|esp32\|h7` | which board (`MG_TARGET` sets the default) |
+| `--target s3\|esp32\|h7\|pico2w` | which board (`MG_TARGET` sets the default) |
 | `--port COM7` | the ESP32 board's serial port, when MicroGoose finds none or several (see [Choosing the serial port](#choosing-the-serial-port)) |
 | `--reserve 16K` | bytes per data stack (see [How it works](how-it-works.md#data-stacks)) |
 | `--worker-reserve 4K` | bytes per data stack of a `thread_spawn` worker; without it, a worker's take `--reserve` too (see [Sizing data stacks](#sizing-data-stacks)) |
@@ -152,7 +153,7 @@ LEDs and a button, then a knob, a dimmer and a servo.
 | `--ota` | build, flash or monitor over WiFi instead of USB (see [Updates over WiFi](networking.md#updates-over-wifi)) |
 | `--host ADDR` | with `--ota`: the board's name or address, instead of `NAME.local` |
 | `--seconds N` | how long `run` and `monitor` wait for output |
-| `--emulate` | `run` in [an emulator](boards.md#no-board-emulators) of the chip instead of on a board: QEMU for `s3` and `esp32`, Renode for `h7` |
+| `--emulate` | `run` in [an emulator](boards.md#no-board-emulators) of the chip instead of on a board: QEMU for `s3` and `esp32`, Renode for `h7`, picoem for `pico2w` |
 
 ## Files and stdin
 

@@ -5,8 +5,8 @@
 <rect class="b" x="1" y="10" width="148" height="84" rx="6"/><text class="n" x="75" y="40">main.goose</text><text class="d" x="75" y="61">your program, with</text><text class="d" x="75" y="77">import mcu;</text>
 <rect class="b" x="183" y="10" width="148" height="84" rx="6"/><text class="n" x="257" y="40">Goose compiler</text><text class="d" x="257" y="61">official release,</text><text class="d" x="257" y="77">writes one C file</text>
 <rect class="h" x="365" y="10" width="148" height="84" rx="6"/><text class="n" x="439" y="40">MicroGoose</text><text class="d" x="439" y="61">sizes data stacks,</text><text class="d" x="439" y="77">adds the board port</text>
-<rect class="b" x="547" y="10" width="148" height="84" rx="6"/><text class="n" x="621" y="40">Board toolchain</text><text class="d" x="621" y="61">ESP-IDF, or STM32Cube</text><text class="d" x="621" y="77">with FreeRTOS</text>
-<rect class="b" x="729" y="10" width="148" height="84" rx="6"/><text class="n" x="803" y="40">Firmware</text><text class="d" x="803" y="61">for the ESP32s</text><text class="d" x="803" y="77">or the STM32H7</text>
+<rect class="b" x="547" y="10" width="148" height="84" rx="6"/><text class="n" x="621" y="40">Board toolchain</text><text class="d" x="621" y="61">ESP-IDF, STM32Cube</text><text class="d" x="621" y="77">or the Pico SDK</text>
+<rect class="b" x="729" y="10" width="148" height="84" rx="6"/><text class="n" x="803" y="40">Firmware</text><text class="d" x="803" y="61">for the ESP32s, the</text><text class="d" x="803" y="77">STM32H7 or the Pico</text>
 <path class="a" d="M150 52H181"/><path class="a" d="M332 52H363"/><path class="a" d="M514 52H545"/><path class="a" d="M696 52H727"/>
 <path class="a" d="M803 95V120H439V146" marker-end="url(#mgd-arrow)"/><path class="a" d="M621 120V146"/><path class="a" d="M803 120V146"/>
 <rect class="p" x="364" y="148" width="150" height="36" rx="18"/><text x="439" y="171">a board, over USB</text>

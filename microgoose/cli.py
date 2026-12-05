@@ -162,7 +162,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name in ("run", "monitor"):
             p.add_argument("--seconds", type=float, default=30, help="how long to show output")
             p.add_argument("--emulate", action="store_true",
-                           help="run the firmware in an emulator (QEMU or Renode) instead of on a board")
+                           help="run the firmware in an emulator (QEMU, Renode or picoem) "
+                                "instead of on a board")
         p.add_argument("--ota", action="store_true",
                        help="over WiFi instead of USB, to a board running a networked program "
                             "(see Networking in the docs)")
@@ -283,7 +284,7 @@ def main(argv=None) -> None:
                   worker_reserve=core.parse_size(a.worker_reserve) if a.worker_reserve else 0,
                   worker_stack=core.parse_size(a.worker_stack) if a.worker_stack else 0,
                   stack_report=a.stack_report)
-        core.pio(a.target)
+        core.pio(a.target, emulate=getattr(a, "emulate", False))
     if a.cmd == "build":
         return
     if a.ota:

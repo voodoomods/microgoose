@@ -1,0 +1,574 @@
+diff --git a/crates/rp2350-emu/src/bus/mod.rs b/crates/rp2350-emu/src/bus/mod.rs
+index 1fb8caf..16b1a87 100644
+--- a/crates/rp2350-emu/src/bus/mod.rs
++++ b/crates/rp2350-emu/src/bus/mod.rs
+@@ -301,6 +301,8 @@ pub struct Bus {
+     /// `Bus` per HLD `2026.04.15 - HLD - RP2040 Peripheral Coverage V7.md`
+     /// §5.1; this map is the catch-all for the rest.
+     pub(crate) peripheral_regs: HashMap<u32, u32>,
++    /// BOOTRAM's eight boot locks: bit n set while lock n is free.
++    pub(crate) bootlock_free: u8,
+     /// Cross-core atomics (halted/WFE/event_flag/irq_pending/RCP/bus_fault).
+     /// Shared via `Arc` with the two `CortexM33` cores — Phase 3 Stage 1
+     /// (LLD V7 §2). In the single-threaded path, Bus is the sole owner
+@@ -597,6 +599,7 @@ impl Bus {
+             last_access_cycles: 0,
+             extra_wait_states: 0,
+             peripheral_regs: HashMap::new(),
++            bootlock_free: 0xFF,
+             resets_state: RESETS_POST_BOOTROM,
+             ticks: TicksRegs::post_bootrom(),
+             timer0: TimerRegs::new(IRQ_TIMER0_IRQ_0),
+@@ -3041,6 +3044,9 @@ impl Bus {
+                         0x4005_0000 => self.pll_sys_read(offset),
+                         0x4005_8000 => self.pll_usb_read(offset),
+                         0x400D_0000 => self.qmi_read(offset),
++                        BOOTRAM_BASE if (BOOTLOCK_STAT..=BOOTLOCK7).contains(&offset) => {
++                            self.bootlock_read(offset)
++                        }
+                         TIMER0_BASE => self.timer0.read32(offset),
+                         TIMER1_BASE => self.timer1.read32(offset),
+                         TICKS_BASE => self.ticks.read32(offset),
+@@ -3177,6 +3183,9 @@ impl Bus {
+                     match base {
+                         0x4002_0000 => self.resets_write(offset, val, alias),
+                         0x400D_0000 => self.qmi_write(offset, val),
++                        BOOTRAM_BASE if (BOOTLOCK0..=BOOTLOCK7).contains(&offset) => {
++                            self.bootlock_free |= 1 << ((offset - BOOTLOCK0) / 4);
++                        }
+                         0x4001_0000 => self.clocks_write(offset, val, alias),
+                         0x4005_0000 => self.pll_sys_write(offset, val, alias),
+                         0x4005_8000 => self.pll_usb_write(offset, val, alias),
+@@ -3834,3 +3843,27 @@ mod bus_observability {
+         assert!(!bus.watchdog_reset_requested());
+     }
+ }
++
++/// BOOTRAM (0x400E_0000): the boot locks the bootrom and the SDK share.
++const BOOTRAM_BASE: u32 = 0x400E_0000;
++const BOOTLOCK_STAT: u32 = 0x808;
++const BOOTLOCK0: u32 = 0x80C;
++const BOOTLOCK7: u32 = 0x828;
++
++impl Bus {
++    /// BOOTLOCK_STAT reads which locks are free (1 = free). Reading
++    /// BOOTLOCKn claims lock n: nonzero if it was free, 0 if it was held.
++    /// Writing BOOTLOCKn releases it.
++    fn bootlock_read(&mut self, offset: u32) -> u32 {
++        if offset == BOOTLOCK_STAT {
++            return self.bootlock_free as u32;
++        }
++        let bit = 1u8 << ((offset - BOOTLOCK0) / 4);
++        if self.bootlock_free & bit != 0 {
++            self.bootlock_free &= !bit;
++            bit as u32
++        } else {
++            0
++        }
++    }
++}
+diff --git a/crates/rp2350-emu/src/bus/ppb.rs b/crates/rp2350-emu/src/bus/ppb.rs
+index b3dc7c8..4065ecd 100644
+--- a/crates/rp2350-emu/src/bus/ppb.rs
++++ b/crates/rp2350-emu/src/bus/ppb.rs
+@@ -34,11 +34,12 @@ const ICSR_PENDSVCLR: u32 = 1 << 27;
+ pub(crate) const ICSR_PENDSTSET: u32 = 1 << 26;
+ const ICSR_PENDSTCLR: u32 = 1 << 25;
+ 
+-/// M33 implements 3 bits of priority — bits [7:5] of each priority
+-/// byte. 8 architectural levels; the remaining bits are RES0 and read
+-/// back as zero. Used for both system-handler priority bytes (SHPR) and
+-/// external-IRQ priority bytes (IPR).
+-pub(crate) const NVIC_PRIORITY_MASK: u8 = 0xE0;
++/// The RP2350's M33s implement 4 bits of priority — bits [7:4] of each
++/// priority byte (`__NVIC_PRIO_BITS 4` in the Pico SDK's RP2350.h). 16
++/// levels; the remaining bits are RES0 and read back as zero. Used for
++/// both system-handler priority bytes (SHPR) and external-IRQ priority
++/// bytes (IPR).
++pub(crate) const NVIC_PRIORITY_MASK: u8 = 0xF0;
+ 
+ /// Number of 32-bit IRQ-bit words needed to cover 52 IRQ inputs.
+ /// `ceil(52/32) = 2` — matches RP2350 datasheet §3.2 which reserves
+@@ -227,7 +228,7 @@ impl Ppb {
+     fn unpack_shpr(&mut self, start: usize, val: u32) {
+         let bytes = val.to_le_bytes();
+         for i in 0..4 {
+-            self.shpr[start + i] = bytes[i] & 0xE0;
++            self.shpr[start + i] = bytes[i] & NVIC_PRIORITY_MASK;
+         }
+     }
+ 
+@@ -452,8 +453,8 @@ impl Ppb {
+             addr if (0xE400..=0xE430).contains(&addr) && (addr & 0x3) == 0 => {
+                 let idx = (((addr & 0xFFFF) - 0xE400) / 4) as usize;
+                 if idx < NVIC_IPR_WORDS {
+-                    // Mask every lane to 0xE0 — M33 implements 3 priority
+-                    // bits per byte (bits [4:0] are RES0).
++                    // Mask every lane to 0xF0 — the RP2350 implements 4
++                    // priority bits per byte (bits [3:0] are RES0).
+                     let lane_mask = u32::from_le_bytes([
+                         NVIC_PRIORITY_MASK,
+                         NVIC_PRIORITY_MASK,
+@@ -608,7 +609,7 @@ impl Ppb {
+     ///
+     /// Returns `i16`:
+     /// * Reset / NMI / HardFault have fixed architectural priorities.
+-    /// * System exceptions 4..=15 read `SHPR[exc_num-4] & 0xE0`.
++    /// * System exceptions 4..=15 read `SHPR[exc_num-4] & 0xF0`.
+     /// * External IRQs (exc_num ≥ 16) read the corresponding IPR byte.
+     ///   `exc_num - 16` is the NVIC input line; `lane = (exc_num-16) & 3`
+     ///   picks the byte within the word and the word is `ipr[(exc_num-16)/4]`.
+@@ -1098,14 +1099,14 @@ mod tests {
+     fn test_nvic_ipr_priority_byte_masking() {
+         let mut ppb = Ppb::default();
+         // Write IPR0 with four byte lanes: 0xFF, 0x80, 0x40, 0x20.
+-        // M33 priority mask is 0xE0 → lanes become 0xE0, 0x80, 0x40, 0x20.
++        // Priority mask is 0xF0 → lanes become 0xF0, 0x80, 0x40, 0x20.
+         let val = u32::from_le_bytes([0xFF, 0x80, 0x40, 0x20]);
+         ppb.write32(NVIC_IPR0, val);
+         let read = ppb.read32(NVIC_IPR0);
+         assert_eq!(
+             read,
+-            u32::from_le_bytes([0xE0, 0x80, 0x40, 0x20]),
+-            "IPR bytes must be masked to 0xE0"
++            u32::from_le_bytes([0xF0, 0x80, 0x40, 0x20]),
++            "IPR bytes must be masked to 0xF0"
+         );
+     }
+ 
+diff --git a/crates/rp2350-emu/src/core/exceptions.rs b/crates/rp2350-emu/src/core/exceptions.rs
+index e988766..e5c6d49 100644
+--- a/crates/rp2350-emu/src/core/exceptions.rs
++++ b/crates/rp2350-emu/src/core/exceptions.rs
+@@ -538,11 +538,11 @@ impl CortexM33 {
+         // BASEPRI: when non-zero, masks pending IRQs whose priority
+         // value is >= BASEPRI. Folding as `prio = min(prio, basepri)`
+         // preserves the ordering PendingPrio < ExecPrio ⇒ preempt.
+-        // BASEPRI is byte-wide; pre-mask to 0xE0 so callers who write
++        // BASEPRI is byte-wide; pre-mask to the implemented bits so callers who write
+         // an unmasked byte observe the architectural fold.
+         let basepri = (self.regs.basepri & 0xFF) as u8;
+         if basepri != 0 {
+-            let bp = (basepri & 0xE0) as i16;
++            let bp = (basepri & crate::bus::ppb::NVIC_PRIORITY_MASK) as i16;
+             if bp < prio {
+                 prio = bp;
+             }
+diff --git a/crates/rp2350-emu/src/core/execute.rs b/crates/rp2350-emu/src/core/execute.rs
+index 85dc6ea..f4f2fa2 100644
+--- a/crates/rp2350-emu/src/core/execute.rs
++++ b/crates/rp2350-emu/src/core/execute.rs
+@@ -785,8 +785,9 @@ impl CortexM33 {
+             0b0110 => {
+                 // CPS: CPSIE/CPSID — affects PRIMASK/FAULTMASK
+                 let im = ((opcode >> 4) & 1) as u32;
+-                let affect_i = opcode & (1 << 0) != 0; // bit 0 = I (PRIMASK)
+-                let affect_f = opcode & (1 << 1) != 0; // bit 1 = F (FAULTMASK)
++                // CPS T1: 1011 0110 011 im 0 0 I F (`cpsid i` is 0xB672)
++                let affect_i = opcode & (1 << 1) != 0; // bit 1 = I (PRIMASK)
++                let affect_f = opcode & (1 << 0) != 0; // bit 0 = F (FAULTMASK)
+                 if affect_i {
+                     self.regs.primask = im;
+                 }
+diff --git a/crates/rp2350-emu/src/core/execute_fpu.rs b/crates/rp2350-emu/src/core/execute_fpu.rs
+index ac33e1a..86f58d6 100644
+--- a/crates/rp2350-emu/src/core/execute_fpu.rs
++++ b/crates/rp2350-emu/src/core/execute_fpu.rs
+@@ -564,8 +564,12 @@ impl CortexM33 {
+     /// coproc is 10 or 11.
+     pub(crate) fn fpu_execute<B: CoreBus>(&mut self, hw0: u16, hw1: u16, bus: &mut B) -> u32 {
+         let coproc = ((hw1 >> 8) & 0xF) as u8;
+-        if coproc == 11 {
+-            // Double-precision not present on RP2350
++        // Double-precision arithmetic is not present on RP2350, but FPv5-SP
++        // keeps the 64-bit transfers (D<n> is S<2n>:S<2n+1>): VLDR/VSTR.64,
++        // VLDM/VSTM/VPUSH/VPOP of D registers, and VMOV of two core
++        // registers to or from a D register. GCC's hard-float ABI passes
++        // doubles in D0 and moves them with these.
++        if coproc == 11 && hw0 & 0x0E00 != 0x0C00 {
+             return self.thumb32_undefined(hw0, hw1, bus);
+         }
+ 
+@@ -592,6 +596,39 @@ impl CortexM33 {
+         }
+         self.regs.control |= crate::core::exceptions::CONTROL_FPCA;
+ 
++        // VMOV between two core registers and two S registers (coproc 10)
++        // or one D register (coproc 11):
++        //   1110 1100 010 op Rt2 / Rt 101 sz 00 M 1 Vm
++        if hw0 & 0xFFE0 == 0xEC40 && hw1 & 0x00D0 == 0x0010 {
++            let to_core = hw0 & 0x10 != 0;
++            let rt = ((hw1 >> 12) & 0xF) as usize;
++            let rt2 = (hw0 & 0xF) as usize;
++            let vm = (hw1 & 0xF) as usize;
++            let m = ((hw1 >> 5) & 1) as usize;
++            let first = if coproc == 11 {
++                if m != 0 {
++                    return self.thumb32_undefined(hw0, hw1, bus); // D16-D31
++                }
++                vm << 1
++            } else {
++                (vm << 1) | m
++            };
++            if first == 31 || rt == 15 || rt2 == 15 || (to_core && rt == rt2) {
++                return self.thumb32_undefined(hw0, hw1, bus);
++            }
++            if to_core {
++                self.regs.r[rt] = self.regs.s[first].to_bits();
++                self.regs.r[rt2] = self.regs.s[first + 1].to_bits();
++            } else {
++                self.regs.s[first] = f32::from_bits(self.regs.r[rt]);
++                self.regs.s[first + 1] = f32::from_bits(self.regs.r[rt2]);
++            }
++            return 2;
++        }
++        if coproc == 11 {
++            return self.fpu_load_store_d(hw0, hw1, bus);
++        }
++
+         // Armv8-M FP extensions (VSEL, VMAXNM, VMINNM) are encoded with the
+         // 0xFE prefix; the existing VFPv4 ops live under 0xEE.
+         // `(hw1 & 0x10) == 0` means "CDP form" — the data-processing branch.
+@@ -1209,6 +1246,52 @@ impl CortexM33 {
+         }
+     }
+ 
++    /// 64-bit FP loads and stores (coproc 11): the single-precision forms
++    /// on the S-register pairs. D<d> = D:Vd; only D0-D15 exist.
++    fn fpu_load_store_d<B: CoreBus>(&mut self, hw0: u16, hw1: u16, bus: &mut B) -> u32 {
++        if (hw0 >> 6) & 1 != 0 {
++            return self.thumb32_undefined(hw0, hw1, bus); // D16-D31
++        }
++        let p = (hw0 >> 8) & 1;
++        let w = (hw0 >> 5) & 1;
++        // As coproc 10 with S<2d> first (Vd unchanged, the D bit 0).
++        let hw1_s = (hw1 & !0x0F00) | 0x0A00;
++        if !(p == 1 && w == 0) {
++            // VLDM/VSTM/VPUSH/VPOP: imm8 counts words either way (an odd
++            // imm8 is the FLDMX/FSTMX form, which loads or stores imm8 - 1).
++            let imm8 = hw1 & 0xFF;
++            if imm8 & 1 != 0 || (((hw1 >> 12) & 0xF) as u32) * 2 + imm8 as u32 > 32 {
++                return self.thumb32_undefined(hw0, hw1, bus);
++            }
++            return self.fpu_load_store(hw0, hw1_s, bus);
++        }
++        // VLDR/VSTR.64: two words at the address.
++        let u = (hw0 >> 7) & 1;
++        let l = (hw0 >> 4) & 1;
++        let rn = (hw0 & 0xF) as usize;
++        let sd = (((hw1 >> 12) & 0xF) as usize) << 1;
++        let offset = ((hw1 & 0xFF) as u32) << 2;
++        let base = if rn == 15 {
++            self.read_pc() & !0x3
++        } else {
++            self.regs.r[rn]
++        };
++        let addr = if u != 0 {
++            base.wrapping_add(offset)
++        } else {
++            base.wrapping_sub(offset)
++        };
++        if l != 0 {
++            self.regs.s[sd] = f32::from_bits(self.bus_read32(addr, bus));
++            self.regs.s[sd + 1] = f32::from_bits(self.bus_read32(addr.wrapping_add(4), bus));
++            3
++        } else {
++            self.bus_write32(addr, self.regs.s[sd].to_bits(), bus);
++            self.bus_write32(addr.wrapping_add(4), self.regs.s[sd + 1].to_bits(), bus);
++            2
++        }
++    }
++
+     /// Flush lazy FP context.
+     ///
+     /// Called from `fpu_execute` when FPCCR.LSPACT=1 — meaning a prior
+diff --git a/crates/rp2350-emu/src/core/execute_thumb32.rs b/crates/rp2350-emu/src/core/execute_thumb32.rs
+index b7d691a..288bda9 100644
+--- a/crates/rp2350-emu/src/core/execute_thumb32.rs
++++ b/crates/rp2350-emu/src/core/execute_thumb32.rs
+@@ -876,6 +876,48 @@ impl CortexM33 {
+             self.exclusive_address = None;
+             return 2;
+         }
++        // ARMv8-M load-acquire / store-release, plain and exclusive
++        // (LDA/LDAB/LDAH, LDAEX/LDAEXB/LDAEXH, STL*, STLEX*):
++        //   1110 1000 110L Rn / Rt 1111 1 X sz Rd   (Rd = 1111 unless STLEX*)
++        // sz: 00 byte, 01 halfword, 10 word. Both cores step in turn, so
++        // acquire/release order holds without more; the exclusives share
++        // the LDREX*/STREX* monitor.
++        if hw0 & 0xFFE0 == 0xE8C0 && (hw1 >> 8) & 0xF == 0xF && (hw1 >> 7) & 1 == 1 && (hw1 >> 4) & 3 != 3
++        {
++            let load = hw0 & 0x10 != 0;
++            let exclusive = (hw1 >> 6) & 1 == 1;
++            let size = (hw1 >> 4) & 3;
++            let rn = (hw0 & 0xF) as usize;
++            let rt = ((hw1 >> 12) & 0xF) as usize;
++            let rd = (hw1 & 0xF) as usize;
++            let addr = self.regs.r[rn];
++            let monitor = if size == 2 { addr } else { addr & !3 };
++            if load {
++                self.regs.r[rt] = match size {
++                    0 => self.bus_read8(addr, bus) as u32,
++                    1 => self.bus_read16(addr, bus) as u32,
++                    _ => self.bus_read32(addr, bus),
++                };
++                if exclusive {
++                    self.exclusive_address = Some(monitor);
++                }
++                return 2;
++            }
++            let ok = !exclusive || self.exclusive_address == Some(monitor);
++            if ok {
++                let v = self.regs.r[rt];
++                match size {
++                    0 => self.bus_write8(addr, v as u8, bus),
++                    1 => self.bus_write16(addr, v as u16, bus),
++                    _ => self.bus_write32(addr, v, bus),
++                }
++            }
++            if exclusive {
++                self.regs.r[rd] = if ok { 0 } else { 1 };
++                self.exclusive_address = None;
++            }
++            return 2;
++        }
+         // (Falls through to LDRD/STRD for any other unrecognized pattern)
+ 
+         // LDRD/STRD (immediate): default path
+diff --git a/crates/rp2350-emu/src/lib.rs b/crates/rp2350-emu/src/lib.rs
+index 5c10c34..d4f4b52 100644
+--- a/crates/rp2350-emu/src/lib.rs
++++ b/crates/rp2350-emu/src/lib.rs
+@@ -1405,6 +1405,13 @@ impl Emulator {
+             self.bus.read32(addr, 0)
+         }
+     }
++
++    /// Drain every byte firmware has written to UART0 `DR` since the
++    /// previous call (as rp2040-emu's). Serial mode only.
++    pub fn drain_uart0_tx_log(&mut self) -> Vec<u8> {
++        self.assert_not_placeholder();
++        self.bus.uart[0].drain_tx_log()
++    }
+ }
+ 
+ /// Advance both Arm cores up to `target` cycles. Mirrors the original
+diff --git a/crates/rp2350-emu/src/peripherals/uart.rs b/crates/rp2350-emu/src/peripherals/uart.rs
+index fb5c460..ffc91c4 100644
+--- a/crates/rp2350-emu/src/peripherals/uart.rs
++++ b/crates/rp2350-emu/src/peripherals/uart.rs
+@@ -162,9 +162,17 @@ pub struct UartRegs {
+     dreq_tx: u8,
+     /// DREQ index for RX FIFO not-empty.
+     dreq_rx: u8,
++    /// Every byte the TX FIFO accepted, for a host to mirror the wire
++    /// (as rp2040-emu's `tx_wire_log`). Drained by `drain_tx_log`.
++    tx_wire_log: VecDeque<u8>,
+ }
+ 
+ impl UartRegs {
++    /// Drain every byte firmware has written to `UARTDR` since the last call.
++    pub fn drain_tx_log(&mut self) -> Vec<u8> {
++        self.tx_wire_log.drain(..).collect()
++    }
++
+     /// Construct a fresh UART at power-on default state. `nvic_irq` is
+     /// the NVIC line (33 for UART0, 34 for UART1). `dreq_tx` / `dreq_rx`
+     /// are the peripheral's DREQ indices into the DMA matrix.
+@@ -187,6 +195,7 @@ impl UartRegs {
+             nvic_irq,
+             dreq_tx,
+             dreq_rx,
++            tx_wire_log: VecDeque::new(),
+         }
+     }
+ 
+@@ -473,6 +482,7 @@ impl UartRegs {
+             return;
+         }
+         self.tx_fifo.push_back(byte);
++        self.tx_wire_log.push_back(byte);
+         if self.tx_fifo.len() > self.tx_fill_threshold() {
+             self.ris &= !UART_INT_TX;
+         }
+diff --git a/crates/rp2350-emu/src/tests.rs b/crates/rp2350-emu/src/tests.rs
+index ef7de49..912d5a4 100644
+--- a/crates/rp2350-emu/src/tests.rs
++++ b/crates/rp2350-emu/src/tests.rs
+@@ -6681,7 +6681,7 @@ fn test_priority_preempt_end_to_end_via_step_loop() {
+ //
+ // Before Phase 0a, execution_priority read PRIMASK and FAULTMASK but
+ // ignored BASEPRI. HLD V5 §4.1.3 requires BASEPRI to clamp the running
+-// priority to `basepri & 0xE0` when non-zero. Pin the case it was silent
++// priority to `basepri & 0xF0` when non-zero. Pin the case it was silent
+ // about previously:
+ //
+ //   basepri=0x80, primask=0, faultmask=0, inactive_irq_at_prio=0xC0
+@@ -6708,17 +6708,17 @@ fn test_execution_priority_basepri_clamps_masked_value() {
+ 
+ #[test]
+ fn test_execution_priority_basepri_masks_unimplemented_bits() {
+-    // M33 implements bits [7:5] of priority bytes. A BASEPRI of 0x9F
+-    // (bits 4..0 set) must behave identically to 0x80 — the clamp
++    // The RP2350 implements bits [7:4] of priority bytes. A BASEPRI of 0x8F
++    // (bits 3..0 set) must behave identically to 0x80 — the clamp
+     // discards the unimplemented bits.
+     let (mut c, _bus) = core_and_bus();
+-    c.regs.basepri = 0x9F;
++    c.regs.basepri = 0x8F;
+     let prio_masked = c.execution_priority();
+     c.regs.basepri = 0x80;
+     let prio_pure = c.execution_priority();
+     assert_eq!(
+         prio_masked, prio_pure,
+-        "BASEPRI bits [4:0] must be masked before clamping"
++        "BASEPRI bits [3:0] must be masked before clamping"
+     );
+ }
+ 
+@@ -11442,14 +11442,14 @@ mod stage1_execute_coverage {
+ 
+     // ---- CPS / PRIMASK / FAULTMASK ----
+ 
+-    // line 662: CPS affect_i branch (bit 0 set). CPSIE I (im=0, affect I).
++    // CPS T1: 1011 0110 011 im 0 0 I F. CPSIE I (im=0, affect I).
+     #[test]
+     fn cpsie_i_clears_primask() {
+         let mut c = CortexM33::for_test(0);
+         c.regs.primask = 1;
+-        // CPSIE I: bit 4 = 0 (enable → im=0), bit 0 = 1.
+-        // Base 0xB660 | 0x01 = 0xB661
+-        c.execute_one(0xB661);
++        // CPSIE I: bit 4 = 0 (enable → im=0), bit 1 = 1.
++        // Base 0xB660 | 0x02 = 0xB662
++        c.execute_one(0xB662);
+         assert_eq!(c.regs.primask, 0, "CPSIE clears PRIMASK");
+     }
+ 
+@@ -11457,19 +11457,19 @@ mod stage1_execute_coverage {
+     fn cpsid_i_sets_primask() {
+         let mut c = CortexM33::for_test(0);
+         c.regs.primask = 0;
+-        // CPSID I: bit 4 = 1 (im=1), bit 0 = 1.
+-        // Base 0xB660 | 0x10 | 0x01 = 0xB671
+-        c.execute_one(0xB671);
++        // CPSID I: bit 4 = 1 (im=1), bit 1 = 1.
++        // Base 0xB660 | 0x10 | 0x02 = 0xB672
++        c.execute_one(0xB672);
+         assert_eq!(c.regs.primask, 1);
+     }
+ 
+-    // line 665: CPS affect_f branch (bit 1 set). CPSIE F / CPSID F.
++    // CPS affect_f branch (bit 0 set). CPSIE F / CPSID F.
+     #[test]
+     fn cpsie_f_clears_faultmask() {
+         let mut c = CortexM33::for_test(0);
+         c.regs.faultmask = 1;
+-        // CPSIE F: bit 4 = 0, bit 1 = 1. 0xB660 | 0x02 = 0xB662
+-        c.execute_one(0xB662);
++        // CPSIE F: bit 4 = 0, bit 0 = 1. 0xB660 | 0x01 = 0xB661
++        c.execute_one(0xB661);
+         assert_eq!(c.regs.faultmask, 0);
+     }
+ 
+@@ -11477,8 +11477,8 @@ mod stage1_execute_coverage {
+     fn cpsid_f_sets_faultmask() {
+         let mut c = CortexM33::for_test(0);
+         c.regs.faultmask = 0;
+-        // CPSID F: bit 4 = 1, bit 1 = 1. 0xB660 | 0x10 | 0x02 = 0xB672
+-        c.execute_one(0xB672);
++        // CPSID F: bit 4 = 1, bit 0 = 1. 0xB660 | 0x10 | 0x01 = 0xB671
++        c.execute_one(0xB671);
+         assert_eq!(c.regs.faultmask, 1);
+     }
+ 
+@@ -21096,9 +21096,9 @@ mod stage7_ppb_coverage {
+     fn nvic_ipr_write_read_mask_applied() {
+         let mut ppb = Ppb::default();
+         ppb.write32(0xE000_E400, 0xFFFF_FFFF);
+-        // Each byte masked to 0xE0.
++        // Each byte masked to 0xF0.
+         let v = ppb.read32(0xE000_E400);
+-        assert_eq!(v, 0xE0E0_E0E0);
++        assert_eq!(v, 0xF0F0_F0F0);
+     }
+ 
+     #[test]
+@@ -22468,20 +22468,16 @@ mod stage8_workerbus_smoke {
+ 
+     #[test]
+     fn wide_misc_cpsie_cpsid() {
+-        // Note: the emulator's CPS dispatch treats bit 0 of the opcode as
+-        // the "I" (PRIMASK) select (see `execute.rs:660`). The ARMv7-M
+-        // architectural encoding uses bit 1 for I; we follow the emulator
+-        // convention here so the test exercises the dispatch path.
++        // CPS T1: 1011 0110 011 im 0 0 I F; bit 1 selects I (PRIMASK).
+         let (mut c, mut bus) = core_and_worker_bus();
+-        // CPSID with bit 0 set (emulator's "I" bit) and im=1:
+-        // 0xB671 = 1011_0110_0111_0001
+-        narrow_at(&mut bus, 0x2000_3400, 0xB671);
++        // CPSID I (im=1): 0xB672 = 1011_0110_0111_0010
++        narrow_at(&mut bus, 0x2000_3400, 0xB672);
+         c.regs.set_pc(0x2000_3400);
+         c.step_no_atomics(&mut bus);
+         assert_eq!(c.regs.primask, 1);
+ 
+-        // CPSIE: im=0, bit 0 set → clear PRIMASK. 0xB661.
+-        narrow_at(&mut bus, 0x2000_3410, 0xB661);
++        // CPSIE I: im=0, bit 1 set → clear PRIMASK. 0xB662.
++        narrow_at(&mut bus, 0x2000_3410, 0xB662);
+         c.regs.set_pc(0x2000_3410);
+         c.step_no_atomics(&mut bus);
+         assert_eq!(c.regs.primask, 0);
+@@ -30166,15 +30162,15 @@ mod stage3_ppb_dma_branches {
+         assert_eq!(ppb.read32(0xE000_ED0C), 0xDEAD_BEEF);
+     }
+ 
+-    /// SHPR write with bits [4:0] of each byte set must mask down to
+-    /// bits [7:5] only. Confirms the implementation-defined priority
+-    /// width (3 bits on M33).
++    /// SHPR write with bits [3:0] of each byte set must mask down to
++    /// bits [7:4] only. Confirms the implementation-defined priority
++    /// width (4 bits on the RP2350).
+     #[test]
+     fn shpr_lo_bits_are_res0_on_write() {
+         let mut ppb = Ppb::default();
+-        // SHPR2 = 0xFFFFFFFF — every byte should mask to 0xE0.
++        // SHPR2 = 0xFFFFFFFF — every byte should mask to 0xF0.
+         ppb.write32(0xE000_ED1C, 0xFFFF_FFFF);
+-        assert_eq!(ppb.read32(0xE000_ED1C), 0xE0E0_E0E0);
++        assert_eq!(ppb.read32(0xE000_ED1C), 0xF0F0_F0F0);
+     }
+ 
+     /// DEMCR.TRCENA toggles the DWT_CYCCNT live-update path. Together
+@@ -30400,15 +30396,15 @@ mod stage3_ppb_dma_branches {
+     }
+ 
+     // ------------------------------------------------------------------
+-    // PPB — NVIC priority writes with reserved bits (M33 has 3 bits of
+-    // priority [7:5]; bits [4:0] are RES0). Already covered by
++    // PPB — NVIC priority writes with reserved bits (the RP2350 has 4
++    // bits of priority [7:4]; bits [3:0] are RES0). Already covered by
+     // `test_nvic_ipr_priority_byte_masking` in the inline tests. This
+     // pin the round-trip via the bus path with an external IRQ that
+     // peeks back through `exception_priority`.
+     // ------------------------------------------------------------------
+ 
+-    /// IPR write with all bits set → only top 3 of each byte survive.
+-    /// Read back via `exception_priority` for IRQ 0..3 confirms 0xE0.
++    /// IPR write with all bits set → only top 4 of each byte survive.
++    /// Read back via `exception_priority` for IRQ 0..3 confirms 0xF0.
+     #[test]
+     fn nvic_ipr_priority_byte_masking_via_exception_priority() {
+         let mut ppb = Ppb::default();
+@@ -30416,8 +30412,8 @@ mod stage3_ppb_dma_branches {
+         for irq in 0..4u16 {
+             assert_eq!(
+                 ppb.exception_priority(16 + irq),
+-                0xE0,
+-                "IRQ {} must read masked priority 0xE0",
++                0xF0,
++                "IRQ {} must read masked priority 0xF0",
+                 irq
+             );
+         }

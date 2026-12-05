@@ -10,7 +10,7 @@
   boards: GPIO, ADC (captures paced by the ADC itself, up to 500 kHz), PWM,
   UART, I2C, SPI, pin and timer interrupts, the chip's temperature and its
   hardware random numbers. The RP2350 has no DAC or CAN, so those calls
-  return their "none" values. It has no WiFi yet, and no emulator. See
+  return their "none" values. It has no WiFi yet. See
   [Boards](https://microgoose.dev/boards/#raspberry-pi-pico-2-w) and the
   [hardware API](https://microgoose.dev/hardware-api/).
 - Two fixes to the Pico 2 W port, found by running the benchmark suite on it:
@@ -30,6 +30,20 @@
   12 and 13 µs, where C at equal priorities waits for the time slice.
   `bench/c/rp2350/` is the C reference, set up as the port sets up the
   chip, and `bench/run.py --target pico2w` runs either suite.
+- `--emulate` for the Pico 2 W, in
+  [picoem](https://github.com/0x4d44/picoem)'s RP2350 model: `microgoose
+  run --target pico2w --emulate` builds the `pico2w_uart` env (the same
+  program and port, with the console on UART0 and libgcc's doubles) and
+  runs it in `mg-picoem`, a small runner that
+  `python ports/rp2350/picoem/build.py DIR` builds from picoem's source at
+  a pinned commit, with a patch (`ports/rp2350/picoem/README.md` lists what
+  it changes); point `MG_PICOEM` at it. Every stock sample the board runs
+  prints the same bytes there as on a PC: 22 pass, and 02_memory,
+  21_raytrace and 22_image_filters are skipped, as on the board, for
+  needing more than its 520 KB of RAM. picoem doesn't enforce the MPU, so a
+  data stack overflow there isn't stopped at the stack's end: it runs on
+  until it leaves RAM. CI runs the samples in picoem on every pull request
+  ([Boards](https://microgoose.dev/boards/#no-board-emulators)).
 - The examples choose Pico 2 W pins: `serial.goose` uses GPIO0 and GPIO1
   for its UART there (connect them; the Pico can't send and hear on one
   pin), and `analog.goose` reads GPIO26.
