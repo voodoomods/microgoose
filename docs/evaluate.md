@@ -25,6 +25,7 @@ ready.
 | What happens on a fault? | Overflows trap in hardware; a worker's out-of-bounds write ends that worker and its supervisor is told | [Overflow protection](findings.md#overflow-protection) |
 | Can devices update in the field? | ESP32s: signed WiFi updates to an A/B slot, with rollback | [Updates over WiFi](networking.md#updates-over-wifi) |
 | What licence? | Apache-2.0, with its patent grant. The Goose compiler is Apache-2.0 too | [Licensing](#licensing) |
+| Do other projects' bugs affect it? | A few: an Xtensa GCC bug that MicroGoose works around, the Goose runtime keeping memory after contained aborts, and others, each with its measured effect | [Known issues](known-issues.md) |
 | Is it production-ready? | Alpha (0.2). Fit for prototypes, tools and fixtures today; not certified for safety-critical use | [Readiness](#readiness) |
 
 ## Readiness
@@ -139,6 +140,9 @@ a calling-convention bug in Xtensa GCC 15.2
 ([Findings](findings.md#3-a-compiler-bug-xtensa-gcc-passes-some-64-bit-arguments-in-the-wrong-registers))
 and fixed the correctness defects the benchmarks exposed
 ([Benchmark findings](benchmarks/findings.md#correctness-issues-found-while-measuring)).
+[Known issues in other projects](known-issues.md) lists the bugs and
+design choices outside MicroGoose that it works around, and which are
+reported upstream.
 
 ## Supply chain
 
