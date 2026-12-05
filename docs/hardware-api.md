@@ -1,7 +1,7 @@
 ---
 description: >-
-  The import mcu API for Goose on microcontrollers: time, GPIO, ADC, DAC,
-  PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
+  The import mcu API for Goose on microcontrollers: time, GPIO, LED strips,
+  ADC, DAC, PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
   information, the same on ESP32, STM32H7 and Raspberry Pi Pico 2 W.
 seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
 ---
@@ -47,12 +47,66 @@ reads 1. `pin_input(pin, PULL_DOWN)` brings the pin low when it's called,
 but a pin something drives and then releases needs a pull-down resistor of
 8.2 kΩ or less on the board, as the datasheet advises.
 
-## On-board RGB LED (WS2812)
+## LED strips (WS2812, NeoPixel)
 
 | Function | Notes |
 |---|---|
-| `rgb_init(pin: i32)` | ESP32s: drives a WS2812 through the RMT peripheral. H7 and Pico 2 W: no-op |
-| `rgb(r: i32, g: i32, b: i32)` | 0–255 each |
+| `leds_open(pin: i32, count: i32) -> i32` | a strip of `count` LEDs, all off until the first `leds_show`; returns the strip, or −1. A strip already on the pin closes first |
+| `leds_set(strip: i32, i: i32, r: i32, g: i32, b: i32) -> bool` | LED `i`'s colour, 0–255 each, sent at the next `leds_show` |
+| `leds_show(strip: i32) -> bool` | sends every LED's colour; returns when the last bit is out |
+| `leds_write(strip: i32, data: const u8[:]) -> bool` | sends `data` as it is: for another colour order, or a white byte |
+| `leds_timing(strip: i32, t0h_ns: i32, t1h_ns: i32, bit_ns: i32, reset_us: i32) -> bool` | the bit timing, for chips other than the WS2812 (below) |
+| `leds_close(strip: i32)` | the pin becomes an output again, low |
+| `rgb_init(pin: i32)` | one WS2812, such as the ESP32-S3 DevKitC-1's own (GPIO48 on v1.0, GPIO38 on v1.1): a strip of one LED |
+| `rgb(r: i32, g: i32, b: i32)` | its colour, 0–255 each |
+
+```goose
+let strip = leds_open(5, 30);          // 30 LEDs, data in on GPIO5
+for i: i32 in 30 {
+    leds_set(strip, i, 8 * i, 0, 255 - 8 * i);    // red to blue
+}
+leds_show(strip);
+```
+
+A WS2812 takes 24 bits per LED, green, red, blue, most significant bit
+first. Each bit is 1.25 µs: high for 350 ns for a 0, 700 ns for a 1, then
+low. A low of 300 µs, the reset time, makes the strip show what it took.
+`leds_show` returns when the last bit is out, and the next `leds_show` waits
+out the reset time first, so an animation can call it as fast as it likes.
+A frame takes 30 µs per LED: 3 ms for 100.
+
+Other chips:
+
+- **A strip in RGB order** (some WS2811s): swap `r` and `g` in `leds_set`.
+- **SK6812 RGBW:** four bytes per LED, green, red, blue, white, through
+  `leds_write`.
+- **WS2811 at 400 kHz:** `leds_timing(strip, 500, 1200, 2500, 300)`.
+
+The default timing, 350, 700, 1250 and 300, suits the WS2812B, the WS2813
+and the SK6812. `leds_timing` returns false unless `t0h`, `t1h − t0h` and
+`bit − t1h` are each 100 ns or more, the bit is 1 ms at most, the reset
+time 1 s at most, and the board comes within 10% of each time.
+
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Pins | any output GPIO | any output GPIO | the PWM pins on TIM1–TIM4 (see [PWM](#pwm)) | any header GPIO |
+| Strips at once | 4 | 4 | 4, one per timer | 4 |
+| Sent by | RMT, the first strip with DMA | RMT | the pin's timer, fed by DMA | PIO, fed by DMA |
+| Timing steps | 50 ns | 50 ns | 5 ns | the bit's length / 3 to 48 |
+
+On the H7 the strip has its timer to itself: `pwm_start` on the timer's
+other pins returns −1, and `leds_open` returns −1 on a timer that PWM is
+using. `rgb_init`'s LED is one of the four strips.
+
+A WS2812 draws up to 60 mA at full white, so a long strip needs its own
+5 V supply, with its ground joined to the board's. Its data input expects
+0.7 × 5 V for a high: the 3.3 V of these boards usually works with a short
+wire to the first LED, and a level shifter such as a 74AHCT125 makes sure.
+
+[`tests/stress/leds_frames.goose`](https://github.com/voodoomods/microgoose/blob/main/tests/stress/leds_frames.goose)
+checks all of it with nothing wired. At a slow timing it reads each frame
+back from the data pin's own edges, bit for bit. At the WS2812 timing,
+which is too fast to watch, it checks that 200 more LEDs take 6000 µs more.
 
 ## ADC
 
@@ -171,6 +225,10 @@ measures the frequency and duty that way.
 | `uart_read_line(port: i32, line: u8[>..]&, timeout_ms: i32)` | one line, without its `\n` or `\r\n`; false on the timeout |
 | `uart_available(port: i32)` | the bytes waiting to be read |
 | `uart_close(port: i32)` | |
+| `uart_format(port: i32, bits: i32, parity: i32, stop_bits: i32) -> bool` | the frame: 5 to 8 data bits (7 or 8 on the H7), `PARITY_NONE`, `PARITY_EVEN` or `PARITY_ODD`, and 1 or 2 stop bits |
+| `uart_invert(port: i32, tx: bool, rx: bool) -> bool` | inverts the TX line, the RX line or both, so they idle low |
+| `uart_break(port: i32, us: i32) -> bool` | holds TX at a 0 bit's level for at least `us` µs, after what was written |
+| `uart_rs485(port: i32, pin: i32) -> bool` | drives `pin` high while the port sends, for an RS-485 transceiver; −1 stops |
 
 ```goose
 let gps = uart_open(17, 16, 9600);
@@ -216,6 +274,81 @@ flash and PSRAM (GPIO6–11 on the ESP32, and 16–17 in MicroGoose's ESP32
 firmware, which supports WROVER modules; GPIO26–32 on the S3, and 33–37
 with octal PSRAM): there, and on a pin another bus holds, every `*_open`
 call here returns −1.
+
+### Frames, inverted lines and breaks
+
+A port opens at 8N1: 8 data bits, no parity bit, 1 stop bit.
+`uart_format` sets another frame. It and `uart_invert` first wait for the
+bytes already written to go out, so those leave as they were written. Each
+call returns false on a closed port, or for a frame the board can't make:
+the H7 takes 7 or 8 data bits, the other boards 5 to 8. With fewer than 8,
+the bytes read have their top bits clear.
+
+```goose
+let bus = uart_open(17, 16, 19200);
+uart_format(bus, 8, PARITY_EVEN, 1);       // Modbus RTU's frame
+```
+
+`uart_invert` flips a line so it idles low and a 0 bit is high, as SBUS
+receivers send. An inverted RX pin gets a pull-down in place of its
+pull-up, so with nothing connected it still reads as idle. On the H7 a
+one-wire port can't be inverted: between bytes it lets go of the line, and
+the pull-up holds it high. There `uart_invert` returns false for anything
+but `false, false` on a one-wire port.
+
+```goose
+let rc = uart_open(-1, 16, 100000);
+uart_format(rc, 8, PARITY_EVEN, 2);        // SBUS: 100 kbaud, 8E2,
+uart_invert(rc, false, true);              // inverted
+```
+
+`uart_break` sends a break. Once what was written has gone out, TX holds
+the level of a 0 bit (low, or high when inverted) for at least `us`
+microseconds, then idles for a bit time, 12 µs at least, before the call
+returns. A DMX512 packet is a break of at least 92 µs, that idle, then the
+start code and 512 channels at 250 kbaud, 8N2:
+
+```goose
+let dmx = uart_open(17, -1, 250000);
+uart_format(dmx, 8, PARITY_NONE, 2);
+var packet: u8[>..] = [0];                 // the start code
+for i in 512 { packet.push(0); }
+packet[1] = 255;                           // channel 1 full on
+uart_break(dmx, 100);
+uart_write(dmx, packet);
+```
+
+### RS-485
+
+An RS-485 transceiver (a 3.3 V one, such as the MAX3485 or SP3485) puts a
+port on a two-wire bus that several devices share, one sending at a time.
+`uart_rs485(port, pin)` drives `pin`, wired to the transceiver's DE and
+/RE tied together, high from before the first start bit of each
+`uart_write` until its last stop bit is out, and through a break and the
+idle after it. The rest of the time the pin is low and the transceiver
+listens. With a direction pin, `uart_write` returns once its last byte is
+out. `uart_rs485(port, -1)` stops, and leaves the pin an output, low, as
+`uart_close` does. With /RE held low instead of tied to DE, the port hears
+its own bytes as it sends them.
+
+The pin goes low 6 µs after the last stop bit on the H7, 7 µs on the Pico 2
+W, 40 µs on the ESP32 (WROOM-32) and 48 µs on the ESP32-S3, where ESP-IDF
+reports the end of a send through an interrupt. A device that answers on the bus waits longer
+than that: Modbus RTU devices wait 3.5 characters, 1.75 ms or more.
+
+```goose
+let bus = uart_open(17, 16, 19200);
+uart_format(bus, 8, PARITY_EVEN, 1);
+uart_rs485(bus, 4);                        // DE and /RE
+let ask: u8[8] = [0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B];
+uart_write(bus, ask);                      // Modbus: device 1, 2 registers
+var answer: u8[9] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+let n = uart_read(bus, answer, 100);
+```
+
+[`tests/stress/uart_frames.goose`](https://github.com/voodoomods/microgoose/blob/main/tests/stress/uart_frames.goose)
+checks all of this on a board with no wiring: it reads each frame back
+from the TX pin's own edges, bit by bit.
 
 ## I2C
 

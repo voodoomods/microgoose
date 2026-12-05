@@ -20,7 +20,34 @@ extern fn pin_input(pin: i32, pull: i32) = "mg_pin_input";
 extern fn pin_write(pin: i32, level: i32) = "mg_pin_write";
 extern fn pin_read(pin: i32) -> i32 = "mg_pin_read";
 
-// --- on-board WS2812 RGB LED (GPIO48 on DevKitC-1 v1.0, GPIO38 on v1.1) ---
+// --- LED strips: WS2812, NeoPixel, SK6812 and the like --------------------
+// One data pin, 24 bits per LED, up to 4 strips at once. The ESP32s take any
+// output pin (an RMT channel each), the Pico 2 W any pin (a PIO state
+// machine each), the H7 a PWM pin on TIM1-TIM4, whose timer the strip then
+// has to itself.
+// A strip of `count` LEDs on `pin`, all off until the first leds_show.
+// Returns the strip, or -1. A strip already on the pin closes first.
+extern fn leds_open(pin: i32, count: i32) -> i32 = "mg_leds_open";
+// LED i's colour, 0..255 each, sent at the next leds_show.
+extern fn leds_set(strip: i32, i: i32, r: i32, g: i32, b: i32) -> bool = "mg_leds_set";
+// Sends every LED's colour, green, red, blue, as WS2812s take them, and
+// returns when the last bit is out. The next leds_show or leds_write first
+// waits out the reset time, the low that makes the strip show what it took.
+extern fn leds_show(strip: i32) -> bool = "mg_leds_show";
+// Sends `data` as it is, most significant bit first: for a strip that takes
+// another colour order, or a white byte (SK6812 RGBW: g, r, b, w per LED).
+extern fn leds_write(strip: i32, data: const u8[:]) -> bool = "mg_leds_write";
+// The bit timing in ns (a 0 bit's high time, a 1 bit's, the whole bit) and
+// the reset time in us. 350, 700, 1250 and 300 to start with: the WS2812B,
+// the WS2813 and the SK6812 all take that. A WS2811 at 400 kHz: 500, 1200,
+// 2500, 300. False unless t0h, t1h - t0h and bit - t1h are 100 ns or more,
+// the bit 1 ms at most, the reset 1 s at most, and the board comes within
+// 10% of each time.
+extern fn leds_timing(strip: i32, t0h_ns: i32, t1h_ns: i32, bit_ns: i32, reset_us: i32) -> bool = "mg_leds_timing";
+extern fn leds_close(strip: i32) = "mg_leds_close";     // the pin is an output again, low
+
+// One WS2812, such as the ESP32-S3 DevKitC-1's (GPIO48 on v1.0, GPIO38 on
+// v1.1): a strip of one LED, opened again by each rgb_init.
 extern fn rgb_init(pin: i32) = "mg_rgb_init";
 extern fn rgb(r: i32, g: i32, b: i32) = "mg_rgb";
 
@@ -86,6 +113,26 @@ extern fn uart_write(port: i32, data: const u8[:]) -> i32 = "mg_uart_write";   /
 extern fn uart_read(port: i32, out: u8[:], timeout_ms: i32) -> i32 = "mg_uart_read";
 extern fn uart_available(port: i32) -> i32 = "mg_uart_available";   // bytes waiting
 extern fn uart_close(port: i32) = "mg_uart_close";
+
+// The frame: `bits` data bits (5 to 8; 7 or 8 on the H7), a parity bit or
+// none, and 1 or 2 stop bits. A port opens at 8N1. False if the board
+// can't make that frame.
+let PARITY_NONE = 0;
+let PARITY_EVEN = 1;
+let PARITY_ODD = 2;
+extern fn uart_format(port: i32, bits: i32, parity: i32, stop_bits: i32) -> bool = "mg_uart_format";
+// Inverts the TX line, the RX line, or both, so they idle low, as SBUS
+// receivers send. Not a one-wire port on the H7: it lets go of the line
+// between bytes.
+extern fn uart_invert(port: i32, tx: bool, rx: bool) -> bool = "mg_uart_invert";
+// Sends a break: once what was written has gone out, holds TX at the level
+// of a 0 bit for at least `us` microseconds, then idle for a bit time (12
+// us at least) before it returns. DMX512 starts each packet with one.
+extern fn uart_break(port: i32, us: i32) -> bool = "mg_uart_break";
+// RS-485 through a transceiver: drives `pin` high while the port sends, and
+// through a break, and low otherwise; wire it to the transceiver's DE and
+// /RE, tied together. -1 stops, leaving the pin an output, low.
+extern fn uart_rs485(port: i32, pin: i32) -> bool = "mg_uart_rs485";
 
 // Reads one line into `line` (cleared first), without its "\n" or "\r\n".
 // False when timeout_ms passes before the line ends: `line` holds what came.
