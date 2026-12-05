@@ -2523,6 +2523,8 @@ void mg_stack_report(void) {
         if (nsize) {
             printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
                    (unsigned)nsize);
+            /* a frame doesn't touch every byte it takes: this close, it may have run past */
+            if (native + 256 > nsize) printf(" (too close to tell: it may have run past the end)");
             if (mg_stack_report_on && dsize)
                 printf(", a data stack at most %u of %u", (unsigned)data, (unsigned)dsize);
         }

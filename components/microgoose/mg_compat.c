@@ -118,6 +118,12 @@ static int in_pool(const void *p) {
    stack when it creates it. Without the option the report has the main
    program's native stack alone. */
 #define MG_FILL 0xC3u
+/* A native stack's use is where its untouched bytes begin, and a call's
+   frame doesn't touch every byte it takes: a stack read as nearly full may
+   have been run past. A 2 KB worker that needed 2.8 KB read as 1,908 of
+   2,048 and didn't crash. So a reading this close to the size says so. */
+#define MG_NATIVE_NEAR 256
+#define MG_NATIVE_NEAR_SAYS " (too close to tell: it may have run past the end)"
 extern const unsigned char mg_stack_report_on;
 extern const unsigned long long mg_worker_stack;      /* --worker-stack, or 0 */
 static TaskHandle_t s_main_task;
@@ -170,6 +176,7 @@ void mg_stack_report_print(void) {
     uint32_t msize = mg_native_size(0), mleft = (uint32_t)uxTaskGetStackHighWaterMark(s_main_task);
     printf("[microgoose] stack report: bytes used, of bytes reserved\n");
     printf("[microgoose]   main: native stack %u of %u", (unsigned)(msize - mleft), (unsigned)msize);
+    if (mleft < MG_NATIVE_NEAR) fputs(MG_NATIVE_NEAR_SAYS, stdout);
     taskENTER_CRITICAL(&s_lock);
     uint32_t started = s_wrk_started, ended = s_wrk_ended, native = s_wrk_native_max;
     uint32_t data = s_wrk_data_max, dsize = s_wrk_data_size;
@@ -205,6 +212,7 @@ void mg_stack_report_print(void) {
         if (ended) {
             printf("; in those that ended, native stack at most %u of %u", (unsigned)native,
                    (unsigned)mg_native_size(1));
+            if (native + MG_NATIVE_NEAR > mg_native_size(1)) fputs(MG_NATIVE_NEAR_SAYS, stdout);
             if (mg_stack_report_on && dsize)
                 printf(", a data stack at most %u of %u", (unsigned)data, (unsigned)dsize);
         }
