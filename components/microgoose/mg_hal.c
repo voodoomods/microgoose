@@ -34,6 +34,12 @@
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "soc/spi_periph.h"
+#include "driver/i2s_std.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "hal/i2s_ll.h"             /* the TX DMA's EOF mode (see I2S) */
+#endif
+#include "hal/i2s_hal.h"
+#include "esp_clk_tree.h"
 #include "esp_rom_gpio.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "esp_timer.h"
@@ -1012,6 +1018,292 @@ void mg_spi_close(int32_t bus) {
     _lock_acquire(&s_spi_lock);
     if (bus >= 0 && bus < 2 && s_spi[bus].dev) spi_free(bus);
     _lock_release(&s_spi_lock);
+}
+
+/* ---- I2S -----------------------------------------------------------------
+   I2S0 and I2S1 through ESP-IDF's standard-mode driver, on any pins. The
+   hardware always runs stereo frames of two `bits`-bit slots (Philips);
+   mono is done here, each sample sent in both slots and the left slot of
+   each frame read. A port that sends and receives is a TX and an RX channel
+   of one unit, on its one set of clocks; dout == din is the driver's
+   loopback, the data routed back inside the chip.
+   Clock: the 160 MHz PLL, MCLK at 256 times the rate (512 at 32 bits, so a
+   bit is 8 MCLK cycles at least). A rate too slow for that divider (it
+   stops at 255) takes a larger multiple, then the 40 MHz crystal (S3) or
+   the APLL (ESP32): down to about 140 Hz.
+   DMA: I2S_DESC buffers of 10 ms each way, I2S_DMA_MIN bytes at least.
+   Once the program stops writing, the driver sends zeros (auto clear);
+   when it doesn't read, the driver drops the oldest buffer received. Each
+   call waits for one buffer at a time, so a timeout holds across a long
+   write.
+   The driver counts a TX buffer free once its DMA interrupt says so, then
+   clears it and hands it to the next write. The ESP32's I2S DMA says so by
+   default only once the buffer's data has left the FIFO (64 words), by
+   which time the DMA has read up to 256 bytes further on: a write that
+   lands there is cleared unsent, and short writes were lost outright
+   (tests/stress/i2s_frames.goose). So on the ESP32 the interrupt comes as
+   the DMA finishes reading the buffer (out_eof_mode 0), as the S3's GDMA
+   does. Buffers smaller than the FIFO still lost a write made just after
+   open, as the DMA ran through several at once to fill it: hence
+   I2S_DMA_MIN. What the DMA has read reaches the pin up to a FIFO later,
+   64 ms at 1000 16-bit frames a second; close waits for I2S_FIFO_BYTES of
+   frames more, twice the I2S FIFO, which covers the GDMA's own FIFO too. */
+#define I2S_UNITS 2
+#define I2S_DESC 6
+#define I2S_DMA_MIN 256
+#define I2S_FIFO_BYTES 512
+typedef struct {
+    i2s_chan_handle_t tx, rx;
+    int16_t bclk, ws, dout, din;
+    uint8_t bits, channels;
+    uint32_t frames;                 /* per DMA buffer */
+    int32_t rate;                    /* what the clocks make */
+    int64_t quiet_us;                /* by then, what has been written is all out */
+    uint8_t *tx_conv, *rx_conv;      /* a buffer of stereo frames, for mono */
+} i2sp_t;
+static i2sp_t s_i2s[I2S_UNITS];
+static _lock_t s_i2s_lock, s_i2s_tx_lock[I2S_UNITS], s_i2s_rx_lock[I2S_UNITS];
+
+/* The clock for `rate` frames of two `bits`-bit slots in `c`, and the rate it
+   makes, or 0 if none reaches. */
+static int32_t i2s_clock(uint32_t rate, uint32_t bits, i2s_std_clk_config_t *c) {
+    static const uint16_t k_mul16[] = { 256, 512, 1024, 1152 };
+    static const uint16_t k_mul32[] = { 512, 1024, 1152, 256 };   /* 256: a 4-cycle bit, for fast rates */
+    static const i2s_clock_src_t k_src[] = { I2S_CLK_SRC_DEFAULT,
+#if SOC_I2S_SUPPORTS_APLL
+                                             I2S_CLK_SRC_APLL };
+#else
+                                             I2S_CLK_SRC_XTAL };
+#endif
+    const uint16_t *mul = bits == 16 ? k_mul16 : k_mul32;
+    for (int s = 0; s < 2; s++) {
+        for (int m = 0; m < 4; m++) {
+            uint64_t mclk = (uint64_t)rate * mul[m];
+            if (mclk > UINT32_MAX) continue;
+            double made = rate;
+#if SOC_I2S_SUPPORTS_APLL
+            if (k_src[s] == I2S_CLK_SRC_APLL) {
+                /* ESP-IDF sets the APLL to a whole multiple (2 to 255) of MCLK
+                   above its lowest frequency, and hits it within ppm */
+                if (mclk < 5303031u / 255u + 1 || mclk * 2 > 125000000u) continue;
+            } else
+#endif
+            {
+                uint32_t sclk = 0;
+                if (esp_clk_tree_src_get_freq_hz((soc_module_clk_t)k_src[s],
+                                                 ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &sclk) != ESP_OK
+                    || (double)sclk <= mclk * 1.99 || sclk / mclk >= I2S_LL_CLK_FRAC_DIV_N_MAX) continue;
+                hal_utils_clk_div_t div = {0};
+                i2s_hal_calc_mclk_precise_division(sclk, (uint32_t)mclk, &div);
+                double d = div.integer + (div.denominator ? (double)div.numerator / div.denominator : 0);
+                if (d <= 0) continue;
+                made = sclk / d / mul[m];
+            }
+            *c = (i2s_std_clk_config_t)I2S_STD_CLK_DEFAULT_CONFIG(rate);
+            c->clk_src = k_src[s];
+            c->mclk_multiple = (i2s_mclk_multiple_t)mul[m];
+            return (int32_t)(made + 0.5);
+        }
+    }
+    return 0;
+}
+
+static void i2s_pins_free(const i2sp_t *p) {
+    mg_pin_input(p->bclk, 0);
+    mg_pin_input(p->ws, 0);
+    if (p->dout >= 0) mg_pin_input(p->dout, 0);
+    if (p->din >= 0 && p->din != p->dout) mg_pin_input(p->din, 0);
+}
+
+/* Sends what is queued and a frame of zeros, then frees unit u. */
+static void i2s_free(int u) {
+    _lock_acquire(&s_i2s_tx_lock[u]);
+    _lock_acquire(&s_i2s_rx_lock[u]);
+    i2sp_t *p = &s_i2s[u];
+    if (p->tx) {
+        int64_t until = p->quiet_us + 2 * (1000000 / p->rate + 1), now = esp_timer_get_time();
+        if (until > now) vTaskDelay(pdMS_TO_TICKS((until - now + 999) / 1000) + 1);
+        i2s_channel_disable(p->tx);
+        i2s_del_channel(p->tx);
+    }
+    if (p->rx) {
+        i2s_channel_disable(p->rx);
+        i2s_del_channel(p->rx);
+    }
+    heap_caps_free(p->tx_conv);
+    heap_caps_free(p->rx_conv);
+    i2s_pins_free(p);
+    *p = (i2sp_t){0};
+    _lock_release(&s_i2s_rx_lock[u]);
+    _lock_release(&s_i2s_tx_lock[u]);
+}
+
+int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t rate_hz,
+                    int32_t bits, int32_t channels) {
+    if ((bits != 16 && bits != 32) || (channels != 1 && channels != 2) || rate_hz <= 0) return -1;
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(bclk) || !GPIO_IS_VALID_OUTPUT_GPIO(ws) || bclk == ws) return -1;
+    if (dout < 0 && din < 0) return -1;
+    if (dout >= 0 && (!GPIO_IS_VALID_OUTPUT_GPIO(dout) || dout == bclk || dout == ws)) return -1;
+    if (din >= 0 && (!GPIO_IS_VALID_GPIO(din) || din == bclk || din == ws)) return -1;
+    i2s_std_clk_config_t clk;
+    int32_t made = i2s_clock((uint32_t)rate_hz, (uint32_t)bits, &clk);
+    if (made <= 0) return -1;
+    int32_t got = -1;
+    _lock_acquire(&s_i2s_lock);
+    esp_log_level_set("i2s_common", ESP_LOG_NONE);  /* "rx switched to slave for full-duplex"; -1 says the rest */
+    for (int u = 0; u < I2S_UNITS; u++)                    /* a port on the same bclk closes first */
+        if ((s_i2s[u].tx || s_i2s[u].rx) && s_i2s[u].bclk == bclk) i2s_free(u);
+    int u = 0;
+    while (u < I2S_UNITS && (s_i2s[u].tx || s_i2s[u].rx)) u++;
+    if (u < I2S_UNITS && pin_free(bclk) && pin_free(ws) && pin_free(dout) && pin_free(din)) {
+        uint32_t fbytes = (uint32_t)bits / 4;              /* two slots */
+        uint32_t frames = (uint32_t)rate_hz / 100;         /* 10 ms */
+        if (frames < I2S_DMA_MIN / fbytes) frames = I2S_DMA_MIN / fbytes;
+        if (frames > 4092 / fbytes) frames = 4092 / fbytes;
+        i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(u, I2S_ROLE_MASTER);
+        cc.dma_desc_num = I2S_DESC;
+        cc.dma_frame_num = frames;
+        cc.auto_clear_after_cb = true;
+        i2sp_t p = { .bclk = (int16_t)bclk, .ws = (int16_t)ws, .dout = (int16_t)dout, .din = (int16_t)din,
+                     .bits = (uint8_t)bits, .channels = (uint8_t)channels, .frames = frames, .rate = made };
+        int ok = i2s_new_channel(&cc, dout >= 0 ? &p.tx : NULL, din >= 0 ? &p.rx : NULL) == ESP_OK;
+        if (ok) {
+            /* a variable: the ESP32's macro tests its width in a ?: of its own */
+            i2s_data_bit_width_t width = bits == 16 ? I2S_DATA_BIT_WIDTH_16BIT : I2S_DATA_BIT_WIDTH_32BIT;
+            i2s_std_config_t sc = {
+                .clk_cfg = clk,
+                .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(width, I2S_SLOT_MODE_STEREO),
+                .gpio_cfg = { .mclk = I2S_GPIO_UNUSED, .bclk = (gpio_num_t)bclk, .ws = (gpio_num_t)ws,
+                              .dout = dout >= 0 ? (gpio_num_t)dout : I2S_GPIO_UNUSED,
+                              .din = din >= 0 ? (gpio_num_t)din : I2S_GPIO_UNUSED },
+            };
+            if (channels == 1) {
+                if (p.tx) p.tx_conv = heap_caps_malloc(frames * fbytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                if (p.rx) p.rx_conv = heap_caps_malloc(frames * fbytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                ok = (!p.tx || p.tx_conv) && (!p.rx || p.rx_conv);
+            }
+            /* Nothing preloaded hands the driver every buffer but the first
+               as free, so the first write needn't wait for one to be sent. */
+            size_t none = 0;
+            ok = ok && (!p.tx || i2s_channel_init_std_mode(p.tx, &sc) == ESP_OK)
+                    && (!p.rx || i2s_channel_init_std_mode(p.rx, &sc) == ESP_OK)
+                    && (!p.tx || i2s_channel_preload_data(p.tx, &none, 0, &none) == ESP_OK);
+#if CONFIG_IDF_TARGET_ESP32
+            if (ok && p.tx) I2S_LL_GET_HW(u)->lc_conf.out_eof_mode = 0;   /* see above */
+#endif
+            ok = ok && (!p.tx || i2s_channel_enable(p.tx) == ESP_OK)
+                    && (!p.rx || i2s_channel_enable(p.rx) == ESP_OK);
+            if (ok) {
+                if (din >= 0 && din != dout) gpio_pulldown_en((gpio_num_t)din);
+                s_i2s[u] = p;
+                got = u;
+            } else {
+                if (p.tx) { i2s_channel_disable(p.tx); i2s_del_channel(p.tx); }
+                if (p.rx) { i2s_channel_disable(p.rx); i2s_del_channel(p.rx); }
+                heap_caps_free(p.tx_conv);
+                heap_caps_free(p.rx_conv);
+                i2s_pins_free(&p);
+            }
+        }
+    }
+    _lock_release(&s_i2s_lock);
+    return got;
+}
+
+int32_t mg_i2s_rate(int32_t port) {
+    return port >= 0 && port < I2S_UNITS && (s_i2s[port].tx || s_i2s[port].rx) ? s_i2s[port].rate : -1;
+}
+
+/* What is left of a wait that ends at `deadline` (INT64_MAX: none), in ms. */
+static uint32_t i2s_ms_left(int64_t deadline) {
+    if (deadline == INT64_MAX) return UINT32_MAX;
+    int64_t left = (deadline - esp_timer_get_time()) / 1000;
+    return left > 0 ? (uint32_t)left : 0;
+}
+static int64_t i2s_deadline(int32_t timeout_ms) {
+    return timeout_ms < 0 ? INT64_MAX : esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+}
+
+/* Sends `len` samples of `width` bits: the samples taken, or -1. */
+static int32_t i2s_send(int32_t port, const void *data, int64_t len, int width, int32_t timeout_ms) {
+    if (port < 0 || port >= I2S_UNITS || len < 0) return -1;
+    _lock_acquire(&s_i2s_tx_lock[port]);
+    i2sp_t *p = &s_i2s[port];
+    int64_t took = -1;
+    if (p->tx && p->bits == width) {
+        int bytes = width / 8, ch = p->channels;
+        size_t fb = 2u * (size_t)bytes;
+        int64_t n = len / ch, done = 0, deadline = i2s_deadline(timeout_ms);
+        if (n > INT32_MAX / 2) n = INT32_MAX / 2;
+        while (done < n) {
+            int64_t k = n - done < (int64_t)p->frames ? n - done : (int64_t)p->frames;
+            const uint8_t *src = (const uint8_t *)data + done * ch * bytes;
+            if (ch == 1) {                                 /* each sample in both slots */
+                for (int64_t i = 0; i < k; i++) {
+                    memcpy(p->tx_conv + i * fb, src + i * bytes, (size_t)bytes);
+                    memcpy(p->tx_conv + i * fb + bytes, src + i * bytes, (size_t)bytes);
+                }
+                src = p->tx_conv;
+            }
+            size_t w = 0;
+            i2s_channel_write(p->tx, src, (size_t)k * fb, &w, i2s_ms_left(deadline));
+            done += (int64_t)(w / fb);
+            if (w < (size_t)k * fb) break;                /* out of time */
+        }
+        if (done)
+            p->quiet_us = esp_timer_get_time()
+                        + ((int64_t)(I2S_DESC + 1) * p->frames + I2S_FIFO_BYTES / fb) * 1000000 / p->rate;
+        took = done * ch;
+    }
+    _lock_release(&s_i2s_tx_lock[port]);
+    return (int32_t)took;
+}
+
+/* Reads up to `len` samples of `width` bits: the samples read, or -1. */
+static int32_t i2s_take(int32_t port, void *out, int64_t len, int width, int32_t timeout_ms) {
+    if (port < 0 || port >= I2S_UNITS || len < 0) return -1;
+    _lock_acquire(&s_i2s_rx_lock[port]);
+    i2sp_t *p = &s_i2s[port];
+    int64_t got = -1;
+    if (p->rx && p->bits == width) {
+        int bytes = width / 8, ch = p->channels;
+        size_t fb = 2u * (size_t)bytes;
+        int64_t n = len / ch, done = 0, deadline = i2s_deadline(timeout_ms);
+        if (n > INT32_MAX / 2) n = INT32_MAX / 2;
+        while (done < n) {
+            int64_t k = n - done < (int64_t)p->frames ? n - done : (int64_t)p->frames;
+            uint8_t *dst = (uint8_t *)out + done * ch * bytes;
+            size_t r = 0;
+            i2s_channel_read(p->rx, ch == 1 ? p->rx_conv : dst, (size_t)k * fb, &r, i2s_ms_left(deadline));
+            int64_t f = (int64_t)(r / fb);
+            if (ch == 1)                                   /* the left slot of each frame */
+                for (int64_t i = 0; i < f; i++) memcpy(dst + i * bytes, p->rx_conv + i * fb, (size_t)bytes);
+            done += f;
+            if (r < (size_t)k * fb) break;
+        }
+        got = done * ch;
+    }
+    _lock_release(&s_i2s_rx_lock[port]);
+    return (int32_t)got;
+}
+
+int32_t mg_i2s_write(int32_t port, mg_sl_i16 samples, int32_t timeout_ms) {
+    return i2s_send(port, samples.data, samples.len, 16, timeout_ms);
+}
+int32_t mg_i2s_write32(int32_t port, mg_sl_i32 samples, int32_t timeout_ms) {
+    return i2s_send(port, samples.data, samples.len, 32, timeout_ms);
+}
+int32_t mg_i2s_read(int32_t port, mg_sl_i16 out, int32_t timeout_ms) {
+    return i2s_take(port, out.data, out.len, 16, timeout_ms);
+}
+int32_t mg_i2s_read32(int32_t port, mg_sl_i32 out, int32_t timeout_ms) {
+    return i2s_take(port, out.data, out.len, 32, timeout_ms);
+}
+
+void mg_i2s_close(int32_t port) {
+    _lock_acquire(&s_i2s_lock);
+    if (port >= 0 && port < I2S_UNITS && (s_i2s[port].tx || s_i2s[port].rx)) i2s_free(port);
+    _lock_release(&s_i2s_lock);
 }
 
 /* ---- interrupts: pin edges and timers, as events ------------------------

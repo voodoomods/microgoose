@@ -14,14 +14,17 @@
 //     zeros in a second. On the ESP32s and the Pico 2 W, dout == din reads
 //     back what it sends, bit for bit.
 //   - i2s_close sends what is queued: the data pin makes every edge those
-//     frames have. Two ports at once, and what a port refuses.
-// Pins (bclk, ws, dout, din; then bclk, ws, dout of a second port):
-//   ESP32-S3: GPIO13, 14, 18, 21; 15, 16, 17.
-//   ESP32: GPIO13, 14, 18, 21; 25, 26, 27.
-//   H7: PB13, PB12, PB15, PB14 (SPI2); PA5, PA4, PA7 (SPI1).
-//   Pico 2 W: GPIO2, 3, 4, 5; 6, 7, 8.
+//     frames have. Two ports at once (a third is refused where there are
+//     two at most), and what a port refuses.
+// Pins (bclk, ws, dout, din; then bclk, ws, dout of a second port; then
+// those of the third that is refused):
+//   ESP32-S3: GPIO13, 14, 18, 21; 15, 16, 17; 21, 12, 2.
+//   ESP32: GPIO13, 14, 18, 21; 25, 26, 27; 21, 12, 2.
+//   H7: PB13, PB12, PB15, PB14 (SPI2); PA5, PA4, PA7 (SPI1). It has three
+//     ports, and the test leaves the third alone.
+//   Pico 2 W: GPIO2, 3, 4, 5; 6, 7, 8; 10, 11, 12.
 // Nothing may be wired to them.
-//   microgoose run tests/stress/i2s_frames.goose --target s3 --seconds 90
+//   microgoose run tests/stress/i2s_frames.goose --target s3 --seconds 150
 import mcu;
 
 var FAILS: i64 = 0;
@@ -32,6 +35,9 @@ var DIN: i32 = 21;
 var BCLK2: i32 = 15;
 var WS2: i32 = 16;
 var DOUT2: i32 = 17;
+var BCLK3: i32 = 21;                    // -1: a third port opens
+var WS3: i32 = 12;
+var DOUT3: i32 = 2;
 var LOOPBACK = true;
 
 fn check(ok: bool, what: const u8[:]) {
@@ -300,15 +306,22 @@ fn loop_back(name: const u8[:], bits: i32, channels: i32) {
         for v in want { s.push(v as i32); }
         took = i2s_write32(port, s, -1);
     }
+    // what comes back from the frame of the first sample that isn't 0 on,
+    // 4 times what was sent at most
     var got: i64[>..] = [];
     let end = millis() + 300;
     while millis() < end {
-        if bits == 16 {
-            let k = i2s_read(port, b16, 20);
-            for i in k { got.push(b16[i]); }
-        } else {
-            let k = i2s_read32(port, b32, 20);
-            for i in k { got.push(b32[i]); }
+        var k: i32 = 0;
+        if bits == 16 { k = i2s_read(port, b16, 20); } else { k = i2s_read32(port, b32, 20); }
+        for i in k {
+            var v: i64 = 0;
+            if bits == 16 { v = b16[i]; } else { v = b32[i]; }
+            if got.len == 0 && v != 0 {
+                for j in i - i % (channels as i64)..i {
+                    if bits == 16 { got.push(b16[j]); } else { got.push(b32[j]); }
+                }
+            }
+            if (got.len > 0 || v != 0) && got.len < 4 * n { got.push(v); }
         }
     }
     i2s_close(port);
@@ -370,7 +383,7 @@ fn close_drains() {
     check(took == s.len && seen == edges, "i2s_close sends what is queued, then zeros");
 }
 
-fn two_ports(esp: bool) {
+fn two_ports() {
     let a = i2s_open(BCLK, WS, DOUT, -1, 16000, 16, 2);
     let b = i2s_open(BCLK2, WS2, DOUT2, -1, 8000, 32, 1);
     check(a >= 0 && b >= 0 && a != b, "two ports at once");
@@ -383,8 +396,8 @@ fn two_ports(esp: bool) {
     let ka = i2s_write(a, s16, -1);
     let kb = i2s_write32(b, s32, -1);
     check(ka == 3200 && kb == 800, "  and each takes its samples");
-    if esp {
-        check(i2s_open(DIN, 12, 2, -1, 16000, 16, 2) < 0, "  a third can't open (two I2S units)");
+    if BCLK3 >= 0 {
+        check(i2s_open(BCLK3, WS3, DOUT3, -1, 16000, 16, 2) < 0, "  a third can't open (two at most)");
     }
     i2s_close(a);
     i2s_close(b);
@@ -418,10 +431,12 @@ fn main() {
     if h7 {
         BCLK = 29; WS = 28; DOUT = 31; DIN = 30;
         BCLK2 = 5; WS2 = 4; DOUT2 = 7;
+        BCLK3 = -1;
         LOOPBACK = false;
     } else if pico {
         BCLK = 2; WS = 3; DOUT = 4; DIN = 5;
         BCLK2 = 6; WS2 = 7; DOUT2 = 8;
+        BCLK3 = 10; WS3 = 11; DOUT3 = 12;
     } else if !s3 {
         BCLK2 = 25; WS2 = 26; DOUT2 = 27;
     }
@@ -455,7 +470,7 @@ fn main() {
     }
 
     close_drains();
-    two_ports(!h7 && !pico);
+    two_ports();
     refusals();
     print("fails: ", FAILS);
 }
