@@ -1154,6 +1154,10 @@ typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; }
     __attribute__((packed)) mg_sl_u16;   /* Goose's sl_u16: see microgoose.h */
 typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; }
     __attribute__((packed)) mg_sl_u8;    /* Goose's sl_u8 */
+typedef struct { union { int16_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_i16;   /* Goose's sl_i16 */
+typedef struct { union { int32_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_i32;   /* Goose's sl_i32 */
 
 #define ADC_SMP_PIN  5u   /* 64.5 cycles: sources up to a few kOhm */
 #define ADC_SMP_INT  7u   /* 810.5 cycles: VREFINT and the sensor need > 9 us */
@@ -2241,7 +2245,8 @@ void mg_i2c_close(int32_t bus) {
 
 /* ---- SPI: SPI1-SPI4, masters --------------------------------------------
    Kernel clock: PLL1 Q (SPI1-3) or PCLK2 (SPI4), 100 MHz, divided by a power
-   of two from 2 to 256: 50 MHz down to 391 kHz. 8-bit frames, MSB first,
+   of two from 2 to 256: 50 MHz down to 391 kHz. (SPI1-3 run from PLL3 instead
+   while an I2S port has it tuned: see I2S.) 8-bit frames, MSB first,
    software NSS. AFCNTR keeps SCK at its idle level between transfers. Each
    transfer runs TSIZE bytes at a time, feeding and draining the FIFOs. */
 static SPI_TypeDef *const k_spi[4] = { SPI1, SPI2, SPI3, SPI4 };
@@ -2266,6 +2271,8 @@ static const af_pin_t k_spi_mosi[] = {
 static int8_t s_spi_pins[4][3];                            /* sck, mosi, miso, each + 1; 0: none */
 static uint8_t s_spi_open[4];
 static uint32_t s_spi_hz[4];
+static int i2s_holds(int b);          /* an I2S port has SPI b (see I2S) */
+static void spi123_home(void);
 
 static void spi_clock(int b, int on) {
     volatile uint32_t *en = b == 0 || b == 3 ? &RCC->APB2ENR : &RCC->APB1LENR;
@@ -2291,7 +2298,7 @@ int32_t mg_spi_open(int32_t sck, int32_t mosi, int32_t miso, int32_t hz, int32_t
         if (s_spi_open[b] && s_spi_pins[b][0] == sck + 1 && s_spi_pins[b][1] == mosi + 1
             && s_spi_pins[b][2] == miso + 1) spi_free(b);
     for (int b = 0; b < 4; b++) {
-        if (s_spi_open[b]) continue;
+        if (s_spi_open[b] || i2s_holds(b)) continue;
         const af_pin_t *pc = af_find(k_spi_sck, NELEM(k_spi_sck), sck, b);
         const af_pin_t *po = mosi >= 0 ? af_find(k_spi_mosi, NELEM(k_spi_mosi), mosi, b) : NULL;
         const af_pin_t *pi = miso >= 0 ? af_find(k_spi_miso, NELEM(k_spi_miso), miso, b) : NULL;
@@ -2375,7 +2382,471 @@ uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out) 
 }
 void mg_spi_close(int32_t bus) {
     HAL_GUARD();
-    if (bus >= 0 && bus < 4 && s_spi_open[bus]) spi_free(bus);
+    if (bus >= 0 && bus < 4 && s_spi_open[bus]) {
+        spi_free(bus);
+        spi123_home();
+    }
+}
+
+/* ---- I2S: SPI1-SPI3 in I2S mode, masters ---------------------------------
+   Standard (Philips) I2S, MSB first, MCK off, each channel as long as its
+   data: a frame is 32 or 64 bit clocks. CK, SDO (dout) and SDI (din) are on
+   the SPI's SCK, MOSI and MISO pins, WS on its NSS pins. The bit clock is the
+   SPI1-3 kernel clock over D = 2 x I2SDIV + ODD (1, 2, 4 .. 511).
+
+   For an exact rate, PLL3 (otherwise unused) is tuned with its fractional N
+   to bclk x D, the largest D that keeps it at or under 100 MHz, and SPI1-3
+   are moved to its P output. Only while no SPI bus on SPI1-3 and no other
+   I2S port is open: each counts on the clock it was opened with. Otherwise
+   D comes from the clock as it is (PLL1 Q's 100 MHz, or PLL3 as the port
+   open tuned it), and the rate is as near as that gets. When the last of
+   them closes, SPI1-3 go back to PLL1 Q. The time base (the cycle counter)
+   and PLL3 both run from the HSI, so its error doesn't show between them.
+
+   Each direction has a DMA2 stream (SPI n: streams 2n TX and 2n+1 RX; DMA1
+   streams 4-7 are the LED strips') going round a buffer of two halves of
+   about 10 ms (whole cache lines, 8 frames at least), in AXI SRAM (DMA
+   can't reach the DTCM). The interrupt
+   at the end of each half refills it from the TX ring, with zeros if the
+   ring is short, and cleans it from the D-cache; or invalidates the half
+   that came in and copies it to the RX ring, which drops the oldest frames
+   when it is full. The rings hold at least 64 ms. A frame, in the rings and
+   the buffers alike, is the left slot then the right: two halfwords or two
+   words, as the data register takes them one at a time. */
+#define I2S_PORTS 3
+#define PLL3_REF_HZ 12800000u            /* HSI 64 MHz / DIVM3 5: PLL3RGE 8-16 MHz */
+#define I2S_KER_MAX 100000000u           /* tuned no faster than PLL1 Q */
+typedef struct {
+    uint8_t open, closing, bits, channels;
+    int8_t pin[4];                       /* ck, ws, sdo, sdi; -1: none */
+    int32_t rate;                        /* frames a second, as the clocks make it */
+    uint32_t half, fsz, mask;            /* frames a DMA half; bytes a frame; ring frames - 1 */
+    uint8_t *txbuf, *rxbuf;              /* the DMA's, two halves each */
+    uint8_t *txring, *rxring;
+    volatile uint32_t txhead, txtail, rxhead, rxtail;   /* frames, counting up */
+    volatile uint32_t quiet;             /* halves of zeros only, filled in a row */
+} i2s_t;
+static i2s_t s_i2s[I2S_PORTS];
+static const af_pin_t k_i2s_ws[] = {
+    {4, 0, 5}, {15, 0, 5},                                 /* SPI1: PA4 PA15 */
+    {28, 1, 5}, {25, 1, 5}, {11, 1, 5},                    /* SPI2: PB12 PB9 PA11 */
+    {4, 2, 6}, {15, 2, 6},                                 /* SPI3: PA4 PA15 */
+};
+static DMA_Stream_TypeDef *const k_i2s_dma[2 * I2S_PORTS] = {
+    DMA2_Stream0, DMA2_Stream1, DMA2_Stream2, DMA2_Stream3, DMA2_Stream4, DMA2_Stream5 };
+static const IRQn_Type k_i2s_irq[2 * I2S_PORTS] = {
+    DMA2_Stream0_IRQn, DMA2_Stream1_IRQn, DMA2_Stream2_IRQn,
+    DMA2_Stream3_IRQn, DMA2_Stream4_IRQn, DMA2_Stream5_IRQn };
+static const uint8_t k_i2s_req[2 * I2S_PORTS] = {
+    DMA_REQUEST_SPI1_TX, DMA_REQUEST_SPI1_RX, DMA_REQUEST_SPI2_TX,
+    DMA_REQUEST_SPI2_RX, DMA_REQUEST_SPI3_TX, DMA_REQUEST_SPI3_RX };
+static const uint8_t k_dma_flags[4] = { 0, 6, 16, 22 };   /* a stream's flags in LISR / HISR */
+
+static uint8_t s_pll3;                   /* SPI1-3 are on PLL3 P, as tuned below */
+static uint32_t s_pll3_t, s_pll3_p;      /* its VCO in steps of PLL3_REF_HZ / 8192; P */
+
+static int i2s_holds(int b) { return b < I2S_PORTS && s_i2s[b].open; }
+
+/* The SPI1-3 kernel clock: num / den Hz. */
+static void spi123_clock(uint64_t *num, uint64_t *den) {
+    if (s_pll3) {
+        *num = (uint64_t)PLL3_REF_HZ * s_pll3_t;
+        *den = 8192u * (uint64_t)s_pll3_p;
+    } else {
+        *num = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI123);
+        *den = 1;
+    }
+}
+
+/* Back to PLL1 Q, once no SPI bus or I2S port on SPI1-3 is left. */
+static void spi123_home(void) {
+    if (!s_pll3) return;
+    for (int b = 0; b < I2S_PORTS; b++) if (s_spi_open[b] || s_i2s[b].open) return;
+    RCC->D2CCIP1R &= ~RCC_D2CCIP1R_SPI123SEL;
+    RCC->CR &= ~RCC_CR_PLL3ON;
+    s_pll3 = 0;
+}
+
+/* PLL3 P at `hz` (or at its slowest, 1.5 MHz) and SPI1-3 on it; false if it
+   didn't lock, leaving them on PLL1 Q. The VCO runs at 192-400 MHz. */
+static int pll3_tune(uint64_t hz) {
+    RCC->D2CCIP1R &= ~RCC_D2CCIP1R_SPI123SEL;            /* PLL1 Q while PLL3 changes */
+    s_pll3 = 0;
+    if ((RCC->PLLCKSELR & RCC_PLLCKSELR_PLLSRC) || (RCC->CR & RCC_CR_HSIDIV)) return 0;  /* not HSI's 64 MHz */
+    uint64_t p = (300000000u + hz - 1) / hz;
+    if (p > 128) p = 128;
+    uint64_t vco = hz * p;
+    if (vco < 192000000u) vco = 192000000u;
+    uint64_t t = (vco * 8192u + PLL3_REF_HZ / 2) / PLL3_REF_HZ;
+    RCC->CR &= ~RCC_CR_PLL3ON;
+    uint32_t t0 = HAL_GetTick();
+    while (RCC->CR & RCC_CR_PLL3RDY) if (HAL_GetTick() - t0 > 2) return 0;
+    RCC->PLLCKSELR = (RCC->PLLCKSELR & ~RCC_PLLCKSELR_DIVM3) | 5u << RCC_PLLCKSELR_DIVM3_Pos;
+    RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL3FRACEN | RCC_PLLCFGR_PLL3VCOSEL | RCC_PLLCFGR_PLL3RGE
+                                     | RCC_PLLCFGR_DIVQ3EN | RCC_PLLCFGR_DIVR3EN))
+                 | 3u << RCC_PLLCFGR_PLL3RGE_Pos | RCC_PLLCFGR_DIVP3EN;      /* wide VCO */
+    RCC->PLL3DIVR = (uint32_t)((t >> 13) - 1) | (uint32_t)(p - 1) << RCC_PLL3DIVR_P3_Pos
+                  | 1u << RCC_PLL3DIVR_Q3_Pos | 1u << RCC_PLL3DIVR_R3_Pos;
+    RCC->PLL3FRACR = (uint32_t)(t & 0x1FFF) << RCC_PLL3FRACR_FRACN3_Pos;
+    RCC->PLLCFGR |= RCC_PLLCFGR_PLL3FRACEN;
+    RCC->CR |= RCC_CR_PLL3ON;
+    t0 = HAL_GetTick();
+    while (!(RCC->CR & RCC_CR_PLL3RDY))
+        if (HAL_GetTick() - t0 > 2) { RCC->CR &= ~RCC_CR_PLL3ON; return 0; }
+    RCC->D2CCIP1R = (RCC->D2CCIP1R & ~RCC_D2CCIP1R_SPI123SEL) | 2u << RCC_D2CCIP1R_SPI123SEL_Pos;
+    s_pll3 = 1;
+    s_pll3_t = (uint32_t)t;
+    s_pll3_p = (uint32_t)p;
+    return 1;
+}
+
+/* The D that makes a bit clock nearest `bclk` from num / den Hz. */
+static uint32_t i2s_div(uint64_t num, uint64_t den, uint64_t bclk) {
+    uint64_t d = (num + den * bclk / 2) / (den * bclk);
+    if (d < 1) d = 1;
+    if (d > 511) d = 511;
+    if (d == 3) d = num * 3 > 8 * den * bclk ? 4 : 2;     /* 3 can't be: the nearer of 2 and 4 */
+    return (uint32_t)d;
+}
+
+/* Reads and clears DMA2 stream n's flags. */
+static uint32_t dma2_flags(int n) {
+    volatile uint32_t *isr = n < 4 ? &DMA2->LISR : &DMA2->HISR;
+    volatile uint32_t *ifcr = n < 4 ? &DMA2->LIFCR : &DMA2->HIFCR;
+    uint32_t f = *isr >> k_dma_flags[n % 4] & 0x3Du;
+    *ifcr = 0x3Du << k_dma_flags[n % 4];
+    return f;
+}
+
+/* The TX half `h` went to the FIFO: the next frames in its place. */
+static void i2s_fill(i2s_t *p, int h) {
+    uint8_t *w = p->txbuf + (size_t)h * p->half * p->fsz;
+    uint32_t tail = p->txtail, n = p->txhead - tail;
+    if (n > p->half) n = p->half;
+    for (uint32_t k = 0; k < n;) {
+        uint32_t at = (tail + k) & p->mask, run = p->mask + 1 - at;
+        if (run > n - k) run = n - k;
+        memcpy(w + k * p->fsz, p->txring + at * p->fsz, run * p->fsz);
+        k += run;
+    }
+    memset(w + n * p->fsz, 0, (p->half - n) * p->fsz);
+    p->txtail = tail + n;
+    p->quiet = n ? 0 : p->quiet < 255 ? p->quiet + 1 : 255;
+    SCB_CleanDCache_by_Addr((uint32_t *)w, (int32_t)(p->half * p->fsz));
+}
+
+/* The RX half `h` came in: to the ring, past the oldest if it's full. */
+static void i2s_took(i2s_t *p, int h) {
+    uint8_t *r = p->rxbuf + (size_t)h * p->half * p->fsz;
+    SCB_InvalidateDCache_by_Addr((uint32_t *)r, (int32_t)(p->half * p->fsz));
+    uint32_t head = p->rxhead;
+    for (uint32_t k = 0; k < p->half;) {
+        uint32_t at = (head + k) & p->mask, run = p->mask + 1 - at;
+        if (run > p->half - k) run = p->half - k;
+        memcpy(p->rxring + at * p->fsz, r + k * p->fsz, run * p->fsz);
+        k += run;
+    }
+    head += p->half;
+    p->rxhead = head;
+    if (head - p->rxtail > p->mask + 1) p->rxtail = head - (p->mask + 1);
+}
+
+static void i2s_irq(int n) {
+    i2s_t *p = &s_i2s[n / 2];
+    uint32_t f = dma2_flags(n);
+    if (!p->open) return;
+    for (int h = 0; h < 2; h++) {
+        if (!(f & (0x10u << h))) continue;                 /* HTIF: the first half; TCIF: the second */
+        if (n & 1) i2s_took(p, h);
+        else i2s_fill(p, h);
+    }
+    wake_waiters();
+}
+void DMA2_Stream0_IRQHandler(void) { i2s_irq(0); }
+void DMA2_Stream1_IRQHandler(void) { i2s_irq(1); }
+void DMA2_Stream2_IRQHandler(void) { i2s_irq(2); }
+void DMA2_Stream3_IRQHandler(void) { i2s_irq(3); }
+void DMA2_Stream4_IRQHandler(void) { i2s_irq(4); }
+void DMA2_Stream5_IRQHandler(void) { i2s_irq(5); }
+
+/* DMA2 stream n round `items` of mem, to or from the data register at par. */
+static void i2s_dma(int n, volatile uint32_t *par, void *mem, uint32_t items, uint32_t cr) {
+    DMA_Stream_TypeDef *st = k_i2s_dma[n];
+    st->CR = 0;
+    while (st->CR & DMA_SxCR_EN) {}
+    dma2_flags(n);
+    (DMAMUX1_Channel8 + n)->CCR = k_i2s_req[n];
+    st->PAR = (uint32_t)par;
+    st->M0AR = (uint32_t)mem;
+    st->NDTR = items;
+    st->FCR = 0;                                         /* direct: an item at a time */
+    st->CR = cr | DMA_SxCR_CIRC | DMA_SxCR_MINC | DMA_SxCR_PL_1 | DMA_SxCR_HTIE | DMA_SxCR_TCIE
+           | DMA_SxCR_TEIE;
+    NVIC_SetPriority(k_i2s_irq[n], 4);                   /* as the LED strips': a refill can't wait */
+    NVIC_EnableIRQ(k_i2s_irq[n]);
+    st->CR |= DMA_SxCR_EN;
+}
+
+static void i2s_free(int b) {
+    i2s_t *p = &s_i2s[b];
+    SPI_TypeDef *s = k_spi[b];
+    s->CFG1 &= ~(SPI_CFG1_TXDMAEN | SPI_CFG1_RXDMAEN);
+    for (int n = 2 * b; n < 2 * b + 2; n++) {
+        NVIC_DisableIRQ(k_i2s_irq[n]);
+        k_i2s_dma[n]->CR = 0;
+        while (k_i2s_dma[n]->CR & DMA_SxCR_EN) {}
+        dma2_flags(n);
+        NVIC_ClearPendingIRQ(k_i2s_irq[n]);
+    }
+    s->CR1 &= ~SPI_CR1_SPE;
+    for (int k = 0; k < 4; k++) pin_release(p->pin[k]);
+    s->I2SCFGR = 0;
+    s->CFG2 = 0;
+    spi_clock(b, 0);
+    free(p->txbuf);
+    free(p->rxbuf);
+    free(p->txring);
+    free(p->rxring);
+    *p = (i2s_t){ 0 };
+}
+
+static i2s_t *i2s_at(int32_t port) {
+    return port >= 0 && port < I2S_PORTS && s_i2s[port].open && !s_i2s[port].closing ? &s_i2s[port] : NULL;
+}
+
+void mg_i2s_close(int32_t port);
+
+int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t rate_hz,
+                    int32_t bits, int32_t channels) {
+    if (bclk < 0 || ws < 0 || (dout < 0 && din < 0) || (dout >= 0 && dout == din) || rate_hz <= 0
+        || (bits != 16 && bits != 32) || (channels != 1 && channels != 2)) return -1;
+    for (int b = 0; b < I2S_PORTS; b++)                  /* a port on the same bclk closes first */
+        if (s_i2s[b].open && s_i2s[b].pin[0] == bclk) mg_i2s_close(b);
+    HAL_GUARD();
+    int b = 0;
+    const af_pin_t *pc = NULL, *pw = NULL, *po = NULL, *pi = NULL;
+    for (; b < I2S_PORTS; b++) {
+        if (s_i2s[b].open || s_spi_open[b]) continue;
+        pc = af_find(k_spi_sck, NELEM(k_spi_sck), bclk, b);
+        pw = af_find(k_i2s_ws, NELEM(k_i2s_ws), ws, b);
+        po = dout >= 0 ? af_find(k_spi_mosi, NELEM(k_spi_mosi), dout, b) : NULL;
+        pi = din >= 0 ? af_find(k_spi_miso, NELEM(k_spi_miso), din, b) : NULL;
+        if (pc && pw && (dout < 0 || po) && (din < 0 || pi)) break;
+    }
+    if (b == I2S_PORTS) return -1;
+
+    uint64_t fb = 2u * (uint32_t)bits, bck = (uint64_t)rate_hz * fb;
+    int alone = 1;
+    for (int k = 0; k < I2S_PORTS; k++) if (s_spi_open[k] || s_i2s[k].open) alone = 0;
+    if (alone && bck <= I2S_KER_MAX) {
+        uint64_t d = I2S_KER_MAX / bck;
+        if (d > 511) d = 511;
+        if (d == 3) d = 2;
+        pll3_tune(bck * d);
+    }
+    uint64_t num, den;
+    spi123_clock(&num, &den);
+    uint32_t d = i2s_div(num, den, bck);
+    int64_t made = (int64_t)((num + den * d * fb / 2) / (den * d * fb));
+    uint32_t half = (uint32_t)((made + 99) / 100);               /* 10 ms */
+    half = half < 8 ? 8 : (half + 7) & ~7u;                      /* whole cache lines */
+    if (made <= 0 || made > 1000000 || 4 * half > 0xFFFF) { spi123_home(); return -1; }
+    uint32_t need = (uint32_t)(made * 64 / 1000), cap = 16;
+    if (need < 2 * half) need = 2 * half;
+    while (cap < need) cap <<= 1;
+
+    i2s_t *p = &s_i2s[b];
+    uint32_t fsz = (uint32_t)bits / 4;                           /* two slots */
+    size_t dma = (size_t)2 * half * fsz, ring = (size_t)cap * fsz;
+    *p = (i2s_t){ .bits = (uint8_t)bits, .channels = (uint8_t)channels, .rate = (int32_t)made,
+                  .half = half, .fsz = fsz, .mask = cap - 1,
+                  .pin = { (int8_t)bclk, (int8_t)ws, (int8_t)dout, (int8_t)din } };
+    if (dout >= 0) { p->txbuf = memalign(32, dma); p->txring = malloc(ring); }
+    if (din >= 0) { p->rxbuf = memalign(32, dma); p->rxring = malloc(ring); }
+    if ((dout >= 0 && (!p->txbuf || !p->txring)) || (din >= 0 && (!p->rxbuf || !p->rxring))) {
+        free(p->txbuf); free(p->txring); free(p->rxbuf); free(p->rxring);
+        *p = (i2s_t){ 0 };
+        spi123_home();
+        return -1;
+    }
+
+    spi_clock(b, 1);
+    volatile uint32_t *rst = b == 0 ? &RCC->APB2RSTR : &RCC->APB1LRSTR;
+    uint32_t rbit = b == 0 ? RCC_APB2RSTR_SPI1RST : b == 1 ? RCC_APB1LRSTR_SPI2RST : RCC_APB1LRSTR_SPI3RST;
+    *rst |= rbit;                                                /* from its reset state, as the HAL's */
+    *rst &= ~rbit;
+    SPI_TypeDef *s = k_spi[b];
+    uint32_t mode = dout >= 0 && din >= 0 ? 5u : dout >= 0 ? 2u : 3u;   /* master full duplex, TX, RX */
+    s->I2SCFGR = d >= 2 ? (d / 2) << SPI_I2SCFGR_I2SDIV_Pos | (d & 1 ? SPI_I2SCFGR_ODD : 0)
+                        : SPI_I2SCFGR_ODD;                       /* D 1: I2SDIV 0, ODD 1 */
+    s->I2SCFGR |= SPI_I2SCFGR_I2SMOD | mode << SPI_I2SCFGR_I2SCFG_Pos
+                | (bits == 32 ? SPI_I2SCFGR_DATLEN_1 | SPI_I2SCFGR_CHLEN : 0);
+    s->IFCR = 0x0FF8u;
+    s->CFG2 = SPI_CFG2_AFCNTR;                       /* its pins stay driven, idle, while it's off */
+    af_set(bclk, pc->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+    af_set(ws, pw->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+    if (po) af_set(dout, po->af, GPIO_MODE_AF_PP, GPIO_NOPULL);
+    if (pi) af_set(din, pi->af, GPIO_MODE_AF_PP, GPIO_PULLDOWN);
+
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+    (void)RCC->AHB1ENR;
+    uint32_t size = bits == 16 ? DMA_SxCR_PSIZE_0 | DMA_SxCR_MSIZE_0 : DMA_SxCR_PSIZE_1 | DMA_SxCR_MSIZE_1;
+    p->open = 1;
+    if (p->txbuf) {
+        memset(p->txbuf, 0, dma);
+        SCB_CleanDCache_by_Addr((uint32_t *)p->txbuf, (int32_t)dma);
+        i2s_dma(2 * b, &s->TXDR, p->txbuf, 4 * half, DMA_SxCR_DIR_0 | size);
+        s->CFG1 |= SPI_CFG1_TXDMAEN;
+    }
+    if (p->rxbuf) {
+        SCB_InvalidateDCache_by_Addr((uint32_t *)p->rxbuf, (int32_t)dma);
+        i2s_dma(2 * b + 1, &s->RXDR, p->rxbuf, 4 * half, size);
+        s->CFG1 |= SPI_CFG1_RXDMAEN;
+    }
+    s->CR1 |= SPI_CR1_SPE;
+    s->CR1 |= SPI_CR1_CSTART;
+    return b;
+}
+
+int32_t mg_i2s_rate(int32_t port) {
+    HAL_GUARD();
+    i2s_t *p = i2s_at(port);
+    return p ? p->rate : -1;
+}
+
+/* len samples of `bits` from src into the TX ring, waiting up to timeout_ms
+   for room: the samples taken, or -1. */
+static int32_t i2s_put(int32_t port, const void *src, int64_t len, int bits, int32_t timeout_ms) {
+    uint32_t ch;
+    {
+        HAL_GUARD();
+        i2s_t *p = i2s_at(port);
+        if (!p || p->bits != bits || !p->txring || len < 0) return -1;
+        ch = p->channels;
+    }
+    int64_t frames = len / ch;
+    uint32_t want = frames > 0x3FFFFFFF ? 0x3FFFFFFF : (uint32_t)frames, done = 0, t0 = HAL_GetTick();
+    for (;;) {
+        IRQ_WAIT(w);
+        {
+            HAL_GUARD();
+            i2s_t *p = i2s_at(port);
+            if (!p) break;                                   /* closed meanwhile */
+            uint32_t head = p->txhead, room = p->mask + 1 - (head - p->txtail);
+            uint32_t k = want - done < room ? want - done : room;
+            for (uint32_t i = 0; i < k; i++) {
+                uint32_t at = (head + i) & p->mask, j = (done + i) * ch;
+                if (bits == 16) {
+                    const int16_t *v = src;
+                    uint32_t l = (uint16_t)v[j], r = ch == 2 ? (uint16_t)v[j + 1] : l;
+                    ((uint32_t *)p->txring)[at] = l | r << 16;
+                } else {
+                    const int32_t *v = src;
+                    uint32_t *q = (uint32_t *)p->txring + 2 * at;
+                    q[0] = (uint32_t)v[j];
+                    q[1] = (uint32_t)v[ch == 2 ? j + 1 : j];
+                }
+            }
+            __DMB();                                         /* the frames before the head */
+            p->txhead = head + k;
+            done += k;
+        }
+        if (done == want || timeout_ms == 0
+            || (timeout_ms > 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms)) break;
+        irq_sleep(&w);
+    }
+    return (int32_t)(done * ch);
+}
+
+/* Up to len samples of `bits` from the RX ring into out, waiting up to
+   timeout_ms for them: the samples read, or -1. */
+static int32_t i2s_get(int32_t port, void *out, int64_t len, int bits, int32_t timeout_ms) {
+    uint32_t ch;
+    {
+        HAL_GUARD();
+        i2s_t *p = i2s_at(port);
+        if (!p || p->bits != bits || !p->rxring || len < 0) return -1;
+        ch = p->channels;
+    }
+    int64_t frames = len / ch;
+    uint32_t want = frames > 0x3FFFFFFF ? 0x3FFFFFFF : (uint32_t)frames, done = 0, t0 = HAL_GetTick();
+    for (;;) {
+        IRQ_WAIT(w);
+        {
+            HAL_GUARD();
+            i2s_t *p = i2s_at(port);
+            if (!p) break;
+            for (;;) {           /* a few frames at a time, the interrupt held off: it moves the tail too */
+                uint32_t primask = __get_PRIMASK();
+                __disable_irq();
+                uint32_t tail = p->rxtail, k = p->rxhead - tail;
+                if (k > want - done) k = want - done;
+                if (k > 64) k = 64;
+                for (uint32_t i = 0; i < k; i++) {
+                    uint32_t at = (tail + i) & p->mask, j = (done + i) * ch;
+                    if (bits == 16) {
+                        uint32_t v = ((const uint32_t *)p->rxring)[at];
+                        int16_t *o = out;
+                        o[j] = (int16_t)v;
+                        if (ch == 2) o[j + 1] = (int16_t)(v >> 16);
+                    } else {
+                        const uint32_t *q = (const uint32_t *)p->rxring + 2 * at;
+                        int32_t *o = out;
+                        o[j] = (int32_t)q[0];
+                        if (ch == 2) o[j + 1] = (int32_t)q[1];
+                    }
+                }
+                p->rxtail = tail + k;
+                __set_PRIMASK(primask);
+                done += k;
+                if (!k) break;
+            }
+        }
+        if (done == want || timeout_ms == 0
+            || (timeout_ms > 0 && HAL_GetTick() - t0 >= (uint32_t)timeout_ms)) break;
+        irq_sleep(&w);
+    }
+    return (int32_t)(done * ch);
+}
+
+int32_t mg_i2s_write(int32_t port, mg_sl_i16 samples, int32_t timeout_ms) {
+    return i2s_put(port, samples.data, samples.len, 16, timeout_ms);
+}
+int32_t mg_i2s_write32(int32_t port, mg_sl_i32 samples, int32_t timeout_ms) {
+    return i2s_put(port, samples.data, samples.len, 32, timeout_ms);
+}
+int32_t mg_i2s_read(int32_t port, mg_sl_i16 out, int32_t timeout_ms) {
+    return i2s_get(port, out.data, out.len, 16, timeout_ms);
+}
+int32_t mg_i2s_read32(int32_t port, mg_sl_i32 out, int32_t timeout_ms) {
+    return i2s_get(port, out.data, out.len, 32, timeout_ms);
+}
+
+/* What is queued goes out, then zeros. Once the ring is empty and three
+   halves of zeros were filled after the last frames, the DMA has moved the
+   first of them all to the FIFO, which holds 16 bytes (a half is 32 or
+   more): the last frames are out, and a frame of zeros or more after them. */
+void mg_i2s_close(int32_t port) {
+    i2s_t *p;
+    {
+        HAL_GUARD();
+        p = i2s_at(port);
+        if (!p) return;
+        p->closing = 1;
+    }
+    if (p->txring) {
+        uint32_t limit = (uint32_t)((uint64_t)(p->mask + 1 + 4 * p->half) * 1000 / (uint32_t)p->rate) + 50;
+        uint32_t t0 = HAL_GetTick();
+        for (;;) {
+            IRQ_WAIT(w);
+            if (p->txhead == p->txtail && p->quiet >= 3) break;
+            if (HAL_GetTick() - t0 > limit) break;           /* no DMA (the emulator has none) */
+            irq_sleep(&w);
+        }
+    }
+    HAL_GUARD();
+    i2s_free(port);
+    spi123_home();
 }
 
 /* ---- interrupts: pin edges and timers, as events ------------------------

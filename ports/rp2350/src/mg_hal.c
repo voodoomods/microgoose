@@ -1021,6 +1021,412 @@ void mg_spi_close(int32_t bus) {
 }
 
 /* ======================================================================
+   I2S: two ports, each a PIO state machine running a program assembled
+   here for its pins and width. bclk is the side-set pin, ws the `set` pin,
+   dout the `out` pin and din the `in` pin; a direction the port doesn't
+   have is nops. A bit takes 4 cycles: data changes as bclk falls, din is
+   read as it rises. Y counts a slot's bits, N = bits - 2:
+       0  left:  out pins,1  side 0 [1]
+       1         in pins,1   side 1
+       2         jmp y--,0   side 1
+       3         set pins,1  side 0      ws high with the left slot's LSB
+       4         out pins,1  side 0
+       5         in pins,1   side 1
+       6         set y,N     side 1
+       7  right: out pins,1  side 0 [1]
+       8         in pins,1   side 1
+       9         jmp y--,7   side 1
+       10        set pins,0  side 0      ws low with the right slot's LSB
+       11        out pins,1  side 0
+       12        in pins,1   side 1
+       13 entry: set y,N     side 1      (wraps to 0)
+   so each slot's MSB goes out a bit after ws changes: standard I2S. OSR
+   and ISR shift left 32 bits at a time: a 16-bit frame is one word, left
+   in the top half; a 32-bit frame two words, left first. The FIFOs never
+   run dry or full, which would stop the clocks: two DMA channels each way
+   take turns on two halves of about 10 ms, and DMA_IRQ_1 refills a half
+   that has gone out from the port's ring (zeros when the ring is short),
+   or empties a half that came in into the receive ring, which keeps the
+   newest samples. Mono is done here: a sample goes out in both slots, and
+   the left slot comes back. */
+typedef struct { union { int16_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_i16;  /* Goose's sl_i16 */
+typedef struct { union { int32_t *data; uint64_t data__mgpad; }; int64_t len; }
+    __attribute__((packed)) mg_sl_i32;  /* Goose's sl_i32 */
+
+#define I2S_MAX 2
+#define I2S_LEN 14
+#define I2S_ENTRY 13
+typedef struct {
+    PIO pio; uint sm, offset;
+    pio_program_t prog;
+    uint16_t code[I2S_LEN];
+    uint8_t open, bits, channels, wpf;      /* wpf: words a frame */
+    int8_t bclk, ws, dout, din;
+    int32_t rate;                           /* the rate made, Hz */
+    uint32_t half;                          /* words a DMA half */
+    int tx[2], rx[2];                       /* DMA channels; -1: none */
+    uint32_t *txh[2], *rxh[2];              /* the halves */
+    uint32_t *txr, *rxr, cap;               /* the rings: cap words, a power of two */
+    volatile uint32_t txhead, txtail, rxhead, rxtail;   /* words, free-running */
+    volatile uint32_t sent;                 /* halves the TX DMA has finished */
+    void *mem;                              /* one allocation for all of the above */
+} i2s_t;
+static i2s_t s_i2s[I2S_MAX];
+static uint8_t s_i2s_irq;
+
+static i2s_t *i2s_at(int32_t port) {
+    return port >= 0 && port < I2S_MAX && s_i2s[port].open ? &s_i2s[port] : NULL;
+}
+
+static void i2s_assemble(i2s_t *p) {
+    uint16_t out = p->dout >= 0 ? (uint16_t)pio_encode_out(pio_pins, 1) : (uint16_t)pio_encode_nop();
+    uint16_t in = p->din >= 0 ? (uint16_t)pio_encode_in(pio_pins, 1) : (uint16_t)pio_encode_nop();
+    uint16_t lo = (uint16_t)pio_encode_sideset(1, 0), hi = (uint16_t)pio_encode_sideset(1, 1);
+    uint16_t n = (uint16_t)pio_encode_set(pio_y, p->bits - 2u);
+    uint16_t *c = p->code;
+    c[0] = out | lo | (uint16_t)pio_encode_delay(1);
+    c[1] = in | hi;
+    c[2] = (uint16_t)pio_encode_jmp_y_dec(0) | hi;
+    c[3] = (uint16_t)pio_encode_set(pio_pins, 1) | lo;
+    c[4] = out | lo;
+    c[5] = in | hi;
+    c[6] = n | hi;
+    c[7] = out | lo | (uint16_t)pio_encode_delay(1);
+    c[8] = in | hi;
+    c[9] = (uint16_t)pio_encode_jmp_y_dec(7) | hi;
+    c[10] = (uint16_t)pio_encode_set(pio_pins, 0) | lo;
+    c[11] = out | lo;
+    c[12] = in | hi;
+    c[13] = n | hi;
+}
+
+static void ring_get(const uint32_t *ring, uint32_t cap, uint32_t at, uint32_t *dst, uint32_t n) {
+    uint32_t i = at & (cap - 1), first = cap - i < n ? cap - i : n;
+    memcpy(dst, ring + i, first * 4u);
+    memcpy(dst + first, ring, (n - first) * 4u);
+}
+static void ring_put(uint32_t *ring, uint32_t cap, uint32_t at, const uint32_t *src, uint32_t n) {
+    uint32_t i = at & (cap - 1), first = cap - i < n ? cap - i : n;
+    memcpy(ring + i, src, first * 4u);
+    memcpy(ring, src + first, (n - first) * 4u);
+}
+
+static void i2s_dma_isr(void) {
+    int any = 0;
+    for (int n = 0; n < I2S_MAX; n++) {
+        i2s_t *p = &s_i2s[n];
+        if (!p->open) continue;
+        for (int h = 0; h < 2; h++) {
+            int c = p->tx[h];
+            if (c >= 0 && dma_irqn_get_channel_status(1, (uint)c)) {
+                dma_irqn_acknowledge_channel(1, (uint)c);
+                uint32_t have = p->txhead - p->txtail, k = have < p->half ? have : p->half;
+                ring_get(p->txr, p->cap, p->txtail, p->txh[h], k);
+                memset(p->txh[h] + k, 0, (p->half - k) * 4u);
+                p->txtail += k;
+                dma_channel_set_read_addr((uint)c, p->txh[h], false);
+                p->sent++;
+                any = 1;
+            }
+            c = p->rx[h];
+            if (c >= 0 && dma_irqn_get_channel_status(1, (uint)c)) {
+                dma_irqn_acknowledge_channel(1, (uint)c);
+                ring_put(p->rxr, p->cap, p->rxhead, p->rxh[h], p->half);
+                p->rxhead += p->half;                   /* the reader drops what's overwritten */
+                dma_channel_set_write_addr((uint)c, p->rxh[h], false);
+                any = 1;
+            }
+        }
+    }
+    if (any) wake_waiters();
+}
+
+/* Two channels taking turns on the halves, each chained to the other. */
+static void i2s_dma_pair(i2s_t *p, const int ch[2], uint32_t *const half[2], int tx) {
+    for (int h = 0; h < 2; h++) {
+        dma_channel_config c = dma_channel_get_default_config((uint)ch[h]);
+        channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
+        channel_config_set_read_increment(&c, tx != 0);
+        channel_config_set_write_increment(&c, tx == 0);
+        channel_config_set_dreq(&c, pio_get_dreq(p->pio, p->sm, tx != 0));
+        channel_config_set_chain_to(&c, (uint)ch[1 - h]);
+        if (tx) dma_channel_configure((uint)ch[h], &c, &p->pio->txf[p->sm], half[h], p->half, false);
+        else dma_channel_configure((uint)ch[h], &c, half[h], &p->pio->rxf[p->sm], p->half, false);
+        dma_irqn_acknowledge_channel(1, (uint)ch[h]);
+        dma_irqn_set_channel_enabled(1, (uint)ch[h], true);
+    }
+}
+
+/* Its interrupts are already off. Each channel is paused and chained to
+   itself first, so stopping one can't start the other (and RP2350-E5: an
+   abort is only sure to finish on a channel that isn't enabled). */
+static void i2s_dma_stop(const int ch[2]) {
+    uint32_t mask = 0;
+    for (int h = 0; h < 2; h++) {
+        if (ch[h] < 0) continue;
+        hw_write_masked(&dma_hw->ch[ch[h]].al1_ctrl, (uint32_t)ch[h] << DMA_CH0_CTRL_TRIG_CHAIN_TO_LSB,
+                        DMA_CH0_CTRL_TRIG_CHAIN_TO_BITS | DMA_CH0_CTRL_TRIG_EN_BITS);
+        mask |= 1u << ch[h];
+    }
+    if (!mask) return;
+    dma_hw->abort = mask;
+    for (int spins = 0; (dma_hw->abort & mask) && spins < 100000; spins++) tight_loop_contents();
+    for (int h = 0; h < 2; h++) {
+        if (ch[h] < 0) continue;
+        dma_irqn_acknowledge_channel(1, (uint)ch[h]);
+        dma_channel_unclaim((uint)ch[h]);
+    }
+}
+
+static void i2s_free(int n) {
+    i2s_t *p = &s_i2s[n];
+    /* the handler skips a port that isn't open: its channels mustn't raise
+       DMA_IRQ_1 after that, or nothing would acknowledge them */
+    uint32_t irq = save_and_disable_interrupts();
+    for (int h = 0; h < 2; h++) {
+        if (p->tx[h] >= 0) dma_irqn_set_channel_enabled(1, (uint)p->tx[h], false);
+        if (p->rx[h] >= 0) dma_irqn_set_channel_enabled(1, (uint)p->rx[h], false);
+    }
+    p->open = 0;
+    restore_interrupts(irq);
+    if (p->pio) pio_sm_set_enabled(p->pio, p->sm, false);
+    i2s_dma_stop(p->tx);
+    i2s_dma_stop(p->rx);
+    if (p->pio) {
+        pio_sm_clear_fifos(p->pio, p->sm);
+        pio_remove_program_and_unclaim_sm(&p->prog, p->pio, p->sm, p->offset);
+        pin_release(p->bclk);                           /* set up only once the SM was */
+        pin_release(p->ws);
+        pin_release(p->dout);
+        if (p->din != p->dout) pin_release(p->din);
+    }
+    free(p->mem);
+    *p = (i2s_t){ 0 };
+}
+
+static uint64_t i2s_frame_us(const i2s_t *p) { return 1000000u / (uint64_t)p->rate + 1; }
+
+/* Until what was written has gone out on the pins, and a frame of zeros
+   after it. The ring empties into a half; that half goes out two DMA turns
+   later (the other half first), a half of zeros a turn after that, and the
+   FIFO and OSR hold up to 5 words more. */
+static void i2s_drain(i2s_t *p) {
+    uint64_t fus = i2s_frame_us(p);
+    uint64_t limit = time_us_64() + (uint64_t)(p->cap + 4 * p->half) / p->wpf * fus + 100000;
+    while (p->txhead != p->txtail && time_us_64() < limit) {
+        IRQ_WAIT(w);
+        if (p->txhead == p->txtail) break;
+        irq_sleep(&w);
+    }
+    uint32_t s0 = p->sent;
+    while (p->sent - s0 < 3 && time_us_64() < limit) {
+        IRQ_WAIT(w);
+        if (p->sent - s0 >= 3) break;
+        irq_sleep(&w);
+    }
+    pause_until(time_us_64() + 8 * fus + 1000);
+}
+
+void mg_i2s_close(int32_t port) {
+    i2s_t *p = i2s_at(port);
+    if (!p) return;
+    if (p->dout >= 0) i2s_drain(p);                 /* no HAL lock across the waits */
+    HAL_GUARD();
+    if (p->open) i2s_free(port);
+}
+
+static uint32_t pow2_at_least(uint32_t v) {
+    uint32_t c = 1;
+    while (c < v) c <<= 1;
+    return c;
+}
+
+int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t rate_hz,
+                    int32_t bits, int32_t channels) {
+    if (!pin_ok(bclk) || !pin_ok(ws) || bclk == ws || (dout < 0 && din < 0)) return -1;
+    if (dout >= 0 && (!pin_ok(dout) || dout == bclk || dout == ws)) return -1;
+    if (din >= 0 && (!pin_ok(din) || din == bclk || din == ws)) return -1;
+    if (rate_hz <= 0 || (bits != 16 && bits != 32) || (channels != 1 && channels != 2)) return -1;
+    uint64_t sys = clock_get_hz(clk_sys);
+    uint64_t cycles = (uint64_t)rate_hz * 8u * (uint64_t)bits;      /* 4 a bit, 2 slots */
+    uint64_t div256 = (sys * 256u + cycles / 2) / cycles;
+    if (div256 < 256 || div256 > 0xFFFFFFu) return -1;
+    for (int n = 0; n < I2S_MAX; n++)                   /* the same bclk: that port closes first */
+        if (s_i2s[n].open && s_i2s[n].bclk == bclk) mg_i2s_close(n);
+    HAL_GUARD();
+    int n = 0;
+    while (n < I2S_MAX && s_i2s[n].open) n++;
+    if (n == I2S_MAX) return -1;
+    i2s_t *p = &s_i2s[n];
+    *p = (i2s_t){ .bclk = (int8_t)bclk, .ws = (int8_t)ws, .dout = (int8_t)dout, .din = (int8_t)din,
+                  .bits = (uint8_t)bits, .channels = (uint8_t)channels, .wpf = (uint8_t)(bits / 16),
+                  .tx = { -1, -1 }, .rx = { -1, -1 } };
+    p->rate = (int32_t)((sys * 256u * 2 / (div256 * 8u * (uint64_t)bits) + 1) / 2);
+    uint32_t hf = (uint32_t)(p->rate + 99) / 100;       /* about 10 ms a half */
+    if (hf < 2) hf = 2;
+    p->half = hf * p->wpf;
+    uint32_t ring = (uint32_t)p->rate / 16u;            /* 62.5 ms, and two halves at least */
+    if (ring < 2 * hf) ring = 2 * hf;
+    p->cap = pow2_at_least(ring * p->wpf);
+    size_t words = (dout >= 0 ? 2 * p->half + p->cap : 0) + (din >= 0 ? 2 * p->half + p->cap : 0);
+    uint32_t *m = calloc(words, 4);
+    if (!m) { *p = (i2s_t){ 0 }; return -1; }
+    p->mem = m;
+    if (dout >= 0) { p->txh[0] = m; p->txh[1] = m + p->half; p->txr = m + 2 * p->half; m += 2 * p->half + p->cap; }
+    if (din >= 0) { p->rxh[0] = m; p->rxh[1] = m + p->half; p->rxr = m + 2 * p->half; }
+
+    for (int h = 0; h < 2; h++) {
+        if (dout >= 0) p->tx[h] = dma_claim_unused_channel(false);
+        if (din >= 0) p->rx[h] = dma_claim_unused_channel(false);
+        if ((dout >= 0 && p->tx[h] < 0) || (din >= 0 && p->rx[h] < 0)) { i2s_free(n); return -1; }
+    }
+    i2s_assemble(p);
+    p->prog = (pio_program_t){ .instructions = p->code, .length = I2S_LEN, .origin = -1 };
+    int lo = bclk < ws ? bclk : ws, hi = bclk > ws ? bclk : ws;
+    if (dout >= 0) { if (dout < lo) lo = dout; if (dout > hi) hi = dout; }
+    if (din >= 0) { if (din < lo) lo = din; if (din > hi) hi = din; }
+    PIO pio; uint sm, offset;
+    if (!pio_claim_free_sm_and_add_program_for_gpio_range(&p->prog, &pio, &sm, &offset,
+                                                          (uint)lo, (uint)(hi - lo + 1), true)) {
+        i2s_free(n);
+        return -1;
+    }
+    p->pio = pio; p->sm = sm; p->offset = offset;
+
+    uint32_t outs = (1u << bclk) | (1u << ws) | (dout >= 0 ? 1u << dout : 0);
+    pio_sm_set_pins_with_mask(pio, sm, 0, outs);                /* ws low: the left slot first */
+    pio_sm_set_pindirs_with_mask(pio, sm, outs, outs);
+    pio_gpio_init(pio, (uint)bclk);
+    pio_gpio_init(pio, (uint)ws);
+    if (dout >= 0) pio_gpio_init(pio, (uint)dout);              /* input on too: dout == din reads it */
+    if (din >= 0 && din != dout) mg_pin_input(din, 2);          /* pulled down, with erratum E9's care */
+
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset, offset + I2S_LEN - 1);
+    sm_config_set_sideset(&c, 1, false, false);
+    sm_config_set_sideset_pins(&c, (uint)bclk);
+    sm_config_set_set_pins(&c, (uint)ws, 1);
+    if (dout >= 0) sm_config_set_out_pins(&c, (uint)dout, 1);
+    if (din >= 0) sm_config_set_in_pins(&c, (uint)din);
+    sm_config_set_out_shift(&c, false, true, 32);
+    sm_config_set_in_shift(&c, false, true, 32);
+    sm_config_set_clkdiv_int_frac8(&c, (uint32_t)(div256 >> 8), (uint8_t)(div256 & 0xFF));
+    pio_sm_init(pio, sm, offset + I2S_ENTRY, &c);
+
+    if (!s_i2s_irq) {
+        irq_add_shared_handler(DMA_IRQ_1, i2s_dma_isr, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
+        irq_set_enabled(DMA_IRQ_1, true);
+        s_i2s_irq = 1;
+    }
+    p->open = 1;
+    if (dout >= 0) { i2s_dma_pair(p, p->tx, p->txh, 1); dma_channel_start((uint)p->tx[0]); }
+    if (din >= 0) { i2s_dma_pair(p, p->rx, p->rxh, 0); dma_channel_start((uint)p->rx[0]); }
+    pio_sm_set_enabled(pio, sm, true);                          /* the TX FIFO is full by now */
+    return n;
+}
+
+int32_t mg_i2s_rate(int32_t port) {
+    i2s_t *p = i2s_at(port);
+    return p ? p->rate : -1;
+}
+
+/* Queues whole frames of 16- or 32-bit samples: samples taken, or -1. */
+static int32_t i2s_put(int32_t port, const void *data, int64_t len, int bits, int32_t timeout_ms) {
+    i2s_t *p = i2s_at(port);
+    if (!p || p->dout < 0 || p->bits != bits || len < 0) return -1;
+    const int16_t *s16 = data;
+    const int32_t *s32 = data;
+    int ch = p->channels, wpf = p->wpf;
+    int64_t frames = len / ch, done = 0;
+    uint64_t t0 = time_us_64();
+    while (done < frames) {
+        IRQ_WAIT(w);
+        int64_t k;
+        {
+            HAL_GUARD();
+            if (!p->open) return -1;
+            k = (int64_t)((p->cap - (p->txhead - p->txtail)) / (uint32_t)wpf);
+            if (k > frames - done) k = frames - done;
+            uint32_t at = p->txhead, m = p->cap - 1;
+            for (int64_t f = done; f < done + k; f++) {
+                if (bits == 16) {
+                    uint16_t l = (uint16_t)s16[f * ch], r = (uint16_t)s16[f * ch + ch - 1];
+                    p->txr[at++ & m] = (uint32_t)l << 16 | r;
+                } else {
+                    p->txr[at++ & m] = (uint32_t)s32[f * ch];
+                    p->txr[at++ & m] = (uint32_t)s32[f * ch + ch - 1];
+                }
+            }
+            __dmb();
+            p->txhead = at;
+        }
+        done += k;
+        if (k) continue;
+        if (timeout_ms >= 0 && time_us_64() - t0 >= (uint64_t)timeout_ms * 1000u) break;
+        irq_sleep(&w);                                  /* a half gone out, or the 1 ms tick */
+    }
+    return (int32_t)(done * ch);
+}
+
+/* Whole frames of what came in: samples read, or -1. */
+static int32_t i2s_get(int32_t port, void *out, int64_t len, int bits, int32_t timeout_ms) {
+    i2s_t *p = i2s_at(port);
+    if (!p || p->din < 0 || p->bits != bits || len < 0) return -1;
+    int16_t *o16 = out;
+    int32_t *o32 = out;
+    int ch = p->channels, wpf = p->wpf;
+    int64_t frames = len / ch, done = 0;
+    uint64_t t0 = time_us_64();
+    while (done < frames) {
+        IRQ_WAIT(w);
+        int64_t k;
+        {
+            HAL_GUARD();
+            if (!p->open) return -1;
+            /* a short critical section: the interrupt may overwrite the oldest */
+            uint32_t irq = save_and_disable_interrupts();
+            if (p->rxhead - p->rxtail > p->cap) p->rxtail = p->rxhead - p->cap;
+            k = (int64_t)((p->rxhead - p->rxtail) / (uint32_t)wpf);
+            if (k > frames - done) k = frames - done;
+            if (k > 128) k = 128;
+            uint32_t at = p->rxtail, m = p->cap - 1;
+            for (int64_t f = done; f < done + k; f++) {
+                if (bits == 16) {
+                    uint32_t v = p->rxr[at++ & m];
+                    o16[f * ch] = (int16_t)(v >> 16);
+                    if (ch == 2) o16[f * ch + 1] = (int16_t)(v & 0xFFFF);
+                } else {
+                    o32[f * ch] = (int32_t)p->rxr[at++ & m];
+                    uint32_t r = p->rxr[at++ & m];
+                    if (ch == 2) o32[f * ch + 1] = (int32_t)r;
+                }
+            }
+            p->rxtail = at;
+            restore_interrupts(irq);
+        }
+        done += k;
+        if (k) continue;
+        if (timeout_ms == 0 || (timeout_ms > 0 && time_us_64() - t0 >= (uint64_t)timeout_ms * 1000u)) break;
+        irq_sleep(&w);
+    }
+    return (int32_t)(done * ch);
+}
+
+int32_t mg_i2s_write(int32_t port, mg_sl_i16 samples, int32_t timeout_ms) {
+    return i2s_put(port, samples.data, samples.len, 16, timeout_ms);
+}
+int32_t mg_i2s_write32(int32_t port, mg_sl_i32 samples, int32_t timeout_ms) {
+    return i2s_put(port, samples.data, samples.len, 32, timeout_ms);
+}
+int32_t mg_i2s_read(int32_t port, mg_sl_i16 out, int32_t timeout_ms) {
+    return i2s_get(port, out.data, out.len, 16, timeout_ms);
+}
+int32_t mg_i2s_read32(int32_t port, mg_sl_i32 out, int32_t timeout_ms) {
+    return i2s_get(port, out.data, out.len, 32, timeout_ms);
+}
+
+/* ======================================================================
    CAN: the RP2350 has no CAN controller.
    ====================================================================== */
 int32_t mg_can_open(int32_t tx, int32_t rx, int32_t bitrate, int32_t mode) {
