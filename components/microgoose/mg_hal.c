@@ -1060,13 +1060,16 @@ typedef struct {
     int32_t rate;                    /* what the clocks make */
     int64_t quiet_us;                /* by then, what has been written is all out */
     uint8_t *tx_conv, *rx_conv;      /* a buffer of stereo frames, for mono */
+    uint8_t apll;                    /* clocked by the APLL (ESP32) */
 } i2sp_t;
 static i2sp_t s_i2s[I2S_UNITS];
 static _lock_t s_i2s_lock, s_i2s_tx_lock[I2S_UNITS], s_i2s_rx_lock[I2S_UNITS];
 
 /* The clock for `rate` frames of two `bits`-bit slots in `c`, and the rate it
-   makes, or 0 if none reaches. */
-static int32_t i2s_clock(uint32_t rate, uint32_t bits, i2s_std_clk_config_t *c) {
+   makes, or 0 if none reaches. The ESP32 has one APLL, and ESP-IDF leaves
+   it at the first port's frequency for a second: `apll_busy` keeps a
+   second port off it. */
+static int32_t i2s_clock(uint32_t rate, uint32_t bits, int apll_busy, i2s_std_clk_config_t *c) {
     static const uint16_t k_mul16[] = { 256, 512, 1024, 1152 };
     static const uint16_t k_mul32[] = { 512, 1024, 1152, 256 };   /* 256: a 4-cycle bit, for fast rates */
     static const i2s_clock_src_t k_src[] = { I2S_CLK_SRC_DEFAULT,
@@ -1085,7 +1088,7 @@ static int32_t i2s_clock(uint32_t rate, uint32_t bits, i2s_std_clk_config_t *c) 
             if (k_src[s] == I2S_CLK_SRC_APLL) {
                 /* ESP-IDF sets the APLL to a whole multiple (2 to 255) of MCLK
                    above its lowest frequency, and hits it within ppm */
-                if (mclk < 5303031u / 255u + 1 || mclk * 2 > 125000000u) continue;
+                if (apll_busy || mclk < 5303031u / 255u + 1 || mclk * 2 > 125000000u) continue;
             } else
 #endif
             {
@@ -1145,17 +1148,18 @@ int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t
     if (dout < 0 && din < 0) return -1;
     if (dout >= 0 && (!GPIO_IS_VALID_OUTPUT_GPIO(dout) || dout == bclk || dout == ws)) return -1;
     if (din >= 0 && (!GPIO_IS_VALID_GPIO(din) || din == bclk || din == ws)) return -1;
-    i2s_std_clk_config_t clk;
-    int32_t made = i2s_clock((uint32_t)rate_hz, (uint32_t)bits, &clk);
-    if (made <= 0) return -1;
     int32_t got = -1;
     _lock_acquire(&s_i2s_lock);
     esp_log_level_set("i2s_common", ESP_LOG_NONE);  /* "rx switched to slave for full-duplex"; -1 says the rest */
     for (int u = 0; u < I2S_UNITS; u++)                    /* a port on the same bclk closes first */
         if ((s_i2s[u].tx || s_i2s[u].rx) && s_i2s[u].bclk == bclk) i2s_free(u);
+    int apll_busy = 0;
+    for (int k = 0; k < I2S_UNITS; k++) apll_busy |= (s_i2s[k].tx || s_i2s[k].rx) && s_i2s[k].apll;
+    i2s_std_clk_config_t clk;
+    int32_t made = i2s_clock((uint32_t)rate_hz, (uint32_t)bits, apll_busy, &clk);
     int u = 0;
     while (u < I2S_UNITS && (s_i2s[u].tx || s_i2s[u].rx)) u++;
-    if (u < I2S_UNITS && pin_free(bclk) && pin_free(ws) && pin_free(dout) && pin_free(din)) {
+    if (made > 0 && u < I2S_UNITS && pin_free(bclk) && pin_free(ws) && pin_free(dout) && pin_free(din)) {
         uint32_t fbytes = (uint32_t)bits / 4;              /* two slots */
         uint32_t frames = (uint32_t)rate_hz / 100;         /* 10 ms */
         if (frames < I2S_DMA_MIN / fbytes) frames = I2S_DMA_MIN / fbytes;
@@ -1166,6 +1170,9 @@ int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t
         cc.auto_clear_after_cb = true;
         i2sp_t p = { .bclk = (int16_t)bclk, .ws = (int16_t)ws, .dout = (int16_t)dout, .din = (int16_t)din,
                      .bits = (uint8_t)bits, .channels = (uint8_t)channels, .frames = frames, .rate = made };
+#if SOC_I2S_SUPPORTS_APLL
+        p.apll = clk.clk_src == I2S_CLK_SRC_APLL;
+#endif
         int ok = i2s_new_channel(&cc, dout >= 0 ? &p.tx : NULL, din >= 0 ? &p.rx : NULL) == ESP_OK;
         if (ok) {
             /* a variable: the ESP32's macro tests its width in a ?: of its own */
