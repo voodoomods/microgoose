@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-05)
+
+An early port to the Raspberry Pi Pico 2 W, Goose v2026.5, LED strips and
+UART framing on every board, threads that run ahead of the workers,
+faster spawns and wake-ups on the ESP32s, and benchmarks on the Pico 2 W
+and the ESP32 WROVER-E.
+
+After upgrading, the first build downloads Goose v2026.5 and compiles
+everything again for each board, as after any upgrade. A folder set up
+for VS Code by an earlier release still points the Goose extension at the
+old compiler; `microgoose vscode PROGRAM --force` points it at v2026.5.
 
 - Raspberry Pi Pico 2 W, an early port: `--target pico2w` builds, flashes
   and runs a program over the board's USB port, with no BOOTSEL button to
@@ -42,15 +52,17 @@
   [picoem](https://github.com/0x4d44/picoem)'s RP2350 model: `microgoose
   run --target pico2w --emulate` builds the `pico2w_uart` env (the same
   program and port, with the console on UART0 and libgcc's doubles) and
-  runs it in `mg-picoem`, a small runner that
-  `python ports/rp2350/picoem/build.py DIR` builds from picoem's source at
-  a pinned commit, with a patch (`ports/rp2350/picoem/README.md` lists what
-  it changes); point `MG_PICOEM` at it. Every stock sample the board runs
-  prints the same bytes there as on a PC: 22 pass, and 02_memory,
-  21_raytrace and 22_image_filters are skipped, as on the board, for
-  needing more than its 520 KB of RAM. picoem doesn't enforce the MPU, so a
-  data stack overflow there isn't stopped at the stack's end: it runs on
-  until it leaves RAM. CI runs the samples in picoem on every pull request
+  runs it in `mg-picoem`, a small runner that `python
+  ports/rp2350/picoem/build.py DIR` builds from picoem's source at a
+  pinned commit, with a patch (`ports/rp2350/picoem/README.md` lists what
+  it changes); point `MG_PICOEM` at it. The script comes with MicroGoose,
+  and `--emulate` prints its full path while `mg-picoem` isn't found.
+  Every stock sample the board runs prints the same bytes there as on a
+  PC: 22 pass, and 02_memory, 21_raytrace and 22_image_filters are
+  skipped, as on the board, for needing more than its 520 KB of RAM.
+  picoem doesn't enforce the MPU, so a data stack overflow there isn't
+  stopped at the stack's end: it runs on until it leaves RAM. CI runs the
+  samples in picoem on every pull request
   ([Boards](https://microgoose.dev/boards/#no-board-emulators)).
 - The examples choose Pico 2 W pins: `serial.goose` uses GPIO0 and GPIO1
   for its UART there (connect them; the Pico can't send and hear on one
@@ -188,6 +200,13 @@
   H7 and the Pico 2 W, which ignored them before.
   `tests/stress/leds_frames.goose` checks them on a board with no strip.
   See [LED strips](https://microgoose.dev/hardware-api/#led-strips-ws2812-neopixel).
+- STM32H7: the first build in a new workspace could stop with `ar:
+  unable to rename` or `Permission denied`, and leave the framework's
+  startup archive holding FreeRTOS's objects, so every build after it
+  failed to link (`undefined reference to SystemCoreClock`) until its
+  `.pio` folder was deleted. On Windows the H7's toolchain can't write
+  two archives in one folder at once, and the build now writes them one
+  at a time. The image is the same, byte for byte.
 
 ## 0.2.2 (2026-12-04)
 

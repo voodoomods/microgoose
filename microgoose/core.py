@@ -93,8 +93,9 @@ EMULATORS = {
              "get": "Espressif's QEMU fork, https://github.com/espressif/qemu/releases "
                     "(qemu-xtensa-softmmu)"},
     "picoem": {"var": "MG_PICOEM", "exe": "mg-picoem",
-               "get": "picoem's source: `python ports/rp2350/picoem/build.py DIR` in the "
-                      "workspace builds it (needs git and Rust)"},
+               "get": "picoem's source: `python "
+                      f"{TEMPLATES / 'ports' / 'rp2350' / 'picoem' / 'build.py'} DIR` builds it "
+                      "(needs git and Rust)"},
 }
 FW = TARGETS["s3"]["project"]
 
