@@ -186,6 +186,39 @@ extern fn spi_write(bus: i32, cs: i32, data: const u8[:]) -> bool = "mg_spi_writ
 extern fn spi_write_read(bus: i32, cs: i32, data: const u8[:], out: u8[:]) -> bool = "mg_spi_write_read";
 extern fn spi_close(bus: i32) = "mg_spi_close";
 
+// --- I2S: digital audio ----------------------------------------------------
+// Standard (Philips) I2S with the board making the clocks, for amplifiers and
+// DACs (MAX98357A, PCM5102, UDA1334) and microphones (INMP441, SPH0645). The
+// bit clock is on `bclk`, the word select (LRCLK, low for the left channel)
+// on `ws`; samples go out on `dout` and come in on `din`, and either can be
+// -1 for one direction. A frame is a left and a right slot of `bits` bits,
+// 16 or 32, and rate_hz frames go by each second. With `channels` 2 the
+// samples are left, right, left, ...; with 1, each sample goes out in both
+// slots, and only the left slot comes in. A 24-bit device takes 32 bits,
+// its sample in the top 24. din is pulled down. dout == din hears what it
+// sends (the ESP32s and the Pico 2 W). The ESP32s and the Pico 2 W take any
+// pins, two ports at once; the H7 the pins of SPI1-SPI3. A port on the same
+// bclk closes first. Returns the port, or -1.
+extern fn i2s_open(bclk: i32, ws: i32, dout: i32, din: i32, rate_hz: i32, bits: i32, channels: i32) -> i32 = "mg_i2s_open";
+// The frame rate the clocks make, in Hz, as near rate_hz as the board gets;
+// -1 if `port` isn't open.
+extern fn i2s_rate(port: i32) -> i32 = "mg_i2s_rate";
+// Queues samples to send, waiting at most timeout_ms (-1: no limit) for
+// room, and returns how many it took: whole frames, so a multiple of
+// `channels`. -1: the port doesn't send samples of that width. At least
+// 50 ms of audio fit in the queue; when it runs dry the port sends zeros.
+extern fn i2s_write(port: i32, samples: const i16[:], timeout_ms: i32) -> i32 = "mg_i2s_write";
+extern fn i2s_write32(port: i32, samples: const i32[:], timeout_ms: i32) -> i32 = "mg_i2s_write32";   // bits 32
+// Fills `out` with the samples that came in, waiting at most timeout_ms
+// (0: only what has come, -1: until `out` is full), and returns how many:
+// whole frames. -1: the port doesn't take in samples of that width. The
+// port keeps at least the last 50 ms and drops what is older.
+extern fn i2s_read(port: i32, out: i16[:], timeout_ms: i32) -> i32 = "mg_i2s_read";
+extern fn i2s_read32(port: i32, out: i32[:], timeout_ms: i32) -> i32 = "mg_i2s_read32";     // bits 32
+// Sends what is queued and a frame of zeros after it, then stops the
+// clocks; the pins are inputs again.
+extern fn i2s_close(port: i32) = "mg_i2s_close";
+
 // --- CAN: classic frames, up to 8 bytes ------------------------------------
 // The ESP32s have one controller (bus 0) on any pins, through a transceiver
 // on a real bus. The H7 has FDCAN1 and FDCAN2, on their own pins.

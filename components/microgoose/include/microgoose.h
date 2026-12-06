@@ -44,6 +44,8 @@ void mg_rgb(int32_t r, int32_t g, int32_t b);
 #pragma pack(push, 1)
 typedef struct { union { uint16_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u16;
 typedef struct { union { uint8_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_u8;
+typedef struct { union { int16_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_i16;
+typedef struct { union { int32_t *data; uint64_t data__mgpad; }; int64_t len; } mg_sl_i32;
 #pragma pack(pop)
 
 int32_t mg_leds_open(int32_t pin, int32_t count);    /* returns the strip, or -1 */
@@ -87,6 +89,14 @@ uint8_t mg_spi_transfer(int32_t bus, int32_t cs, mg_sl_u8 tx, mg_sl_u8 rx);
 uint8_t mg_spi_write(int32_t bus, int32_t cs, mg_sl_u8 data);
 uint8_t mg_spi_write_read(int32_t bus, int32_t cs, mg_sl_u8 data, mg_sl_u8 out);
 void mg_spi_close(int32_t bus);
+int32_t mg_i2s_open(int32_t bclk, int32_t ws, int32_t dout, int32_t din, int32_t rate_hz,
+                    int32_t bits, int32_t channels);    /* returns the port, or -1 */
+int32_t mg_i2s_rate(int32_t port);                      /* the frame rate made, Hz */
+int32_t mg_i2s_write(int32_t port, mg_sl_i16 samples, int32_t timeout_ms);   /* samples taken */
+int32_t mg_i2s_write32(int32_t port, mg_sl_i32 samples, int32_t timeout_ms);
+int32_t mg_i2s_read(int32_t port, mg_sl_i16 out, int32_t timeout_ms);        /* samples read */
+int32_t mg_i2s_read32(int32_t port, mg_sl_i32 out, int32_t timeout_ms);
+void mg_i2s_close(int32_t port);
 uint8_t mg_pin_watch(int32_t pin, int32_t edges, int32_t debounce_us);   /* edges 0: stop */
 int64_t mg_pin_count(int32_t pin);                /* edges seen since pin_watch */
 int32_t mg_timer_every(int32_t period_us);         /* returns the timer's id (1000 and up) */

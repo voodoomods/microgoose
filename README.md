@@ -141,8 +141,9 @@ fn main() {
 }
 ```
 
-`import mcu;` provides time, GPIO, interrupts, PWM, UART, I2C, SPI and CAN,
-LED strips, the ADC and DAC, the chip temperature and system information.
+`import mcu;` provides time, GPIO, interrupts, PWM, UART, I2C, SPI, I2S and
+CAN, LED strips, the ADC and DAC, the chip temperature and system
+information.
 Each function is a one-line `extern fn` bound directly to C, so adding a
 peripheral, or one of your own C drivers, means one C function plus one
 line of Goose.

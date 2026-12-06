@@ -88,6 +88,9 @@ seo_title: "Boards: ESP32-S3, ESP32, STM32H743 and Pico 2 W | MicroGoose"
   running, waits and delays work as they did before there were threads.
 - **LED strips:** on the PWM pins of TIM1–TIM4, one strip per timer, sent
   by the timer and DMA. The board has no RGB LED of its own.
+- **I2S:** SPI1–SPI3 in I2S mode, on their own pins. While no bus on them
+  is open, a port tunes PLL3, which is otherwise unused, to make its rate
+  exactly. See [I2S](hardware-api.md#i2s).
 
 ## Raspberry Pi Pico 2 W
 
@@ -180,7 +183,7 @@ builds, and says where to get it if it isn't there.
 - **What it doesn't:** timing. None of the emulators is cycle-accurate, so
   `micros()` and the samples' timings are not the chip's (the sieve reports
   49 ms in Renode against 12 ms on the H7). Nor does it show WiFi (`import
-  net;`), GPIO, LED strips, the ADC, the DAC or the temperature sensor.
+  net;`), GPIO, LED strips, I2S, the ADC, the DAC or the temperature sensor.
 - **The S3's eFuses:** QEMU's eFuses start blank, and a real S3's are not:
   the factory programs the ADC's calibration into them, and ESP-IDF reads
   it at start-up. With them blank it measures the ADC instead, which QEMU

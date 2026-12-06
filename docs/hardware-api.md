@@ -1,9 +1,9 @@
 ---
 description: >-
   The import mcu API for Goose on microcontrollers: time, GPIO, LED strips,
-  ADC, DAC, PWM, UART, I2C, SPI, CAN (TWAI and FDCAN), interrupts and system
-  information, the same on ESP32, STM32H7 and Raspberry Pi Pico 2 W.
-seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, CAN | MicroGoose"
+  ADC, DAC, PWM, UART, I2C, SPI, I2S, CAN (TWAI and FDCAN), interrupts and
+  system information, the same on ESP32, STM32H7 and Raspberry Pi Pico 2 W.
+seo_title: "Hardware API: GPIO, ADC, PWM, UART, I2C, SPI, I2S, CAN | MicroGoose"
 ---
 
 # Hardware API
@@ -410,11 +410,99 @@ spi_write_read(flash, 15, cmd, id);
 | Pins | any | any | SPI1: SCK PA5 or PB3, MISO PA6 or PB4, MOSI PA7, PB5 or PD7; SPI2: SCK PA9, PA12, PB10, PB13 or PD3, MISO PB14 or PC2, MOSI PB15, PC1 or PC3; SPI3: SCK PB3 or PC10, MISO PB4 or PC11, MOSI PB5, PC12 or PD6; SPI4: SCK PE2 or PE12, MISO PE5 or PE13, MOSI PE6 or PE14 | SPI0: SCK GPIO2, 6, 18 or 22, MOSI 3, 7 or 19, MISO 0, 4, 16 or 20; SPI1: SCK GPIO10, 14 or 26, MOSI 11, 15 or 27, MISO 8, 12 or 28 |
 | Rates | up to 80 MHz | up to 80 MHz on the bus's own pins (HSPI: SCK 14, MOSI 13, MISO 12; VSPI: 18, 23, 19), up to 26.7 MHz on others | 100 MHz / 2, 4, …, 256: 50 MHz to 391 kHz | 150 MHz / 2 or more: 75 MHz to 2.3 kHz |
 
-A rate above the chip's limit runs at the limit. On the ESP32s and the Pico
+A rate above the chip's limit runs at the limit. On the H7, a bus on
+SPI1–SPI3 opened while an [I2S](#i2s) port has tuned their clock takes its
+rate from that clock instead. On the ESP32s and the Pico
 2 W, `miso` equal to `mosi` reads back what the bus sends, with no wiring:
 on the classic ESP32 up to 18 MHz, on the Pico through the controller's
 loopback at any rate. The H7 can't route a pin to both, and returns −1. [`examples/serial.goose`](https://github.com/voodoomods/microgoose/blob/main/examples/serial.goose)
 checks UART and SPI that way and scans the I2C bus.
+
+## I2S
+
+Digital audio: standard (Philips) I2S, with the board making the clocks.
+It drives amplifiers and DACs such as the MAX98357A, PCM5102 and UDA1334,
+and reads microphones such as the INMP441 and SPH0645.
+
+| Function | Notes |
+|---|---|
+| `i2s_open(bclk: i32, ws: i32, dout: i32, din: i32, rate_hz: i32, bits: i32, channels: i32) -> i32` | a port with its bit clock on `bclk` and word select (LRCLK) on `ws`; it sends on `dout` and takes in on `din`, either −1 for one direction. `bits` 16 or 32, `channels` 1 or 2. Returns the port, or −1. A port already on `bclk` closes first |
+| `i2s_rate(port: i32) -> i32` | the frame rate the clocks make, as near `rate_hz` as the board gets; −1 if the port isn't open |
+| `i2s_write(port: i32, samples: const i16[:], timeout_ms: i32) -> i32` | queues the samples, waiting up to `timeout_ms` for room (−1: no limit); returns how many it took |
+| `i2s_write32(port: i32, samples: const i32[:], timeout_ms: i32) -> i32` | the same, for a port of 32 bits |
+| `i2s_read(port: i32, out: i16[:], timeout_ms: i32) -> i32` | fills `out` with what came in, waiting up to `timeout_ms` (0: only what is there, −1: until `out` is full); returns how many samples |
+| `i2s_read32(port: i32, out: i32[:], timeout_ms: i32) -> i32` | the same, for a port of 32 bits |
+| `i2s_close(port: i32)` | sends what is queued and a frame of zeros, stops the clocks, and leaves the pins as inputs |
+
+```goose
+// A second of 440 Hz on a MAX98357A: BCLK on GPIO4, LRC on GPIO5, DIN on GPIO6.
+let amp = i2s_open(4, 5, 6, -1, 16000, 16, 1);
+var wave: i16[>..] = [];
+for i in 16000 {
+    let x = (i * 440 % 16000) as f64 / 16000.0;     // 0 to 1 over each cycle
+    wave.push((8000.0 * (if x < 0.5 { 4.0 * x - 1.0 } else { 3.0 - 4.0 * x })) as i16);
+}
+i2s_write(amp, wave, -1);
+i2s_close(amp);
+```
+
+A frame is a left slot and a right slot of `bits` bits each, and `rate_hz`
+frames go by each second: 16000 for 16 kHz audio. The word select is low
+for the left slot, and each slot's most significant bit comes one bit
+clock after it changes. With `channels` 2, the samples go left, right,
+left, …; with 1, each sample goes out in both slots, and only the left
+slot comes in. A 24-bit device takes a port of 32 bits, with its sample in
+the top 24 bits. A write or read takes whole frames, so a stereo port
+given an odd number of samples leaves the last one. `i2s_write` returns −1
+on a port of 32 bits, `i2s_write32` on one of 16, and either on a port
+with no `dout`; the same goes for the reads and `din`.
+
+The port queues at least 50 ms of what is written. `i2s_write` with a
+timeout of 0 takes what fits and returns at once. When the queue runs dry,
+the port sends zeros, so a program can stop writing at any time. It
+keeps at least the last 50 ms of what comes in, and drops what is older
+when nothing reads it. `din` is pulled down, so with nothing on it the
+port reads zeros.
+
+On the ESP32s and the Pico 2 W, `dout` equal to `din` reads back what the
+port sends, with no wiring, as SPI's `miso` equal to `mosi` does.
+
+| | ESP32-S3 | ESP32 | STM32H7 | Pico 2 W |
+|---|---|---|---|---|
+| Ports | 2 (I2S0, I2S1) | 2 (I2S0, I2S1) | 3 (SPI1–SPI3 in I2S mode) | 2 |
+| Pins | any | any | the SPI's: CK on SCK, WS on NSS, SDO on MOSI, SDI on MISO (below) | any header GPIO |
+| Clock | the 160 MHz PLL, or the 40 MHz crystal below about 550 Hz | the 160 MHz PLL, or the APLL below about 550 Hz | PLL3, tuned to the rate (below) | the 150 MHz system clock, through the PIO's fractional divider |
+| Rates made | 8, 16, 44.1 and 48 kHz within 1 Hz | 8, 16, 44.1 and 48 kHz within 1 Hz; 47998 Hz for 48 kHz at 32 bits | 8, 16, 44.1 and 48 kHz within 1 Hz | 8, 16 and 48 kHz exactly; 44098 Hz for 44.1 kHz |
+| Sent by | the I2S unit, fed by DMA | the I2S unit, fed by DMA | the SPI, fed by DMA | PIO, fed by DMA |
+| `dout` == `din` | reads back | reads back | −1 | reads back |
+
+The ESP32 has one APLL, for one port: while a port runs on it, a second
+port below about 550 Hz returns −1.
+
+On the H7 the pins are those of SPI1–SPI3:
+
+| | CK | WS | SDO (`dout`) | SDI (`din`) |
+|---|---|---|---|---|
+| SPI1 | PA5, PB3 | PA4, PA15 | PA7, PB5, PD7 | PA6, PB4 |
+| SPI2 | PB13, PB10, PD3, PA9, PA12 | PB12, PB9, PA11 | PB15, PC1, PC3 | PB14, PC2 |
+| SPI3 | PC10, PB3 | PA4, PA15 | PC12, PB5, PD6 | PC11, PB4 |
+
+A port takes the first of SPI1–SPI3 that has all its pins and isn't in use,
+and an SPI bus can't open on a unit a port has. SPI1–SPI3 share a clock.
+While none of them is open, a port tunes PLL3 to its rate and moves them
+to it. A port or SPI bus opened while another is open takes that clock as
+it is: a second port's rate is exact when its bit clock divides the
+first's evenly, as 8 kHz does 16 kHz at the same width, and an SPI bus's
+rate comes from PLL3 too. When the last of them closes, SPI1–SPI3 go back
+to PLL1 Q's 100 MHz.
+
+[`tests/stress/i2s_frames.goose`](https://github.com/voodoomods/microgoose/blob/main/tests/stress/i2s_frames.goose)
+checks all of it with nothing wired. At 200 and 160 frames a second it reads
+the frames back from the pins' own edges, bit for bit, for 16 and 32 bits,
+stereo and mono. At 8 to 48 kHz it checks that two seconds of frames take
+two seconds to write. It also checks that `din` reads zeros, the loopback,
+that `i2s_close` sends what is queued, two ports at once, and what a port
+refuses.
 
 ## CAN
 
