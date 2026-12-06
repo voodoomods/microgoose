@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- I2S on every board, for amplifiers, DACs and microphones: `i2s_open`,
+  `i2s_rate`, `i2s_write`, `i2s_write32`, `i2s_read`, `i2s_read32` and
+  `i2s_close`. Standard (Philips) frames of 16 or 32 bits a slot, stereo
+  or mono, with the board making the clocks: 8 to 48 kHz within 1 Hz,
+  but for 47998 Hz on the ESP32 at 48 kHz and 32 bits, and 44098 Hz on
+  the Pico 2 W at 44.1 kHz. The ESP32s run two
+  ports on any pins with their I2S units, the H7 three on the pins of
+  SPI1–SPI3, tuning PLL3 to the rate, and the Pico 2 W two on any pins
+  with PIO. Each is fed by DMA from a queue of at least 50 ms, and sends
+  zeros when it runs dry. `tests/stress/i2s_frames.goose` checks them on
+  a board with nothing wired, reading the frames back from the pins.
+  See [I2S](https://microgoose.dev/hardware-api/#i2s).
+
 ## 0.2.3 (2026-12-05)
 
 An early port to the Raspberry Pi Pico 2 W, Goose v2026.5, LED strips and
